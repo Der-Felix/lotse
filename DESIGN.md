@@ -41,6 +41,8 @@ folders and 127.0.0.1; the dialogs show example values (web1.example.com,
   #1f7fa8, SFTP #178a8a with a lock, FTP #b7791f (FTPS the same with a
   lock), RDP #c2611f, VNC #7c4dbf, Telnet #5b6573, Serial #3b8f52. Each has a simplified 16 px drawing where
   the large one would blur.
+- Danger #e06c75 (light #c23b45) for failed states and errors in notes,
+  warning #e5c07b (light #8a5a00) for notes that do not block
 - Connected indicator #5fd38a; folders and files use the colored symbols
   of the icon theme where it draws them in colors at 16 px (Adwaita), and
   Lotse's own colored folder and page otherwise (Breeze draws them in one
@@ -272,3 +274,32 @@ MobaXterm.
 - Folders with nested folders and host references.
 - Favorites as a separate list of host references.
 - A host reference is an ssh config alias or an RDP profile name.
+
+## Tunnels (1.4.0)
+
+- "Tunneling" opens the overview of all saved tunnels: one row each with a
+  dot for its state (connected green running, accent starting, secondary
+  text stopped, danger failed), its name or else its way, the kind and the
+  way in one line below, the reason under it when it failed; "Start with
+  Lotse" as a check box, then Start/Stop, Edit and Delete as flat buttons
+  with symbol and text. Empty, the list explains what a tunnel is and
+  offers "New Tunnel...". A sentence at the top says what the dialog does.
+- "New Tunnel": the kinds Local (-L), Remote (-R) and Dynamic/SOCKS (-D)
+  as three tiles like the kinds of session; below them the drawing of the
+  way on the panel ground: the stations as cards on the window ground with
+  their symbol (this computer, server, target), name and port in monospace,
+  the jump hosts in secondary text in the card of the server; between them
+  arrows drawn in the accent, with a caption in secondary text (SSH, from
+  the server, ...). A SOCKS proxy has two stations and a last arrow to "Any
+  host". Then one sentence what the kind is for, with an example, and the
+  fields in the order of the drawing; notes under a field in secondary
+  text, warning or danger. The option of ssh in monospace with "Copy", and
+  one sentence how the tunnel is used.
+- The tab "Network" of the session dialog lists the tunnels of the session
+  the same way, with "Start when connecting" as its check box; forwardings
+  in the ssh file of the session below with a note and "Turn into a Tunnel
+  of Lotse".
+- Questions of ssh for a tunnel (askpass) come as an alert: session and
+  station in the body, the text of ssh as plain selectable text, a password
+  field, or for an unknown host the fingerprint in monospace with "No" as
+  the default.

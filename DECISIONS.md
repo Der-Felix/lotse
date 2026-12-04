@@ -3222,3 +3222,334 @@ Each entry: decision, alternatives, reason.
       run.
     - No test assertion of before was changed.
 
+
+295. **Step 51: tunnel management.**
+    - The maintainer's answers to the plan: the tab "Network" lists the
+      tunnels of tunnels.toml; forwardings in the ssh file are shown with a
+      note and an offer to turn them into tunnels of Lotse; new tunnels go
+      only into tunnels.toml; removing such a line from a host of
+      ~/.ssh/config goes the way of step 48 (copy, before and after). "Help"
+      stays a menu (step 52). Ports below 1024 and ports in use are notes
+      only, saving stays possible; the port of the tunnel's own running
+      self is no note; a start on a taken port names the port and, where
+      it can be found, the program. The name of a tunnel is optional, its
+      way stands for it. Questions through SSH_ASKPASS name the session and
+      the station, show the text of ssh as plain text (no markup, control
+      characters removed, length cut), show the fingerprint of an unknown
+      host whole and selectable with "No" as the default, never put the
+      answer into a log or a recording, also with debug output on (test),
+      and come one after the other; "Cancel" ends only that one tunnel.
+    - tunnels.toml gets `name`, `on-start` and `bind-all` (docs/FORMATS.md).
+      `bind-all` is part of what makes a tunnel the same tunnel, since ssh
+      ends a forwarding by its address. An edit is written in the place of
+      the entry, key by key, so that comments stay; an edit into a tunnel
+      that exists already is refused. The exported file carries `name`,
+      `on-start` and `bind-all` of kept tunnels; a forwarding of the ssh file
+      with them cannot be kept.
+    - Without a tab (src/carriers.rs): Lotse uses the shared connection of
+      the session if one stands (that of a tab), else logs in with `ssh -N`
+      and the very options of a tab (ControlMaster=auto, ControlPersist=10,
+      jump hosts of the configuration as the proxy of a tab), so that tabs
+      and tunnels share one connection. ssh moves that connection into the
+      background and, as measured, lets it end ten seconds after its last
+      client although forwardings stand (forwardings are no clients). So a
+      holder `ssh -O proxy` (a client that only passes its input on) runs
+      while tunnels of the overview run on the connection; its input is a
+      pipe of Lotse, so it ends with Lotse, and the connection ten seconds
+      later at the latest; at shutdown all masters are ended as before. The
+      holder is a pseudo tab in `ssh_masters`, so that the end of the last
+      real tab does not end the connection of the tunnels. Found on the way:
+      tokio's `Child::wait` closes the input of the child first, which ended
+      the holder at once; its input is taken out before.
+    - Tunnels that start with every connection (`auto`) keep their meaning:
+      they start on the connection of a tab and end with it. Tunnels that
+      start with Lotse start one after the other, so that their questions
+      come one after the other too.
+    - Questions (src/askpass.rs, core/src/askpass.rs): ssh runs this program
+      as SSH_ASKPASS (SSH_ASKPASS_REQUIRE=force); the helper sends the
+      question, the hint of ssh and the last argument of its parent (the
+      host that this ssh connects to) to a socket of the user in the runtime
+      directory and prints the answer for ssh. Lotse answers only a helper of
+      the same user (SO_PEERCRED) that descends from a login it started
+      (parents in /proc); the station is found by that host among the jump
+      hosts and the session. The answer goes from the dialog into the socket
+      and from the helper to ssh, the buffer is wiped. One dialog at a time,
+      in a queue; a question whose ssh gave up goes away. A question while
+      no window of Lotse exists gets a window of its own.
+    - What the stations of a way say: ssh drops the error output of its
+      ProxyCommand for a connection with ControlPersist; a tab sends it to
+      /dev/tty, a login without a terminal into a file of the user beside the
+      control directory (mode 600), which is read after the login and
+      removed. With it the message names the station (`chain::explain`),
+      as in step 47. A host key that was not trusted is named as such, a
+      cancelled question as "The login to NAME was cancelled."
+    - Ports: a bind test off the main thread on 127.0.0.1 (0.0.0.0 with
+      `bind-all`); the program from /proc/net/tcp and tcp6 and the sockets
+      of /proc/*/fd of the user. A remote port is not checked before; ssh's
+      refusal is named.
+    - Two sessions that ssh takes for the same server, port and user share
+      one connection (`%C`), as for tabs: a second one does not log in again.
+    - Tests: core (`each_kind_has_its_way_option_and_use`,
+      `ports_and_fields_are_checked`, `names_and_start_are_kept_and_an_edit_
+      stays_in_its_place`, `the_listener_of_a_port_is_found`,
+      `a_failed_login_names_the_station`, askpass texts, kinds, requests,
+      stations), `the_drawing_takes_over_what_is_typed`; under Xvfb against
+      the local sshd: `sshd_tunnels_of_each_kind_carry_data_without_a_tab`
+      (data through -L, -R and a SOCKS5 handshake for -D without any tab,
+      the listener of -L is ssh and of -R sshd, alive after twelve seconds,
+      gone with Lotse), `sshd_tunnels_start_stop_and_come_back` (rewritten,
+      see below), `sshd_tunnels_ask_one_question_at_a_time` (two tunnels
+      with `on-start`; a key with a passphrase of the run on port 3392 and a
+      host with an empty known_hosts and `StrictHostKeyChecking ask`, both
+      new in scripts/ui-test.sh; G_MESSAGES_DEBUG=all and ssh LogLevel
+      DEBUG3; the passphrase in no log, no file under HOME, no argument or
+      environment of the ssh of Lotse), `sshd_chain_tunnels_name_the_station`.
+    - Mutation probes: `-L` and `-R` swapped in `Kind::flag` fails three
+      core tests and the UI test at the option; swapped only in the command
+      that is sent to ssh, the UI test fails where the listener of -L turns
+      out to be `sshd-session` instead of `ssh`. Both undone from a copy.
+    - Test assertions changed:
+      - core/src/tunnels.rs `changes_leave_the_rest_of_the_file_alone`: the
+        changes are built from a `Saved` instead of a flag; the assertions
+        are the same. `saved_tunnels_round_trip_and_bad_entries_are_left_
+        out`: the entries have an empty name and no start with Lotse.
+      - core/src/import.rs `export_then_import_into_an_empty_profile_gives_
+        the_same_sessions`: `assert_eq!(kept(&second), kept(&first))` now
+        compares whole entries (with name, `on-start` and `bind-all`, which
+        the second tunnel has) instead of session, tunnel and `auto`.
+      - src/forwards.rs `nothing_is_kept_before_the_file_was_read_or_for_
+        odd_names`: `set_saved(name, tunnel, Some(true))` became
+        `put(None, Saved { auto: true, .. })` in all three places;
+        `forget_saved` is refused as well (new).
+      - src/window.rs `sshd_status_bar_shows_the_connection`:
+        `dialog.empty_shown()` and `dialog.shown().len() == 1` of the old
+        dialog of the tab became `list.empty_shown()` and
+        `list.shown_rows().len() == 1` of the overview; the tunnel is saved
+        and started through `forwards` instead of typed into the dialog;
+        new: one control socket only.
+      - src/window.rs `sshd_tunnels_start_stop_and_come_back`, rewritten
+        for the overview: `dialog.shown().is_empty() && !dialog.can_add()`
+        became `list.empty_shown()`; `marked_wrong` and `can_add` became the
+        note of the port (an error) and `can_save` of the dialog; "Running"
+        and "Not running" became the classes of the dot; "not kept unless
+        the user says so" (`switches == (false, false, false)`, no file)
+        went, since the overview keeps a tunnel before it starts it, and
+        became "kept, not started unasked" (`knock` None before Start); "the
+        same port again is refused" went (the overview starts a saved
+        tunnel once; the check stays in `forwards::start`); "a taken port is
+        refused by ssh" (`said.contains("forwarding")`) became the note of
+        Lotse with the program and the process, and the failed row with it;
+        "stopping takes it from the list" (`shown().len() == 2`) became "the
+        dot is stopped"; `set_keep` and `set_auto` became `put`; "the
+        tunnels end with the connection" (sockets empty after the tab
+        closed) was turned round: the tunnels of the overview stay longer
+        than ControlPersist, and the connection goes with the last of them;
+        "forgetting one takes it out of the file, not out of the connection"
+        went (deleting stops it); the counts of the part about the file are
+        relative to what is kept (`before + 1` instead of 2 and 4), the
+        refusals are read from the message of the list; "no tunnels for
+        tabs without ssh" (`!tunnel_button.is_sensitive()`,
+        `show_tunnels().is_none()`) was turned round: the button can be
+        used and the overview opens without an SSH tab.
+      - src/window.rs `session_tree_menu_manages_sessions_and_folders`:
+        the four `type_forward` assertions, the two titles and
+        `press_remove_forward` went with the line to type forwardings;
+        instead the forwarding comes with the session, is shown with its
+        note, cannot be turned into a tunnel before the session is saved
+        (`!convert_now(0)`, `!can_add()`), and is turned into one when the
+        session is edited: the expected file is the one before without its
+        `LocalForward` line, and tunnels.toml holds it with `auto = true`
+        under the new name.
+    - New source files in po/POTFILES.in: core/src/askpass.rs,
+      src/askpass.rs, src/carriers.rs, src/tunnel_editor.rs.
+    - From the first acceptance run: the label "Forwardings of the ssh
+      configuration" widened the column of labels of the session dialog
+      (they share one size group, hidden or not) to 932 instead of 860
+      pixels; it is "ssh forwardings" now, and
+      `session_dialog_is_laid_out_in_two_columns` passes unchanged.
+    - From the review (REJECT), mended:
+      - A question whose ssh gave up (a notice that ssh ends itself, a login
+        that was stopped) stayed open and held up the queue: the waiting
+        side looks every half second whether the helper still runs and its
+        login is still there, and else lets the question go, which closes
+        its dialog; that is no cancel.
+      - "Cancel" ended the login only when ssh ended: with a password ssh
+        went on with an empty answer and asked again. Now the helper gets no
+        answer at all; the login is ended within 200 ms together with its
+        process group (the ssh of its jump hosts and the helpers, which
+        would otherwise ask the jump host again on their own), before ssh is
+        reaped, so that the number of the group is still its own. The same
+        for "Stop" and for no answer in time. The answer is held back for at
+        most two seconds; should the login still stand then (not seen: it
+        is ended within 200 ms), the helper ends without one, which ssh
+        takes for an empty answer as before. The watch of the login no
+        longer starts its timer anew with every line that ssh writes. "No"
+        to an unknown host key is no cancel: ssh ends by itself and its
+        message says so.
+      - A forwarding turned into a tunnel could be lost while tunnels.toml
+        was unusable: it is turned only after tunnels.toml was read without
+        a problem (else the forwarding stays, with a message); after the
+        session was saved Lotse waits until tunnels.toml is written and
+        names every forwarding that is not in it then (also when the write
+        itself was refused). `forwards::put` without a former tunnel no longer replaces one
+        that is kept (it kept name and start with Lotse of the one before
+        silently away); the dialog says "This tunnel is kept already.", and
+        a forwarding that is kept as a tunnel already stays as it is.
+      - The socket of the questions is made on a thread that may block, not
+        on the main thread; a failure is tried again with the next login.
+        At its start it takes away sockets and files of runs of Lotse whose
+        process is gone (only `lotse-askpass-PID` and `lotse-said-PID-N` of
+        the user, test `only_what_ended_runs_left_is_taken_away`); at the
+        end the socket is removed off the main thread.
+      - A question whose dialog closes another way (with its window) counts
+        as cancelled, so that the next one comes.
+      - `clean` takes U+2028 and U+2029 as breaks of lines (they count
+        against the lines) and removes U+061C, U+180E and U+2060 to U+2064
+        as well (core test extended).
+      - An answer longer than 4096 bytes cannot be given (the button is
+        insensitive), and the helper passes no part of one to ssh.
+      - The overview asked ssh for the jump hosts of a session once per
+        refresh while the first answer was on its way; now once.
+      - "Stop" while the port was checked or the connection made let the
+        tunnel start after all; now it is stopped then, without a failure.
+        A tunnel that waits for the login of another tunnel of its session
+        and is stopped does not log in itself afterwards, and its stop does
+        not end the login that the other one still wants. Editing a tunnel
+        that is starting restarts it as it is now, as for a running one,
+        once the start that was going on has let go of its port and login.
+        Fifth review: deleted or changed again during that wait, it is not
+        started (the one that is kept then is, as the tunnel is marked as
+        waiting to be started meanwhile); otherwise it ran unseen, or the
+        old form ran instead of the new one. A second change waits until
+        the first one has let go of what ran before (else the new form
+        could find the old port still taken, or its connection let go);
+        only for changes made before it, which are numbered: the recheck
+        found that three saves within one stop could otherwise wait on each
+        other for ever.
+        Left as it is: an edit dialog opened on a row before the row was
+        changed by another edit saves its tunnel as a new one, as
+        `forwards::put` does for a tunnel it no longer knows; if the old
+        one ran, both run then. The window is as short as the refresh of
+        the list.
+      - The jump hosts that ssh said for a session are asked again each
+        time the overview or the tab "Network" opens.
+      - The lock of the socket is not held by the main thread while the
+        socket is made.
+      - `clean` also removes U+00AD, U+206A to U+206F, U+FFF9 to U+FFFB and
+        the tags U+E0001 to U+E007F (core test extended).
+      - A forwarding that was not kept is named with "The file could not
+        be written." where another dialog was told the reason of a refused
+        write already.
+      - The third review found that the changes after the second review
+        had not reached the files of askpass, carriers, the tunnel dialog
+        and the core (a copy before them had failed, and the edits were
+        chained to it), while this entry named them as made. They were made
+        then and checked in the files before the next acceptance run.
+      - Two comments of documentation that had come apart are whole again.
+      - Test assertion changed: `sshd_tunnels_start_stop_and_come_back`
+        `assert!(forwards::put(None, auto))` became
+        `assert!(forwards::put(Some(("shell", &r)), auto))`, since it changes
+        a kept tunnel; new: the same tunnel saved once more through the
+        dialog is refused with "This tunnel is kept already." and the list
+        keeps two rows.
+      - The second review found assertions of the old
+        `sshd_tunnels_start_stop_and_come_back` that had gone without being
+        named. Brought back in the rewritten test: forgetting a tunnel and
+        keeping it again does not bring `auto` back
+        (`!text().contains("auto")`); a change refused by an inline list
+        works once the file can take it (written, then forgotten, "back" to
+        the file before); `forwards::active(&path).is_empty()` after the
+        connection ended and after the second tab, and the wait of 5
+        seconds there (the rewrite had 3). Gone for good: `until("dot", ..
+        "shared connection")` of the status bar at the start, which
+        `sshd_status_bar_shows_the_connection` checks, and
+        `assert_eq!(text().matches("auto").count(), 1)`, since only one
+        tunnel is set to start with every connection in the rewrite.
+      - The fourth review named more of the old test that the list above
+        left out. Brought back: the target marked wrong and the port not
+        (`marked_wrong() == (false, true)`, a helper of the new dialog) for
+        `-oProxyCommand=x` as host; a valid local tunnel can be saved and
+        asks for its target (`can_save() && target_asked()`); the proxy not
+        running while the automatic one runs (`dot_of(proxy) ==
+        "tunnel-stopped"`, the half of `(state(remote), state(proxy)) ==
+        ("Running", "Not running")` that the rewrite had lost). Moved:
+        "a kept one is started by hand" (the proxy on, `knock(3394) ==
+        Some(false)`) stands before the tab closes. The fifth review found
+        that its other half, the proxy stopped alone on a connection that
+        stays, was only checked after the whole connection had ended; it is
+        back: the proxy alone off while the tab is open, `knock(3394) ==
+        None`, `knock(3395) == Some(true)`, the socket still there, then on
+        again. Changed:
+        `!forwards::set_saved("a\nb", ..)` became `!forwards::put(None,
+        Saved::new("a\nb", ..))` in this test as well. Gone: the switches
+        of the old dialog, `switches(remote) == (true, true, false)` and
+        `(true, true, true)`, which showed kept and automatic per row; the
+        overview has no switch for "kept" (every row is kept) and shows
+        "Start with Lotse" instead of the start with every connection, whose
+        check box is tested through `start_with(proxy)`; the tab "Network"
+        of the session dialog shows that one.
+      - The fifth review named more. Brought back: `until("saved", ..
+        count == 3)` in the file and `!text().contains("auto")` after the
+        proxy and the remote one are kept (the old test had count 2 there,
+        without the local one, which the rewrite keeps). Changed:
+        `switches(by_hand) == (true, true, false)` became `dot_of(by_hand)
+        == "tunnel-stopped"` (no switches, see above); `dialog.message() ==
+        None` became `list.message_text() == None` (renamed). New: the
+        socket of the tab carries the first tunnel (`control_sockets(false)
+        == [path]`); no note for the port of the tunnel's own running
+        instance; `delete_now` and `!text().contains("3396")` after it;
+        `saved("shell").len() == 1` after the file with the inline list
+        `tunnel = [{..}]` is read again with `load(true)`; a running tunnel
+        edited to another port runs there, the old port closed, and back
+        (mutation probe: no start after the wait fails at "moved").
+        Moved: `knock(3395) == None` right after "remote ended" now comes
+        after the second tab and the wait of 5 seconds (the same check,
+        later). Changed in the part about the file: `until("taken", ..
+        count == 4)` became `until("taken", .. contains("listen = 3398"))`
+        (the tunnel kept then is another one; it is forgotten again right
+        after, "back"); `dialog.set_keep(remote, true)` on the unreadable
+        file became `until("row", .. len() == 1)` and `set_start_with(third,
+        true)`, the change that the overview offers.
+      - New in `sshd_tunnels_ask_one_question_at_a_time`: a tunnel stopped
+        while its question is open loses the question and is stopped, not
+        failed.
+    - New test `sshd_password_cancel_sends_nothing`, against a second local
+      sshd on 127.0.0.1:3413 (scripts/ui-test.sh, tests named
+      `sshd_password_*`) that takes passwords only, knows none of this user
+      (UsePAM no, not root) and logs every attempt (LogLevel VERBOSE;
+      PerSourcePenalties no, else a failed attempt locks out 127.0.0.1 for
+      seconds). A tunnel of the host `secret` asks for the password; text
+      is typed, then "Cancel": the tunnel fails as cancelled, and once the
+      server has logged the end of every connection, no "Failed password"
+      or "Accepted password" stands in its log. Then a throwaway word is
+      given (one attempt in the log, which shows the log sees one), ssh asks
+      again, "Cancel": still exactly one attempt.
+      Tried by hand first with OpenSSH 10.0p2: ssh sends no password at all
+      when askpass fails or answers empty, so the empty password is not
+      what the test can catch with this ssh; what it catches is any text
+      reaching the server after "Cancel".
+      Mutation probes, each undone from a copy and compared with it:
+      "Cancel" taken as "OK" (the typed text sent) fails at "failed", ssh
+      asking again after the attempt; the helper answered "No" at once
+      after a cancel instead of waiting for the login to be ended fails as
+      well, but later: the test waits in vain for the given password to
+      reach the server, not at the check of the log.
+    - `sshd_tunnels_of_each_kind_carry_data_without_a_tab` timed out at
+      the start of "Echo here" (the first tunnel) in 3 of 23 runs: of 13
+      runs of the unchanged test 3 failed, the last 8 of them passed in a
+      row (watched by a loop outside that listed the processes); 10 runs
+      with a probe that printed the rows all passed. The cause was not
+      found. Changed so that the next failure says it:
+      `until(title, || dot_of(title) == "tunnel-running")` became a wait
+      until the dot is running or failed, then `assert_eq!(dot_of(title),
+      "tunnel-running", "{rows:?}")` with the rows and their reasons. It
+      passes on the same condition as before.
+    - The full acceptance run (137 of 138 UI tests) failed twice at
+      `sshd_gateway_failures_are_told_apart`, case `nowhere`, while the
+      reviewer built at the same time. Reproduced with a fresh clippy build
+      beside it (2 of 2 failed; without it 6 of 6 passed, also under a pure
+      CPU load): the tab said "The login to the SSH gateway nowhere failed:"
+      with Lotse's own frame of the way instead of ssh's words. The code of
+      that login is the one of 1.3.0, unchanged in this step: VTE reports
+      the end of ssh before the terminal has shown what ssh wrote last. Mended
+      in a commit of its own after this step (decision 296).

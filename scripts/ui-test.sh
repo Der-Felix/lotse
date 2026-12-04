@@ -142,7 +142,12 @@ start_sshd() {
     mkdir -m 700 "$dir"
     ssh-keygen -q -t ed25519 -N '' -f "$dir/host_key"
     ssh-keygen -q -t ed25519 -N '' -f "$dir/id"
-    cp "$dir/id.pub" "$dir/authorized"
+    # A key with a passphrase of this run, for the questions of ssh that
+    # Lotse answers itself (askpass).
+    LOTSE_TEST_SSHD_PASSPHRASE=$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')
+    export LOTSE_TEST_SSHD_PASSPHRASE
+    ssh-keygen -q -t ed25519 -N "$LOTSE_TEST_SSHD_PASSPHRASE" -f "$dir/locked"
+    cat "$dir/id.pub" "$dir/locked.pub" > "$dir/authorized"
     # What SFTP sees first, instead of the home directory of the user.
     mkdir -p "$dir/files/sub/deep"
     echo one > "$dir/files/one.txt"
@@ -206,11 +211,23 @@ Host skipped
     ProxyJump c1
     LogLevel INFO
     RemoteCommand echo ready; exec cat
+Host locked
+    Port 3392
+    IdentityFile $dir/locked
+    LogLevel DEBUG3
+Host secret
+    Port 3413
+    PubkeyAuthentication no
+    PreferredAuthentications password
+Host stranger
+    UserKnownHostsFile $dir/stranger_known
+    StrictHostKeyChecking ask
+Host * !locked
+    IdentityFile $dir/id
 Host *
     HostName 127.0.0.1
     Port 3391
     RequestTTY yes
-    IdentityFile $dir/id
     IdentitiesOnly yes
     IdentityAgent none
     UserKnownHostsFile $dir/known_hosts
@@ -264,6 +281,38 @@ EOF
     done
     echo "FAIL: no chain of ssh servers"; cat "$dir"/chain*.log; exit 1
 }
+# A second server on 127.0.0.1:3413 that takes passwords only and logs every
+# attempt. No password of this user is known to it or ever given: it only
+# shows whether one was sent. Without penalties, so that a failed attempt
+# does not lock out the next login of the test.
+start_password() {
+    dir=$work/sshd
+    if ss -ltn | grep -q '127.0.0.1:3413 '; then
+        echo "FAIL: port 3413 is in use"
+        exit 1
+    fi
+    cat > "$dir/password" <<EOF
+ListenAddress 127.0.0.1:3413
+HostKey $dir/host_key
+PidFile none
+UsePAM no
+PermitUserRC no
+StrictModes no
+PubkeyAuthentication no
+KbdInteractiveAuthentication no
+PasswordAuthentication yes
+PerSourcePenalties no
+LogLevel VERBOSE
+EOF
+    /usr/sbin/sshd -D -f "$dir/password" -E "$dir/password.log" &
+    server="$server $!"
+    export LOTSE_TEST_PASSWORD_LOG="$dir/password.log"
+    for _ in $(seq 100); do
+        ss -ltn | grep -q '127.0.0.1:3413 ' && return
+        sleep 0.1
+    done
+    echo "FAIL: no ssh server for passwords"; cat "$dir/password.log"; exit 1
+}
 tests=$("$bin" --list --ignored | sed -n "s/: test\$//p" | grep -e "${1:-.}")
 [ -n "$tests" ] || { echo "FAIL: no UI tests found"; exit 1; }
 if [ "${LOTSE_UI_DISPLAY:-xvfb}" = session ] &&
@@ -282,6 +331,7 @@ for name in $tests; do
         *rdp_control_*) start_server control ;;
         *rdp_redirect_*) start_server redirect ;;
         *::sshd_chain_*) start_sshd; start_chain ;;
+        *::sshd_password_*) start_sshd; start_password ;;
         *::sshd_*) start_sshd ;;
     esac
     # The chain tests run under a login shell that cannot run a command
@@ -326,6 +376,6 @@ for name in $tests; do
     fi
     stop_masters
     stop_server
-    unset LOTSE_TEST_SSHD LOTSE_TEST_SSHD_PID
+    unset LOTSE_TEST_SSHD LOTSE_TEST_SSHD_PID LOTSE_TEST_SSHD_PASSPHRASE LOTSE_TEST_PASSWORD_LOG
     echo "PASS: $name"
 done

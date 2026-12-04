@@ -1,5 +1,7 @@
 //! Lotse: native remote client.
 
+mod askpass;
+mod carriers;
 mod export_dialog;
 mod files_view;
 mod form;
@@ -38,6 +40,7 @@ mod transfer_panel;
 mod transfers;
 mod tree_actions;
 mod tunnel_dialog;
+mod tunnel_editor;
 mod widgets;
 mod window;
 
@@ -57,6 +60,15 @@ fn main() -> glib::ExitCode {
         .is_some_and(|arg| arg == rdp::WORKER_ARG)
     {
         return rdp::worker::main();
+    }
+    // Lotse as the askpass program of ssh for a connection of tunnels: the
+    // question goes to the Lotse that started it.
+    if let Some(code) = askpass::helper_main() {
+        return if code == std::process::ExitCode::SUCCESS {
+            glib::ExitCode::SUCCESS
+        } else {
+            glib::ExitCode::FAILURE
+        };
     }
     // Lotse as the askpass program of ssh-keygen, for the passphrase of a
     // new key.

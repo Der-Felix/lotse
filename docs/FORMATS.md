@@ -309,36 +309,55 @@ not know stay.
 
 ## ~/.config/lotse/tunnels.toml
 
-Tunnels that are kept for an SSH session.
+Tunnels that are kept for an SSH session. "Tunneling" lists them all, the tab
+"Network" of the session dialog those of one session.
 
     # Reach the database of the server on local port 5432.
     [[tunnel]]
     session = "web1"          # alias of the SSH session
+    name = "Database"         # optional; without it the way is its name
     kind = "local"            # "local", "remote" or "dynamic"
     listen = 5432             # port that listens (1 to 65535)
     host = "localhost"        # target, for "local" and "remote"
     port = 5432
     auto = true               # start with every connection; default false
+    on-start = true           # start when Lotse starts; default false
 
-    # A SOCKS proxy, started by hand in the tunnel dialog.
+    # A SOCKS proxy that others in the network may use as well.
     [[tunnel]]
     session = "web1"
     kind = "dynamic"
     listen = 1080
+    bind-all = true           # listen on all addresses; default false
 
 `local`: a port of this computer leads to `host:port` as seen from the server.
 `remote`: a port of the server leads to `host:port` as seen from this computer.
 `dynamic`: a SOCKS proxy on a port of this computer; it has no target. Tunnels
-listen on the loopback address.
+listen on the loopback address, unless `bind-all = true`: then a port of this
+computer listens on all its addresses, and a port of the server on all of its
+addresses if the server allows it (`GatewayPorts` in its sshd_config).
+
+A tunnel is the same tunnel when session, kind, ports, target and `bind-all`
+are the same; there is one entry for each. `name` is one line of at most 100
+characters; a name that is not is left out with a note, the tunnel stays.
+
+Tunnels run without a terminal tab, over the shared connection of their
+session: the one of a tab if there is one, else one that Lotse makes for them
+and keeps while one of them runs, also after the last tab of the session has
+closed. They end with Lotse. Tunnels with `auto = true` start with every
+connection of a tab of the session and end with it, as before; those with
+`on-start = true` start one after the other when Lotse starts.
 
 At most 1000 tunnels are read. They have to be written as `[[tunnel]]` tables as
-above; a list in one line (`tunnel = [{ ... }]`) is read, but the dialog cannot
+above; a list in one line (`tunnel = [{ ... }]`) is read, but the program cannot
 change it and says so.
 
-A tunnel starts by itself only with a plain `auto = true`. An entry that is not
-valid is left out, reported with its line, and stays in the file. When the last
-tunnel is forgotten in the dialog, comments at the top of the file stay; a
-comment directly above an entry belongs to it and goes with it.
+`auto`, `on-start` and `bind-all` are on only with a plain `true`. An entry
+that is not valid is left out, reported with its line, and stays in the file.
+A change in the program rewrites only the keys that change, in their places,
+with the comments behind them. When the last tunnel is forgotten, comments at
+the top of the file stay; a comment directly above an entry belongs to it and
+goes with it.
 
 ## ~/.config/lotse/rdp_known_hosts.toml
 
@@ -616,9 +635,15 @@ a host into ~/.ssh/config.
     port = 5432
 
     [[session.tunnel]]                # tunnels kept in tunnels.toml
+    name = "Proxy"                    # optional, as there
     kind = "dynamic"
     listen = 1080
     start = true                      # starts with every connection
+    on-start = true                   # starts with Lotse; default false
+    bind-all = true                   # on all addresses; default false
+
+A `[[session.forward]]` has neither `name` nor `on-start` nor `bind-all`; one
+that has is a tunnel that cannot be kept.
 
 An RDP session has `domain`, `clipboard`, `decode` and the gateway keys of
 its profile, a VNC session the gateway keys, a serial line `device`, `baud`,

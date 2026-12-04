@@ -286,6 +286,19 @@ pub trait Launcher: Sync {
     /// Where sharing is not possible, the directory is ignored.
     fn command(&self, target: &Target, control_dir: Option<&Path>) -> Command;
 
+    /// The same for a connection without a terminal, which Lotse starts for
+    /// tunnels: what the stations on its way say is appended to `errors`,
+    /// a file of the user, where Lotse reads it (ssh itself drops it for a
+    /// connection that stays in the background).
+    fn background_command(
+        &self,
+        target: &Target,
+        control_dir: Option<&Path>,
+        _errors: &Path,
+    ) -> Command {
+        self.command(target, control_dir)
+    }
+
     /// Once, before anything else: ends and removes what a previous run left
     /// behind, unless another instance is running. Blocking.
     fn start_up(&self) {}
@@ -336,6 +349,12 @@ pub trait Launcher: Sync {
         None
     }
 
+    /// The command that keeps a shared connection while it runs and its
+    /// input stays open, although no other client uses the connection.
+    fn holder_command(&self, _control_path: &Path) -> Option<Vec<String>> {
+        None
+    }
+
     /// The command that starts a forwarding on this shared connection, or with
     /// `start` false ends it.
     fn tunnel_command(
@@ -374,6 +393,16 @@ fn through(control_path: &Path) -> Option<Vec<String>> {
 pub fn check_command(control_path: &Path) -> Option<Vec<String>> {
     let mut argv = through(control_path)?;
     argv.extend(["-O", "check", "--", "lotse"].map(str::to_owned));
+    Some(argv)
+}
+
+/// Holds the shared connection open while it runs, also when no tab uses
+/// it any more and its time after the last tab (ControlPersist) is over: a
+/// client of it that only forwards its input and output (`-O proxy`). It
+/// ends when its input closes, and so with Lotse. The host name is not used.
+pub fn holder_command(control_path: &Path) -> Option<Vec<String>> {
+    let mut argv = through(control_path)?;
+    argv.extend(["-T", "-O", "proxy", "--", "lotse"].map(str::to_owned));
     Some(argv)
 }
 
@@ -827,5 +856,13 @@ mod tests {
         let start = tunnel_command(path, &remote, true).expect("command");
         assert_eq!(start[13..15], ["-R", "localhost:9000:[::1]:22"]);
         assert_eq!(tunnel_command(Path::new("/tmp/a\"b"), &local, true), None);
+        // On all addresses.
+        let open = local.with_bind_all(true);
+        let start = tunnel_command(path, &open, true).expect("command");
+        assert_eq!(start[13..15], ["-L", "*:8080:db:5432"]);
+        // The holder speaks only to the shared connection.
+        let holder = holder_command(path).expect("command");
+        assert_eq!(holder[..11], check_command(path).expect("command")[..11]);
+        assert_eq!(holder[11..], ["-T", "-O", "proxy", "--", "lotse"]);
     }
 }

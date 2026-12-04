@@ -1,5 +1,43 @@
 # Status
 
+## Round 1.4.0 (steps 51 to 53)
+
+Step 51: decision 295. "Tunneling" lists all saved tunnels with a dot for
+their state, Start/Stop, Edit, Delete and "Start with Lotse"; "New Tunnel"
+with three tiles, a drawing of the way per kind that takes over what is
+typed, a sentence with an example, the fields in the order of the drawing,
+the option of ssh to copy and how to use it; notes for ports out of range
+(blocks saving), below 1024 and in use (with the program); "Listen on all
+addresses" off by default with its warning. Tunnels run without a tab over
+the shared connection of their session and end with Lotse; Lotse asks what
+ssh asks, one question at a time, naming session and station. The tab
+"Network" of the session dialog lists the tunnels of the session and turns
+forwardings of the ssh file into tunnels of Lotse.
+
+Checked on the Dev-VM: unit tests; under Xvfb against the local sshd: data
+through each kind without a tab, the listening side of -L and -R, the
+connection kept longer than ControlPersist and gone with the last tunnel
+and with Lotse; the overview on the connection of a tab and after the tab
+has gone; a running tunnel changed to another port, and the proxy
+stopped alone; tunnels with every connection; the file kept the user's own;
+two tunnels that start with Lotse, a key with a passphrase and an unknown
+host key, asked one after the other, "Cancel" only for one, "No" as the
+default, the passphrase in no log (debug on), file or process; a way of
+jump hosts that breaks, with its station, and one that works; against a
+second sshd that takes passwords and logs every attempt: after "Cancel"
+no attempt reaches it, a password given does. Mutation probes as in
+decision 295.
+
+Not checked: a code asked by the server (keyboard-interactive; the way is
+the same as for the password); an ssh older than 10.0, which might send
+an empty password after a failed askpass (Lotse ends the login before
+the helper answers); `bind-all`
+for a remote port against a server with GatewayPorts (the test server has
+it off; the option of ssh is unit-tested); a port below 1024 actually
+opened; a question while Lotse has no window; Lotse killed with SIGKILL
+(the holder ends when its input closes, as tried by hand, so the connection
+ends after ControlPersist); the dialogs in the Wayland session (Xvfb only).
+
 ## Round 1.3.0 (steps 47 to 50)
 
 Step 47: decision 290. Several jump hosts as an ordered list in the tab

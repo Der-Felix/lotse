@@ -42,7 +42,16 @@ impl Launcher for OpenSsh {
     }
 
     fn command(&self, target: &Target, control_dir: Option<&Path>) -> Command {
-        outliving(ssh::command(target, control_dir))
+        outliving(ssh::command(target, control_dir), Errors::Terminal)
+    }
+
+    fn background_command(
+        &self,
+        target: &Target,
+        control_dir: Option<&Path>,
+        errors: &Path,
+    ) -> Command {
+        outliving(ssh::command(target, control_dir), Errors::File(errors))
     }
 
     fn start_up(&self) {
@@ -106,6 +115,10 @@ impl Launcher for OpenSsh {
 
     fn load_command(&self, control_path: &Path) -> Option<Vec<String>> {
         ssh::load_command(control_path)
+    }
+
+    fn holder_command(&self, control_path: &Path) -> Option<Vec<String>> {
+        ssh::holder_command(control_path)
     }
 
     fn tunnel_command(
@@ -393,6 +406,15 @@ fn create_private_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Where what the stations of a way say goes.
+#[derive(Clone, Copy)]
+enum Errors<'a> {
+    /// Into the terminal of the tab.
+    Terminal,
+    /// Appended to a file of the user.
+    File(&'a Path),
+}
+
 /// The way of `ssh -J` as a ProxyCommand that ssh would make of it, but
 /// built here, station by station, for two reasons (decision 290).
 ///
@@ -402,28 +424,30 @@ fn create_private_dir(dir: &Path) -> Result<(), String> {
 ///   that only started the master. Ignored, the proxy keeps the terminal
 ///   for the questions of a station (password, host key) and ends with the
 ///   master, whose socket it holds.
-/// - What the stations say reaches the terminal: with ControlPersist ssh
-///   sends the output of its proxy to /dev/null, so it is sent to the
-///   terminal again, and the stations behind run without a control socket,
-///   which keeps theirs. lotse_core::chain tells the station from it.
+/// - What the stations say is not lost: with ControlPersist ssh sends the
+///   error output of its proxy to /dev/null, so it is sent to the terminal
+///   of the tab again, or for a connection without a terminal into a file
+///   of the user (`Errors`); the stations behind run without a control
+///   socket, which keeps theirs. lotse_core::chain tells the station from
+///   it.
 ///
 /// Each station `S` after the first is `ssh -o ProxyCommand=<the one
 /// before> -W [%h]:%p S`; percent signs of an inner one are doubled for
 /// every ssh that reads it. ssh runs a ProxyCommand with `$SHELL -c`: the
 /// command is written for sh, so ssh gets `SHELL=/bin/sh` (a login shell
-/// such as csh or fish reads redirections and quotes otherwise). It needs
-/// a controlling terminal (/dev/tty): ssh runs it only for a master, and
-/// Lotse starts masters only in a terminal. A command without `-J`, or one
+/// such as csh or fish reads redirections and quotes otherwise). ssh runs
+/// it only for a master; in a tab it writes to the controlling terminal
+/// (/dev/tty), without one into the file. A command without `-J`, or one
 /// whose stations are not all stations (`chain::station_ok`, which keeps
 /// any shell and token out), stays as it is.
-fn outliving(mut command: Command) -> Command {
+fn outliving(mut command: Command, errors: Errors) -> Command {
     let Some(at) = command.argv.iter().position(|arg| arg == "-J") else {
         return command;
     };
     let Some(proxy) = command
         .argv
         .get(at + 1)
-        .and_then(|jump| proxy_command(jump))
+        .and_then(|jump| proxy_command(jump, errors))
     else {
         return command;
     };
@@ -435,7 +459,7 @@ fn outliving(mut command: Command) -> Command {
     command
 }
 
-fn proxy_command(jump: &str) -> Option<String> {
+fn proxy_command(jump: &str, errors: Errors) -> Option<String> {
     let stations = chain::split(jump);
     if stations.is_empty() || chain::first_wrong(&stations).is_some() {
         return None;
@@ -456,7 +480,16 @@ fn proxy_command(jump: &str) -> Option<String> {
         line += &format!(" -W '[%h]:%p' {to}");
         proxy = Some(line);
     }
-    proxy.map(|line| format!("env --ignore-signal=HUP {line} 2>/dev/tty"))
+    // ssh drops what the stations say for a connection that stays in the
+    // background: in a terminal it goes there, else into a file.
+    let errors = match errors {
+        Errors::Terminal => " 2>/dev/tty".to_owned(),
+        Errors::File(path) => {
+            let path = path.to_str()?;
+            format!(" 2>>{}", shell_quote(&path.replace('%', "%%")))
+        }
+    };
+    proxy.map(|line| format!("env --ignore-signal=HUP {line}{errors}"))
 }
 
 /// One word for sh, in single quotes.
@@ -514,6 +547,15 @@ mod tests {
             let argv = OpenSsh.command(&target, None).argv;
             assert!(argv[argv.len() - 3].ends_with(end), "{argv:?}");
         }
+        // Without a terminal the stations say what they have to say into a
+        // file; its name is quoted, and its % is no token of ssh.
+        target.jump = Some("j1".into());
+        let errors = Path::new("/run/user/1000/it's 100%");
+        let background = OpenSsh.background_command(&target, None, errors).argv;
+        assert_eq!(
+            background[background.len() - 3],
+            "ProxyCommand=env --ignore-signal=HUP ssh -o ControlMaster=no -o ControlPath=none -W '[%h]:%p' j1 2>>'/run/user/1000/it'\\''s 100%%'"
+        );
         // Without jump hosts nothing changes, the environment neither.
         let plain = OpenSsh.command(&Target::alias("t"), None);
         assert_eq!(plain, ssh::command(&Target::alias("t"), None));

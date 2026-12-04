@@ -15,7 +15,7 @@ use crate::rdp::profile::{self, same_name};
 use crate::sessions::{self, Node};
 use crate::ssh_config;
 use crate::store::{self, Field, Include, Kind, NewSession, Outcome};
-use crate::tunnels::{self, Change, Tunnel};
+use crate::tunnels::{self, Change, Saved};
 
 /// A session that can be imported.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,8 +23,9 @@ pub struct Candidate {
     /// Its line in the file, for the report.
     pub line: Option<usize>,
     pub session: NewSession,
-    /// Tunnels kept for an SSH session, and whether each starts by itself.
-    pub tunnels: Vec<(Tunnel, bool)>,
+    /// Tunnels kept for an SSH session; the name of the session in them is
+    /// the one it gets.
+    pub tunnels: Vec<Saved>,
     /// What the user should know: renamed, through a gateway, left out.
     pub notes: Vec<String>,
 }
@@ -420,7 +421,7 @@ fn save(
     home: &Path,
     config_dir: &Path,
     session: &NewSession,
-    kept: &[(Tunnel, bool)],
+    kept: &[Saved],
     include: Option<&Include>,
 ) -> Result<(Option<PathBuf>, Option<String>), String> {
     let saved = match store::save(home, config_dir, session, include)? {
@@ -434,10 +435,11 @@ fn save(
     if !kept.is_empty() {
         let changes: Vec<Change> = kept
             .iter()
-            .map(|(tunnel, auto)| Change {
-                session: session.name.clone(),
-                tunnel: tunnel.clone(),
-                keep: Some(*auto),
+            .map(|saved| {
+                Change::put(Saved {
+                    session: session.name.clone(),
+                    ..saved.clone()
+                })
             })
             .collect();
         // The session is there; only its tunnels are missing.
@@ -524,7 +526,7 @@ mod tests {
     use crate::extras::Extras;
     use crate::plain::Serial;
     use crate::store::SshOptions;
-    use crate::tunnels::Kind as TunnelKind;
+    use crate::tunnels::{Kind as TunnelKind, Tunnel};
     use std::fs;
 
     const SAMPLE: &[u8] = include_bytes!("../../tests/fixtures/mobaxterm/sample.mxtsessions");
@@ -755,11 +757,12 @@ mod tests {
     }
 
     /// Sessions of every kind with what can be set for them.
-    fn everything() -> Vec<(NewSession, Vec<(Tunnel, bool)>)> {
+    fn everything() -> Vec<(NewSession, Vec<Saved>)> {
         let tunnel = |kind, listen, target: Option<(&str, u16)>| Tunnel {
             kind,
             listen,
             target: target.map(|(h, p)| (h.to_owned(), p)),
+            bind_all: false,
         };
         let extras = Extras {
             icon: Some(Icon::Database),
@@ -792,12 +795,20 @@ mod tests {
             extras,
             ..NewSession::default()
         };
+        // With all that Lotse keeps of a tunnel.
         let kept = vec![
-            (tunnel(TunnelKind::Dynamic, 1080, None), true),
-            (
-                tunnel(TunnelKind::Remote, 9000, Some(("127.0.0.1", 9000))),
-                false,
-            ),
+            Saved {
+                auto: true,
+                ..Saved::new("db1", tunnel(TunnelKind::Dynamic, 1080, None))
+            },
+            Saved {
+                name: "Web of the office".into(),
+                on_start: true,
+                ..Saved::new(
+                    "db1",
+                    tunnel(TunnelKind::Remote, 9000, Some(("127.0.0.1", 9000))).with_bind_all(true),
+                )
+            },
         ];
         let rdp = NewSession {
             kind: Kind::Rdp,
@@ -929,12 +940,8 @@ mod tests {
         let tree = |p: &Profile| sessions::load(&p.0, &p.config()).folder_icons;
         assert_eq!(tree(&second), tree(&first));
         let kept = |p: &Profile| {
-            let mut kept: Vec<(String, Tunnel, bool)> = tunnels::load(&p.config())
-                .expect("tunnels")
-                .into_iter()
-                .map(|s| (s.session, s.tunnel, s.auto))
-                .collect();
-            kept.sort();
+            let mut kept = tunnels::load(&p.config()).expect("tunnels");
+            kept.sort_by(|a, b| (&a.session, &a.tunnel).cmp(&(&b.session, &b.tunnel)));
             kept
         };
         assert_eq!(kept(&second), kept(&first));

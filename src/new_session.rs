@@ -25,6 +25,7 @@ use crate::stations::StationList;
 use crate::store::{self, Field, Include, Kind, NewSession, Outcome, Saved, SshOptions};
 use crate::tabstrip::{Kind as TabKind, kind_icon};
 use crate::terminal_settings;
+use crate::tunnel_dialog::TunnelList;
 use crate::tunnels::{self, Tunnel};
 use crate::widgets;
 
@@ -165,6 +166,29 @@ fn beside(field: &impl IsA<gtk::Widget>, after: &impl IsA<gtk::Widget>, joined: 
     line
 }
 
+/// A forwarding could not become a tunnel of Lotse: why, and where it is.
+fn say_not_kept(parent: Option<gtk::Window>, tunnel: &Tunnel, reason: &str, removed: bool) {
+    let text = match removed {
+        false => gettext(
+            "“{tunnel}” stays in the ssh configuration: tunnels.toml cannot be used: {reason}",
+        ),
+        true => gettext(
+            "“{tunnel}” could not be kept as a tunnel of Lotse: {reason} It is no longer in the ssh configuration of the session; create it again with “New Tunnel…”.",
+        ),
+    };
+    let printable = |text: &str| lotse_core::askpass::clean(text).replace('\n', " ");
+    let alert = adw::AlertDialog::builder()
+        .heading(gettext("Not Turned into a Tunnel"))
+        .body(
+            text.replace("{tunnel}", &forwards::describe(tunnel))
+                .replace("{reason}", &printable(reason)),
+        )
+        .body_use_markup(false)
+        .build();
+    alert.add_response("close", &gettext("_Close"));
+    alert.present(parent.as_ref());
+}
+
 /// A note below a field.
 fn note(text: &str) -> gtk::Label {
     gtk::Label::builder()
@@ -236,14 +260,15 @@ pub struct NewSessionDialog {
     proxy_command: RefCell<String>,
     /// What a recording holds.
     recording_note: gtk::Label,
-    /// Port forwardings: the line to add one, and the list.
+    /// The tunnels of the session that Lotse keeps (tunnels.toml).
+    tunnels: Rc<TunnelList>,
+    /// Forwardings in the ssh file of the session, each with its button
+    /// that turns it into a tunnel of Lotse.
     forwarding: gtk::Box,
     forward_list: gtk::ListBox,
-    forward_kind: gtk::DropDown,
-    forward_listen: gtk::Entry,
-    forward_target: gtk::Entry,
-    forward_add: gtk::Button,
     forwards: RefCell<Vec<(Tunnel, adw::ActionRow, gtk::Button)>>,
+    /// Forwardings that become tunnels of Lotse once the session is saved.
+    converted: RefCell<Vec<Tunnel>>,
     /// The look of the terminal; an empty font is the one of the settings.
     font_box: gtk::Box,
     font: gtk::FontDialogButton,
@@ -408,6 +433,11 @@ impl NewSessionDialog {
     }
 
     fn build(editing: Option<Target>, on_saved: impl FnOnce(Saved) + 'static) -> Rc<Self> {
+        // Tunnels are kept by the name of a session that is saved already.
+        let alias = match &editing {
+            Some(Target::Ssh(alias)) => Some(alias.clone()),
+            _ => None,
+        };
         let optional = || Some(gettext("Optional"));
         let save = widgets::button(crate::icons::CHECK, &gettext("_OK"));
         save.add_css_class("suggested-action");
@@ -537,27 +567,17 @@ impl NewSessionDialog {
                 &gettext("On"),
                 &gettext("Off"),
             ]),
+            tunnels: TunnelList::new(
+                alias.iter().cloned().collect(),
+                Some(alias.as_deref().unwrap_or_default()),
+            ),
             forwarding: gtk::Box::new(gtk::Orientation::Vertical, 6),
             forward_list: gtk::ListBox::builder()
                 .selection_mode(gtk::SelectionMode::None)
-                .visible(false)
                 .css_classes(["boxed-list"])
                 .build(),
-            forward_kind: gtk::DropDown::from_strings(&[
-                &gettext("Local port"),
-                &gettext("Port on the server"),
-                &gettext("SOCKS proxy"),
-            ]),
-            forward_listen: gtk::Entry::builder()
-                .placeholder_text(gettext("Port"))
-                .width_chars(6)
-                .build(),
-            forward_target: gtk::Entry::builder()
-                .placeholder_text(gettext("Target, host:port"))
-                .hexpand(true)
-                .build(),
-            forward_add: widgets::button(crate::icons::ADD, &gettext("Add")),
             forwards: RefCell::default(),
+            converted: RefCell::default(),
             font_box: gtk::Box::new(gtk::Orientation::Vertical, 2),
             font,
             font_reset,
@@ -837,29 +857,43 @@ impl NewSessionDialog {
         );
         terminal.add_wide(None, &this.recording_note);
 
-        let line = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(6)
-            .css_classes(["forward-add"])
+        let forward_note = gtk::Label::builder()
+            .label(gettext("These forwardings stand in the ssh configuration of the session: ssh starts them with every connection, also in every tab. As tunnels of Lotse they can be started and stopped one by one."))
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["field-note"])
             .build();
-        line.append(&this.forward_kind);
-        line.append(&this.forward_listen);
-        line.append(&this.forward_target);
-        line.append(&this.forward_add);
-        this.forwarding.append(&line);
+        this.forwarding.append(&forward_note);
         this.forwarding.append(&this.forward_list);
+        this.forwarding.set_visible(false);
+        let saved = matches!(&this.editing, Some(Target::Ssh(_)));
+        this.tunnels.set_addable(saved);
+        if !saved {
+            let later = gtk::Label::builder()
+                .label(gettext("Tunnels can be added once the session is saved."))
+                .xalign(0.0)
+                .wrap(true)
+                .css_classes(["field-note"])
+                .build();
+            this.tunnels.widget().append(&later);
+        }
         let network = Form::new(&labels, &fields);
         network.add_wide(Some(&gettext("SSH gateway, in order")), &this.gateway.root);
         network.add_wide(Some(&gettext("Jump hosts, in order")), &this.jumps.root);
         network.add_wide(Some(&gettext("ProxyCommand, set by hand")), &this.proxy);
-        network.add_wide(Some(&gettext("Port forwardings")), &this.forwarding);
+        network.add_wide(Some(&gettext("Tunnels")), this.tunnels.widget());
+        network.add_wide(Some(&gettext("ssh forwardings")), &this.forwarding);
         let proxy_label = this.proxy.prev_sibling();
         let forwarding_label = this.forwarding.prev_sibling();
-        if let (Some(proxy), Some(forwarding)) = (proxy_label, forwarding_label) {
+        let tunnels_label = this.tunnels.widget().prev_sibling();
+        if let (Some(proxy), Some(forwarding), Some(tunnels)) =
+            (proxy_label, forwarding_label, tunnels_label)
+        {
             // The command is plain text, without the inner space of a field.
             proxy.remove_css_class("wide");
             remember(this.proxy.upcast_ref(), &proxy);
             remember(this.forwarding.upcast_ref(), &forwarding);
+            remember(this.tunnels.widget().upcast_ref(), &tunnels);
         }
 
         let bookmark = Form::new(&labels, &fields);
@@ -954,38 +988,6 @@ impl NewSessionDialog {
 
     fn connect(self: &Rc<Self>) {
         let this = self;
-        let weak = Rc::downgrade(this);
-        let typed = move || {
-            if let Some(this) = weak.upgrade() {
-                this.check_forward();
-            }
-        };
-        this.forward_listen.connect_changed({
-            let typed = typed.clone();
-            move |_| typed()
-        });
-        this.forward_target.connect_changed({
-            let typed = typed.clone();
-            move |_| typed()
-        });
-        this.forward_kind.connect_selected_notify(move |_| typed());
-        let weak = Rc::downgrade(this);
-        let add_typed = move || {
-            if let Some(this) = weak.upgrade() {
-                this.add_typed_forward();
-            }
-        };
-        this.forward_add.connect_clicked({
-            let add_typed = add_typed.clone();
-            move |_| add_typed()
-        });
-        this.forward_listen.connect_activate({
-            let add_typed = add_typed.clone();
-            move |_| add_typed()
-        });
-        this.forward_target.connect_activate(move |_| add_typed());
-        this.check_forward();
-
         let dialog = this.dialog.downgrade();
         this.cancel.connect_clicked(move |_| {
             if let Some(dialog) = dialog.upgrade() {
@@ -1217,62 +1219,30 @@ impl NewSessionDialog {
         ]
     }
 
-    fn forward_kind(&self) -> tunnels::Kind {
-        let kinds = tunnels::Kind::ALL;
-        let chosen = kinds.get(self.forward_kind.selected() as usize);
-        chosen.copied().unwrap_or(tunnels::Kind::Local)
-    }
-
-    fn typed_forward(&self) -> Option<Tunnel> {
-        let (listen, target) = (self.forward_listen.text(), self.forward_target.text());
-        let tunnel = Tunnel::parse(self.forward_kind(), &listen, &target).ok()?;
-        // Two cannot listen on the same port.
-        let taken = self
-            .forwards
-            .borrow()
-            .iter()
-            .any(|(t, ..)| t.collides(&tunnel));
-        (!taken).then_some(tunnel)
-    }
-
-    fn check_forward(&self) {
-        let dynamic = self.forward_kind() == tunnels::Kind::Dynamic;
-        self.forward_target.set_visible(!dynamic);
-        let busy = self.saving.get();
-        self.forward_add
-            .set_sensitive(!busy && self.typed_forward().is_some());
-    }
-
-    fn add_typed_forward(self: &Rc<Self>) {
-        if !self.forward_add.is_sensitive() {
-            return;
-        }
-        let Some(tunnel) = self.typed_forward() else {
-            return;
-        };
-        self.add_forward(tunnel);
-        self.forward_listen.set_text("");
-        self.forward_target.set_text("");
-    }
-
     fn add_forward(self: &Rc<Self>, tunnel: Tunnel) {
         let row = adw::ActionRow::builder()
             .title(forwards::describe(&tunnel))
             .use_markup(false)
             .build();
-        let remove = widgets::button(crate::icons::REMOVE, &gettext("Remove"));
-        remove.set_valign(gtk::Align::Center);
-        remove.add_css_class("flat");
-        row.add_suffix(&remove);
+        let convert = widgets::button(
+            crate::icons::TRANSMIT_RECEIVE,
+            &gettext("Turn into a Tunnel of Lotse"),
+        );
+        convert.set_valign(gtk::Align::Center);
+        convert.add_css_class("flat");
+        // Not for a session that is not saved yet, nor where the option
+        // can only be read.
+        convert.set_sensitive(self.tunnels.can_add());
+        row.add_suffix(&convert);
         let weak = Rc::downgrade(self);
         let which = tunnel.clone();
-        remove.connect_clicked(move |_| {
+        convert.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
-                this.remove_forward(&which);
+                this.ask_convert(which.clone());
             }
         });
         self.forward_list.append(&row);
-        self.forwards.borrow_mut().push((tunnel, row, remove));
+        self.forwards.borrow_mut().push((tunnel, row, convert));
         self.count_forwards();
     }
 
@@ -1287,13 +1257,100 @@ impl NewSessionDialog {
         }
         drop(forwards);
         self.count_forwards();
-        self.check_forward();
     }
 
-    /// An empty list is not shown: the line to add one says enough.
+    /// The forwardings of the ssh file are shown only where there are some.
     fn count_forwards(&self) {
         let count = self.forwards.borrow().len();
-        self.forward_list.set_visible(count > 0);
+        let ssh = self.kind() == Kind::Ssh;
+        self.forwarding.set_visible(ssh && count > 0);
+    }
+
+    /// Asks before a forwarding of the ssh file becomes a tunnel of Lotse.
+    fn ask_convert(self: &Rc<Self>, tunnel: Tunnel) {
+        let dialog = adw::AlertDialog::builder()
+            .heading(gettext("Turn into a Tunnel of Lotse?"))
+            .body(
+                gettext("“{tunnel}” is removed from the ssh configuration of the session when it is saved, and kept as a tunnel of Lotse that starts with every connection. A host of ~/.ssh/config shows the change before it is written.")
+                    .replace("{tunnel}", &forwards::describe(&tunnel)),
+            )
+            .body_use_markup(false)
+            .build();
+        dialog.add_responses(&[
+            ("cancel", &gettext("_Cancel")),
+            ("convert", &gettext("_Turn into a Tunnel")),
+        ]);
+        dialog.set_default_response(Some("convert"));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        dialog.connect_response(None, move |_, response| {
+            if response != "convert" {
+                return;
+            }
+            let Some(this) = weak.upgrade() else { return };
+            let tunnel = tunnel.clone();
+            glib::spawn_future_local(async move {
+                // Only where it can be kept: else it stays in the ssh file.
+                forwards::load(false).await;
+                match forwards::problem() {
+                    None => this.convert(&tunnel),
+                    Some(reason) => {
+                        let parent = this.dialog.root().and_downcast::<gtk::Window>();
+                        say_not_kept(parent, &tunnel, &reason, false);
+                    }
+                }
+            });
+        });
+        dialog.present(Some(&self.dialog));
+    }
+
+    fn convert(&self, tunnel: &Tunnel) {
+        self.remove_forward(tunnel);
+        self.converted.borrow_mut().push(tunnel.clone());
+        self.check();
+    }
+
+    /// The session is saved: the forwardings that were turned into tunnels
+    /// of Lotse are kept as such, under its name.
+    fn keep_converted(&self, name: &str) {
+        let converted = self.converted.take();
+        if converted.is_empty() {
+            return;
+        }
+        let name = name.to_owned();
+        glib::spawn_future_local(async move {
+            forwards::load(false).await;
+            let mut put = Vec::new();
+            for tunnel in converted {
+                // Kept already, with its own settings: it stays as it is.
+                if forwards::is_saved(&name, &tunnel) {
+                    continue;
+                }
+                let saved = tunnels::Saved {
+                    auto: true,
+                    ..tunnels::Saved::new(&name, tunnel.clone())
+                };
+                forwards::put(None, saved);
+                put.push(tunnel);
+            }
+            // Only once it is in the file does it count as kept.
+            forwards::settled().await;
+            let reason = forwards::problem();
+            for tunnel in put {
+                if reason.is_none() && forwards::is_saved(&name, &tunnel) {
+                    continue;
+                }
+                // The session dialog may be gone by then.
+                let parent = gio::Application::default()
+                    .and_downcast::<gtk::Application>()
+                    .and_then(|app| app.active_window());
+                // Another dialog may have been told the reason already.
+                let reason = reason
+                    .clone()
+                    .unwrap_or_else(|| gettext("The file could not be written."));
+                say_not_kept(parent, &tunnel, &reason, true);
+            }
+        });
     }
 
     /// Asks for the key file, starting in ~/.ssh.
@@ -1554,7 +1611,8 @@ impl NewSessionDialog {
         let desktop = matches!(kind, Kind::Rdp | Kind::Vnc);
         self.gateway.root.set_visible(desktop);
         self.jumps.root.set_visible(ssh);
-        self.forwarding.set_visible(ssh);
+        self.tunnels.widget().set_visible(ssh);
+        self.count_forwards();
         // RDP and VNC show their gateway there (decision 290).
         self.show_tab(NETWORK, ssh || desktop);
         // A tab that went away leaves the one of the bookmark.
@@ -1725,7 +1783,6 @@ impl NewSessionDialog {
         self.server_load.set_sensitive(!busy);
         self.font.set_sensitive(!busy);
         self.show_font_state();
-        self.check_forward();
         self.apply_read_only();
         self.check();
     }
@@ -1771,6 +1828,7 @@ impl NewSessionDialog {
             match saved.unwrap_or_else(|_| Err(gettext("The session could not be saved."))) {
                 Ok(Outcome::Saved(saved)) => {
                     this.set_busy(false);
+                    this.keep_converted(&input.name);
                     let done = this.on_saved.take();
                     this.dialog.close();
                     if let Some(done) = done {
@@ -1916,6 +1974,7 @@ impl NewSessionDialog {
         glib::spawn_future_local(async move {
             let (home, config) = (paths().home(), paths().config());
             let file = found.path.clone();
+            let alias = found.alias.clone();
             let work = gio::spawn_blocking(move || {
                 manage::place_config_host(&home, &config, &found.alias, &found.session, &input)
             });
@@ -1925,6 +1984,7 @@ impl NewSessionDialog {
             {
                 Ok(()) => {
                     this.set_busy(false);
+                    this.keep_converted(&alias);
                     let done = this.on_saved.take();
                     this.dialog.close();
                     if let Some(done) = done {
@@ -2272,15 +2332,25 @@ impl NewSessionDialog {
         self.font_reset.emit_clicked();
     }
 
-    pub fn type_forward(&self, kind: tunnels::Kind, listen: &str, target: &str) -> bool {
-        let index = tunnels::Kind::ALL.iter().position(|k| *k == kind);
-        self.forward_kind
-            .set_selected(index.and_then(|i| u32::try_from(i).ok()).unwrap_or(0));
-        self.forward_listen.set_text(listen);
-        self.forward_target.set_text(target);
-        let possible = self.forward_add.is_sensitive();
-        self.forward_add.emit_clicked();
+    /// Turns a forwarding of the ssh file into a tunnel of Lotse, without
+    /// the question; false if its button cannot be used.
+    pub fn convert_now(&self, index: usize) -> bool {
+        let (tunnel, _, button) = self.forwards.borrow()[index].clone();
+        let possible = button.is_sensitive() && self.forwarding.is_sensitive();
+        if possible {
+            self.convert(&tunnel);
+        }
         possible
+    }
+
+    /// The tunnels of the session, as the tab Network lists them.
+    pub fn tunnel_list(&self) -> Rc<TunnelList> {
+        self.tunnels.clone()
+    }
+
+    /// Whether the forwardings of the ssh file are shown.
+    pub fn forwards_shown(&self) -> bool {
+        self.forwarding.is_visible()
     }
 
     pub fn forward_titles(&self) -> Vec<String> {
@@ -2289,11 +2359,6 @@ impl NewSessionDialog {
             .iter()
             .map(|(_, row, _)| row.title().to_string())
             .collect()
-    }
-
-    pub fn press_remove_forward(&self, index: usize) {
-        let button = self.forwards.borrow()[index].2.clone();
-        button.emit_clicked();
     }
 
     /// Whether the lists of the SSH gateway and of the jump hosts are set

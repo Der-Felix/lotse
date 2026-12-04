@@ -1,0 +1,440 @@
+//! The shared connections that carry the tunnels of the overview, without a
+//! tab: one per session. If a tab of the session has one already, that is
+//! used; otherwise Lotse logs in with ssh -N and asks what ssh asks in a
+//! dialog of its own (askpass). A holder (`ssh -O proxy`) keeps the
+//! connection while tunnels run on it, also after its last tab has closed,
+//! and lets go when Lotse ends. All functions run on the main thread.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use gtk::{gio, glib};
+use lotse_core::ssh::{self, Target};
+use tokio::io::AsyncReadExt;
+use tokio::sync::oneshot;
+
+use crate::i18n::gettext;
+use crate::io;
+use crate::platform;
+use crate::ssh_masters::{self, Found};
+
+/// How long ssh may go without a question before the login counts as hung.
+const LOGIN_TIME: Duration = Duration::from_secs(60);
+/// How long a shared connection has to answer.
+const CHECK_TIME: Duration = Duration::from_secs(10);
+/// What is read of what ssh says.
+const MAX_SAID: usize = 64 * 1024;
+
+/// A connection of a session that Lotse holds for its tunnels.
+struct Carrier {
+    path: PathBuf,
+    /// In `ssh_masters`, so that the connection is not ended while it is held.
+    master: u64,
+    /// Ends the holder.
+    stop: Option<oneshot::Sender<()>>,
+}
+
+thread_local! {
+    static CARRIERS: RefCell<BTreeMap<String, Carrier>> = RefCell::default();
+    /// Sessions whose connection is being made; others wait for it.
+    static STARTING: RefCell<BTreeSet<String>> = RefCell::default();
+    /// Logins that the user stopped, by session.
+    static STOPPED: RefCell<BTreeSet<String>> = RefCell::default();
+}
+
+/// The control path of the connection that a session's tunnels use, if
+/// Lotse holds one.
+pub fn path(session: &str) -> Option<PathBuf> {
+    CARRIERS.with_borrow(|c| c.get(session).map(|c| c.path.clone()))
+}
+
+/// Whether Lotse is logging in for this session.
+pub fn is_starting(session: &str) -> bool {
+    STARTING.with_borrow(|s| s.contains(session))
+}
+
+/// Stops the login of a session that is going on.
+pub fn stop_login(session: &str) {
+    if is_starting(session) {
+        STOPPED.with_borrow_mut(|s| s.insert(session.to_owned()));
+    }
+}
+
+/// The shared connection of a session for its tunnels: the one that is
+/// held, else one that a tab made, else a new one. Then it is held until
+/// `release`.
+/// `given_up` tells whether the caller does not want it any more; it is
+/// asked after waiting for another login, so that a stopped tunnel does
+/// not log in by itself.
+pub async fn hold(session: &str, given_up: impl Fn() -> bool) -> Result<PathBuf, String> {
+    // One login at a time for a session; the next one may find it done.
+    while is_starting(session) {
+        glib::timeout_future(Duration::from_millis(50)).await;
+    }
+    if given_up() {
+        return Err(gettext("Stopped."));
+    }
+    if let Some(path) = path(session) {
+        return Ok(path);
+    }
+    STARTING.with_borrow_mut(|s| s.insert(session.to_owned()));
+    STOPPED.with_borrow_mut(|s| s.remove(session));
+    // From here on no master ends that this one might use.
+    let master = ssh_masters::add();
+    // One that is about to end would take the tunnels with it.
+    ssh_masters::wait_until_idle().await;
+    let made = connect(session).await;
+    STARTING.with_borrow_mut(|s| s.remove(session));
+    let stopped = STOPPED.with_borrow_mut(|s| s.remove(session));
+    let (path, holder) = match made {
+        Ok(made) if !stopped => made,
+        Ok((path, holder)) => {
+            drop(holder);
+            ssh_masters::resolved(master, Found::Path(path));
+            ssh_masters::closed(master);
+            return Err(gettext("Stopped."));
+        }
+        Err(reason) => {
+            ssh_masters::resolved(master, Found::NotShared);
+            return Err(reason);
+        }
+    };
+    ssh_masters::resolved(master, Found::Path(path.clone()));
+    let (stop, stopped) = oneshot::channel();
+    let watched = path.clone();
+    let name = session.to_owned();
+    // The holder ends: the connection has gone, or it was let go.
+    glib::spawn_future_local(async move {
+        let _ = io::run(holder.run(stopped)).await;
+        let ended = CARRIERS.with_borrow_mut(|carriers| {
+            let same = carriers.get(&name).is_some_and(|c| c.path == watched);
+            same.then(|| carriers.remove(&name)).flatten()
+        });
+        if let Some(carrier) = ended {
+            crate::forwards::lost(&carrier.path);
+            ssh_masters::closed(carrier.master);
+        }
+    });
+    CARRIERS.with_borrow_mut(|carriers| {
+        carriers.insert(
+            session.to_owned(),
+            Carrier {
+                path: path.clone(),
+                master,
+                stop: Some(stop),
+            },
+        );
+    });
+    Ok(path)
+}
+
+/// Lets go of the connection of a session; it ends unless a tab uses it.
+pub fn release(session: &str) {
+    let Some(mut carrier) = CARRIERS.with_borrow_mut(|c| c.remove(session)) else {
+        return;
+    };
+    if let Some(stop) = carrier.stop.take() {
+        let _ = stop.send(());
+    }
+    ssh_masters::closed(carrier.master);
+}
+
+/// Lotse ends: the holders go, the masters are ended with all others.
+pub fn forget_all() {
+    for (_, mut carrier) in CARRIERS.take() {
+        if let Some(stop) = carrier.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+    STOPPED.with_borrow_mut(|s| s.extend(STARTING.with_borrow(Clone::clone)));
+}
+
+/// The holder of a connection, until it is run.
+struct Holder(tokio::process::Command);
+
+impl Holder {
+    fn new(path: &Path) -> Option<Self> {
+        let argv = platform::ssh().holder_command(path)?;
+        let (program, args) = argv.split_first()?;
+        let mut command = tokio::process::Command::new(program);
+        command
+            .args(args)
+            // Its input stays open as long as Lotse holds it.
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .kill_on_drop(true);
+        Some(Self(command))
+    }
+
+    /// Runs until it ends by itself or is told to.
+    async fn run(mut self, stop: oneshot::Receiver<()>) {
+        let Ok(mut child) = self.0.spawn() else {
+            return;
+        };
+        // Waiting would close its input, which is what keeps it.
+        let _input = child.stdin.take();
+        tokio::select! {
+            _ = child.wait() => {}
+            _ = stop => {
+                let _ = child.kill().await;
+            }
+        }
+    }
+}
+
+/// This program as the askpass helper of ssh.
+fn askpass_program() -> String {
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("LOTSE_TEST_WORKER") {
+        return path.to_string_lossy().into_owned();
+    }
+    let own = platform::paths().own_program();
+    crate::helpers::askpass_program(&own.to_string_lossy())
+}
+
+/// The target of a session, with its jump hosts, the control path, and
+/// whether a connection stands there already.
+async fn connect(session: &str) -> Result<(PathBuf, Holder), String> {
+    let dir = gio::spawn_blocking(|| ssh::prepare(platform::ssh()))
+        .await
+        .unwrap_or_else(|_| Err(gettext("internal error")))?
+        .ok_or_else(|| gettext("Connections cannot be shared here."))?;
+    let mut target = Target::alias(session);
+    let (asked, at) = (target.clone(), dir.clone());
+    let resolved = gio::spawn_blocking(move || platform::ssh().resolve(&asked, Some(&at)))
+        .await
+        .unwrap_or_default();
+    let jumps = resolved.jumps.clone();
+    let mut path = resolved.control_path;
+    // Jump hosts of the configuration go the way that tabs take them, so
+    // that tabs and tunnels share the connection (see `open_shared`).
+    if !jumps.is_empty() && lotse_core::chain::first_wrong(&jumps).is_none() {
+        target.jump = Some(lotse_core::chain::join(&jumps));
+        let (asked, at) = (target.clone(), dir.clone());
+        let answer = gio::spawn_blocking(move || platform::ssh().resolve(&asked, Some(&at)))
+            .await
+            .unwrap_or_default();
+        if answer.endpoint.is_some() {
+            path = answer.control_path;
+        }
+    }
+    let path = path.ok_or_else(|| {
+        gettext("The SSH session {name} cannot be found.").replace("{name}", session)
+    })?;
+    let holder = || Holder::new(&path).ok_or_else(|| gettext("internal error"));
+    if alive(&path).await {
+        return Ok((path.clone(), holder()?));
+    }
+    let at = dir.clone();
+    let (socket, listener) = gio::spawn_blocking(move || crate::askpass::bind(&at))
+        .await
+        .unwrap_or_else(|_| Err(gettext("internal error")))?;
+    crate::askpass::serve_on(listener);
+    let mut stations = jumps;
+    stations.push(session.to_owned());
+    // What the stations of the way say, in a file of the user beside the
+    // shared connections, for as long as the login takes.
+    let errors = said_file(&dir);
+    let made = {
+        let errors = errors.clone();
+        gio::spawn_blocking(move || {
+            // One that an earlier run of the same number left.
+            let _ = std::fs::remove_file(&errors);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&errors)
+        })
+        .await
+    };
+    if !matches!(made, Ok(Ok(_))) {
+        return Err(gettext("internal error"));
+    }
+    let mut command = platform::ssh().background_command(&target, Some(&dir), &errors);
+    command.argv.insert(1, "-N".to_owned());
+    command
+        .env
+        .extend(crate::askpass::environment(&socket, &askpass_program()));
+    let said = log_in(session, command, stations.clone()).await;
+    let stations_said = gio::spawn_blocking(move || {
+        let text = std::fs::read(&errors).unwrap_or_default();
+        let _ = std::fs::remove_file(&errors);
+        String::from_utf8_lossy(&text).into_owned()
+    })
+    .await
+    .unwrap_or_default();
+    let said = said.map_err(|said| match said.is_empty() {
+        true => said,
+        false => format!("{stations_said}{said}"),
+    });
+    if let Err(said) = said {
+        if said.is_empty() {
+            return Err(gettext("The login to {name} was cancelled.").replace("{name}", session));
+        }
+        let levels = crate::gateway_link::log_levels(stations[1..].to_vec()).await;
+        return Err(lotse_core::tunnels::login_failure(
+            &stations, &said, &levels,
+        ));
+    }
+    if !alive(&path).await {
+        return Err(gettext("The connection to {name} did not stand.").replace("{name}", session));
+    }
+    Ok((path.clone(), holder()?))
+}
+
+/// Ends ssh and everything it started in its group (the ssh of its jump
+/// hosts, the helpers that ask). Its process is not waited for before, so
+/// its number cannot be another's yet.
+async fn end_all(child: &mut tokio::process::Child, pid: u32) {
+    if let Ok(group) = i32::try_from(pid) {
+        if group > 1 {
+            // SAFETY: kill has no preconditions; the group is the one of
+            // this child, made with process_group(0) and not reaped yet.
+            unsafe {
+                libc::kill(-group, libc::SIGKILL);
+            }
+        }
+    }
+    let _ = child.kill().await;
+}
+
+/// A new name for what the stations of a way say.
+fn said_file(dir: &Path) -> PathBuf {
+    thread_local! {
+        static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    let count = COUNT.get() + 1;
+    COUNT.set(count);
+    let parent = dir.parent().unwrap_or(dir);
+    let name = crate::askpass::SAID_NAME;
+    parent.join(format!("{name}{}-{count}", std::process::id()))
+}
+
+async fn alive(path: &Path) -> bool {
+    match platform::ssh().check_command(path) {
+        Some(argv) => io::run(io::succeeds(argv, CHECK_TIME))
+            .await
+            .unwrap_or(false),
+        None => false,
+    }
+}
+
+/// Runs ssh -N until it has logged in and moved its connection into the
+/// background. What it said if it failed; empty if a question was cancelled.
+async fn log_in(
+    session: &str,
+    command: lotse_core::command::Command,
+    stations: Vec<String>,
+) -> Result<(), String> {
+    let (program, args) = command
+        .argv
+        .split_first()
+        .ok_or_else(|| gettext("internal error"))?;
+    let mut process = tokio::process::Command::new(program);
+    process
+        .args(args)
+        .envs(command.env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .kill_on_drop(true);
+    let name = session.to_owned();
+    let (cancel, cancelled) = oneshot::channel::<()>();
+    let finished = std::rc::Rc::new(std::cell::Cell::new(false));
+    // The user may stop it from the overview.
+    glib::timeout_add_local(Duration::from_millis(100), {
+        let mut cancel = Some(cancel);
+        let finished = finished.clone();
+        move || {
+            if finished.get() {
+                return glib::ControlFlow::Break;
+            }
+            if STOPPED.with_borrow(|s| s.contains(&name)) {
+                if let Some(cancel) = cancel.take() {
+                    let _ = cancel.send(());
+                }
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        }
+    });
+    let session = session.to_owned();
+    let ran = io::run(async move {
+        let mut child = process.spawn().map_err(|error| error.to_string())?;
+        let pid = child.id().unwrap_or_default();
+        let registered = crate::askpass::Registered::new(pid, &session, stations);
+        let mut errors = child.stderr.take();
+        let mut said = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let mut cancelled = cancelled;
+        // Not made anew with every line of its error output.
+        let mut tick = tokio::time::interval(Duration::from_millis(200));
+        let status = loop {
+            tokio::select! {
+                status = child.wait() => break status.ok(),
+                read = async {
+                    match errors.as_mut() {
+                        Some(errors) => errors.read(&mut buffer).await,
+                        None => std::future::pending().await,
+                    }
+                } => match read {
+                    Ok(0) | Err(_) => errors = None,
+                    Ok(count) => {
+                        let room = MAX_SAID.saturating_sub(said.len());
+                        said.extend_from_slice(&buffer[..count.min(room)]);
+                    }
+                },
+                _ = &mut cancelled => {
+                    end_all(&mut child, pid).await;
+                    return Err(String::new());
+                }
+                _ = tick.tick() => {
+                    // A cancelled question ends the login, with the ssh of
+                    // its jump hosts, before its helper answers: else ssh
+                    // would go on with an empty answer and ask again.
+                    if registered.cancelled() {
+                        end_all(&mut child, pid).await;
+                        return Err(String::new());
+                    }
+                    if registered.idle() > LOGIN_TIME {
+                        end_all(&mut child, pid).await;
+                        return Err(gettext("No answer in time."));
+                    }
+                }
+            }
+        };
+        // What it said last, without waiting for the programs that it left
+        // in the background and that still hold its error output.
+        if let Some(errors) = errors.as_mut() {
+            let rest = tokio::time::timeout(Duration::from_millis(200), async {
+                while let Ok(count) = errors.read(&mut buffer).await {
+                    if count == 0 || said.len() >= MAX_SAID {
+                        break;
+                    }
+                    said.extend_from_slice(&buffer[..count]);
+                }
+            });
+            let _ = rest.await;
+        }
+        let said = String::from_utf8_lossy(&said).into_owned();
+        match status {
+            Some(status) if status.success() => Ok(()),
+            // A host key that was not trusted says so itself.
+            _ if registered.cancelled() && !said.contains("Host key verification failed") => {
+                Err(String::new())
+            }
+            _ => Err(said),
+        }
+    })
+    .await;
+    finished.set(true);
+    ran.unwrap_or_else(|| Err(gettext("internal error")))
+}

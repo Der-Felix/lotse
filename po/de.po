@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.2.1\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-03 17:59+0100\n"
+"POT-Creation-Date: 2026-12-04 00:44+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -17,11 +17,21 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#
+#: core/src/askpass.rs:170
+msgid "the server {name}"
+msgstr "der Server {name}"
+
+#
+#: core/src/askpass.rs:172
+msgid "jump host {number} of {count} ({name})"
+msgstr "Sprunghost {number} von {count} ({name})"
+
 #: core/src/chain.rs:174
 msgid "Station {number}"
 msgstr "Station {number}"
 
-#: core/src/chain.rs:178
+#: core/src/chain.rs:178 src/tunnel_editor.rs:424
 msgid "Then"
 msgstr "Danach"
 
@@ -103,8 +113,8 @@ msgid "without {option}: {reason}"
 msgstr "ohne {option}: {reason}"
 
 #
-#: core/src/exchange.rs:301
 #
+#: core/src/exchange.rs:301
 msgid "its link for MobaXterm {what}"
 msgstr "ihr Link für MobaXterm {what}"
 
@@ -121,11 +131,11 @@ msgstr "ohne ihre Schlüsseldatei"
 msgid "without its ProxyCommand"
 msgstr "ohne ihren ProxyCommand"
 
-#: core/src/exchange.rs:501 src/import_dialog.rs:97
+#: core/src/exchange.rs:517 src/import_dialog.rs:97
 msgid "The file is not UTF-8."
 msgstr "Die Datei ist nicht in UTF-8."
 
-#: core/src/exchange.rs:510
+#: core/src/exchange.rs:526
 msgid ""
 "The page holds sessions of Lotse; its links for MobaXterm are not read in "
 "addition."
@@ -133,69 +143,78 @@ msgstr ""
 "Die Seite enthält Sitzungen von Lotse; ihre Links für MobaXterm werden nicht "
 "zusätzlich gelesen."
 
-#: core/src/exchange.rs:523
+#: core/src/exchange.rs:539
 msgid "This is no file of sessions exported by Lotse."
 msgstr "Das ist keine Datei mit von Lotse exportierten Sitzungen."
 
-#: core/src/exchange.rs:527
+#: core/src/exchange.rs:543
 msgid "The file cannot be read at line {line}."
 msgstr "Die Datei ist in Zeile {line} nicht lesbar."
 
-#: core/src/exchange.rs:532
+#: core/src/exchange.rs:548
 msgid "The file was written by a newer Lotse."
 msgstr "Die Datei stammt von einem neueren Lotse."
 
-#: core/src/exchange.rs:573
+#: core/src/exchange.rs:589
 msgid "The file is read up to this session; the rest is left out."
 msgstr ""
 "Die Datei wird bis zu dieser Sitzung gelesen; der Rest wird ausgelassen."
 
-#: core/src/exchange.rs:682 core/src/mobaxterm.rs:225
+#: core/src/exchange.rs:698 core/src/mobaxterm.rs:225
 msgid "Sessions of type {type} are not imported."
 msgstr "Sitzungen vom Typ {type} werden nicht importiert."
 
-#: core/src/exchange.rs:727 core/src/mobaxterm.rs:215
+#: core/src/exchange.rs:743 core/src/mobaxterm.rs:215
 msgid "Through the SSH gateway {gateway}"
 msgstr "Über das SSH-Gateway {gateway}"
 
-#: core/src/exchange.rs:766 core/src/exchange.rs:770 core/src/import.rs:292
+#: core/src/exchange.rs:782 core/src/exchange.rs:786 core/src/import.rs:293
 #: core/src/mobaxterm.rs:236
 msgid "The value of \"{field}\" cannot be used."
 msgstr "Der Wert von „{field}“ ist nicht verwendbar."
 
-#: core/src/exchange.rs:774
+#: core/src/exchange.rs:790
 msgid "Records every tab into {folder}"
 msgstr "Schneidet jeden Tab mit in {folder}"
 
-#: core/src/exchange.rs:791 core/src/mobaxterm.rs:199
+#: core/src/exchange.rs:807 core/src/mobaxterm.rs:199
 msgid "Jump hosts: {count}"
 msgstr "Sprunghosts: {count}"
 
-#: core/src/exchange.rs:794 core/src/mobaxterm.rs:186
+#: core/src/exchange.rs:810 core/src/mobaxterm.rs:186
 msgid "Runs at the start: {command}"
 msgstr "Führt beim Start aus: {command}"
 
-#: core/src/exchange.rs:797
+#: core/src/exchange.rs:813
 msgid "Forwards the SSH agent to the server."
 msgstr "Leitet den SSH-Agenten an den Server weiter."
 
-#: core/src/exchange.rs:800
+#: core/src/exchange.rs:816
 msgid "Forwards X11 to the server."
 msgstr "Leitet X11 an den Server weiter."
 
-#: core/src/exchange.rs:803
+#: core/src/exchange.rs:819
 msgid "Forwarding: {tunnel}"
 msgstr "Weiterleitung: {tunnel}"
 
-#: core/src/exchange.rs:807
+#: core/src/exchange.rs:823
 msgid "Tunnel, started with every connection: {tunnel}"
 msgstr "Tunnel, mit jeder Verbindung gestartet: {tunnel}"
 
-#: core/src/exchange.rs:809
+#: core/src/exchange.rs:825
 msgid "Tunnel: {tunnel}"
 msgstr "Tunnel: {tunnel}"
 
-#: core/src/exchange.rs:851
+#
+#: core/src/exchange.rs:829
+msgid "Tunnel, started with Lotse: {tunnel}"
+msgstr "Tunnel, startet mit Lotse: {tunnel}"
+
+#: core/src/exchange.rs:833
+msgid "Tunnel on all addresses, reachable from the network: {tunnel}"
+msgstr "Tunnel auf allen Adressen, aus dem Netzwerk erreichbar: {tunnel}"
+
+#: core/src/exchange.rs:890
 msgid "A tunnel of the session cannot be used."
 msgstr "Ein Tunnel der Sitzung ist nicht verwendbar."
 
@@ -215,107 +234,108 @@ msgstr "Das SSH-Gateway {gateway} hat die Anmeldung abgelehnt."
 msgid "The SSH gateway {gateway} cannot reach {target}."
 msgstr "Das SSH-Gateway {gateway} erreicht {target} nicht."
 
-#: core/src/import.rs:71 src/new_session.rs:866 src/sftp_browser.rs:352
+#: core/src/import.rs:72 src/new_session.rs:900 src/sftp_browser.rs:352
+#: src/tunnel_editor.rs:413
 msgid "Name"
 msgstr "Name"
 
-#: core/src/import.rs:72 src/stations.rs:33 src/stations.rs:36
+#: core/src/import.rs:73 src/stations.rs:33 src/stations.rs:36
 #: src/stations.rs:114
 msgid "Host"
 msgstr "Host"
 
-#: core/src/import.rs:73 src/new_session.rs:552 src/stations.rs:40
+#: core/src/import.rs:74 src/stations.rs:40
 msgid "Port"
 msgstr "Port"
 
-#: core/src/import.rs:74 core/src/ssh.rs:217 src/rdp/dialogs.rs:131
+#: core/src/import.rs:75 core/src/ssh.rs:217 src/rdp/dialogs.rs:131
 #: src/stations.rs:44
 msgid "User"
 msgstr "Benutzer"
 
-#: core/src/import.rs:75
+#: core/src/import.rs:76
 msgid "Domain"
 msgstr "Domäne"
 
-#: core/src/import.rs:76 src/new_session.rs:867
+#: core/src/import.rs:77 src/new_session.rs:901
 msgid "Folder"
 msgstr "Ordner"
 
-#: core/src/import.rs:77 src/new_session.rs:763
+#: core/src/import.rs:78 src/new_session.rs:783
 msgid "Key file"
 msgstr "Schlüsseldatei"
 
-#: core/src/import.rs:78
+#: core/src/import.rs:79
 msgid "Jump host"
 msgstr "Sprunghost"
 
-#: core/src/import.rs:79
+#: core/src/import.rs:80
 msgid "Command"
 msgstr "Befehl"
 
-#: core/src/import.rs:80 src/new_session.rs:767
+#: core/src/import.rs:81 src/new_session.rs:787
 msgid "Keepalive"
 msgstr "Keepalive"
 
-#: core/src/import.rs:81
+#: core/src/import.rs:82
 msgid "Device"
 msgstr "Gerät"
 
-#: core/src/import.rs:82
+#: core/src/import.rs:83
 msgid "Terminal font"
 msgstr "Terminal-Schrift"
 
-#: core/src/import.rs:83 src/new_session.rs:834
+#: core/src/import.rs:84 src/new_session.rs:854
 msgid "Record into folder"
 msgstr "In Ordner mitschneiden"
 
-#: core/src/import.rs:84
+#: core/src/import.rs:85
 msgid "SSH gateway"
 msgstr "SSH-Gateway"
 
-#: core/src/import.rs:85 src/helpers.rs:503 src/new_session.rs:868
+#: core/src/import.rs:86 src/helpers.rs:503 src/new_session.rs:902
 msgid "Comment"
 msgstr "Kommentar"
 
-#: core/src/import.rs:254 core/src/manage.rs:457 core/src/store.rs:453
+#: core/src/import.rs:255 core/src/manage.rs:457 core/src/store.rs:453
 #: core/src/store.rs:489 core/src/store.rs:549 core/src/store.rs:570
 #: core/src/store.rs:581 core/src/store.rs:605 src/import_dialog.rs:407
 msgid "A session of this name exists already."
 msgstr "Eine Sitzung dieses Namens gibt es bereits."
 
-#: core/src/import.rs:267
+#: core/src/import.rs:268
 msgid "No free name was found."
 msgstr "Es wurde kein freier Name gefunden."
 
-#: core/src/import.rs:274
+#: core/src/import.rs:275
 msgid "This session is in ~/.ssh/config, which Lotse does not change."
 msgstr "Diese Sitzung steht in ~/.ssh/config, das Lotse nicht ändert."
 
-#: core/src/import.rs:281
+#: core/src/import.rs:282
 msgid "More than one session has this name."
 msgstr "Mehr als eine Sitzung hat diesen Namen."
 
-#: core/src/import.rs:336
+#: core/src/import.rs:337
 msgid "{reason} The old session could not be put back."
 msgstr "{reason} Die alte Sitzung ließ sich nicht wiederherstellen."
 
-#: core/src/import.rs:388
+#: core/src/import.rs:389
 msgid "{file} cannot be read: {reason}"
 msgstr "{file} ist nicht lesbar: {reason}"
 
-#: core/src/import.rs:430
+#: core/src/import.rs:431
 msgid "~/.ssh/config needs the Include line of Lotse first."
 msgstr "~/.ssh/config braucht zuerst die Include-Zeile von Lotse."
 
-#: core/src/import.rs:445
+#: core/src/import.rs:447
 msgid "Its tunnels were not kept: {reason}"
 msgstr "Ihre Tunnel wurden nicht übernommen: {reason}"
 
-#: core/src/import.rs:468
+#: core/src/import.rs:470
 msgid "Its SSH gateway now passes the session {name}."
 msgstr "Ihr SSH-Gateway führt jetzt über die Sitzung {name}."
 
-#: core/src/import.rs:473
+#: core/src/import.rs:475
 msgid "Its SSH gateway passes {name}, the session that was there before."
 msgstr ""
 "Ihr SSH-Gateway führt über {name}, die Sitzung, die schon vorher da war."
@@ -348,7 +368,7 @@ msgstr ""
 msgid "The input is not valid."
 msgstr "Die Eingabe ist ungültig."
 
-#: core/src/manage.rs:516 src/new_session.rs:1627
+#: core/src/manage.rs:516 src/new_session.rs:1685
 msgid ""
 "A jump host cannot be set next to the ProxyCommand that was set by hand."
 msgstr ""
@@ -378,7 +398,7 @@ msgstr "{name} (Kopie)"
 msgid "{name} (copy {number})"
 msgstr "{name} (Kopie {number})"
 
-#: core/src/manage.rs:832 src/new_session.rs:1623
+#: core/src/manage.rs:832 src/new_session.rs:1681
 msgid "The folder cannot be used."
 msgstr "Der Ordner ist nicht verwendbar."
 
@@ -538,14 +558,15 @@ msgstr ""
 msgid "No passwords and no keys are on this page."
 msgstr "Auf dieser Seite stehen keine Passwörter und keine Schlüssel."
 
-#: core/src/page.rs:221
-#
-msgid "The page was written by Lotse, but its sessions of Lotse are not on it."
-msgstr "Die Seite stammt von Lotse, enthält aber ihre Sitzungen von Lotse nicht."
-
-#: core/src/page.rs:225
+#: core/src/page.rs:209
 msgid "The sessions of Lotse on the page are cut off."
 msgstr "Die Sitzungen von Lotse auf der Seite sind abgeschnitten."
+
+#
+#: core/src/page.rs:243
+msgid "The page was written by Lotse, but its sessions of Lotse are not on it."
+msgstr ""
+"Die Seite stammt von Lotse, enthält aber ihre Sitzungen von Lotse nicht."
 
 #: core/src/plain.rs:607
 msgid "the file name is not usable"
@@ -657,7 +678,7 @@ msgstr "Kein gültiges Ziel. Erwartet wird benutzer@host:port."
 msgid "as ssh decides"
 msgstr "wie ssh es festlegt"
 
-#: core/src/ssh.rs:216
+#: core/src/ssh.rs:216 src/tunnel_editor.rs:70
 msgid "Target"
 msgstr "Ziel"
 
@@ -859,7 +880,7 @@ msgstr ""
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr "~/.ssh/config konnte nicht erweitert werden: {reason}"
 
-#: core/src/store.rs:613 src/import_dialog.rs:466 src/window.rs:2157
+#: core/src/store.rs:613 src/import_dialog.rs:466 src/window.rs:2173
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr "~/.ssh/config wurde erweitert. Sicherung: {file}"
 
@@ -876,32 +897,229 @@ msgstr ""
 msgid "the file has just been changed"
 msgstr "die Datei wurde gerade geändert"
 
-#: core/src/tunnels.rs:258
+#
+#: core/src/tunnels.rs:48
+msgid "Local (-L)"
+msgstr "Lokal (-L)"
+
+#: core/src/tunnels.rs:49
+msgid "Remote (-R)"
+msgstr "Entfernt (-R)"
+
+#: core/src/tunnels.rs:50
+msgid "Dynamic/SOCKS (-D)"
+msgstr "Dynamisch/SOCKS (-D)"
+
+#
+#: core/src/tunnels.rs:268
+msgid "any host"
+msgstr "jeder Host"
+
+#
+#: core/src/tunnels.rs:275
+msgid "this computer"
+msgstr "dieser Computer"
+
+#: core/src/tunnels.rs:287
+msgid ""
+"Set {address} as the SOCKS proxy (SOCKS5) of the browser, or use curl --"
+"socks5-hostname {address}."
+msgstr ""
+"Tragen Sie {address} als SOCKS-Proxy (SOCKS5) im Browser ein, oder nutzen "
+"Sie curl --socks5-hostname {address}."
+
+#: core/src/tunnels.rs:290
+msgid "Programs on {server} reach {target} at localhost:{listen} there."
+msgstr ""
+"Programme auf {server} erreichen {target} dort unter localhost:{listen}."
+
+#: core/src/tunnels.rs:294
+msgid "Open http://{address} in the browser."
+msgstr "Öffnen Sie http://{address} im Browser."
+
+#: core/src/tunnels.rs:296
+msgid "Open https://{address} in the browser."
+msgstr "Öffnen Sie https://{address} im Browser."
+
+#: core/src/tunnels.rs:297
+msgid "Connect with ssh -p {listen} localhost."
+msgstr "Verbinden Sie sich mit ssh -p {listen} localhost."
+
+#: core/src/tunnels.rs:298
+msgid "Connect an RDP session to {address}."
+msgstr "Verbinden Sie eine RDP-Sitzung mit {address}."
+
+#: core/src/tunnels.rs:300
+msgid "Connect the program to {address}, as if {target} ran on this computer."
+msgstr ""
+"Verbinden Sie das Programm mit {address}, als liefe {target} auf diesem "
+"Computer."
+
+#
+#: core/src/tunnels.rs:352
+msgid "The host key of {name} was not accepted."
+msgstr "Der Host-Schlüssel von {name} wurde nicht angenommen."
+
+#
+#: core/src/tunnels.rs:356
+msgid "The SSH session {name} refused the login."
+msgstr "Die SSH-Sitzung {name} hat die Anmeldung abgelehnt."
+
+#
+#: core/src/tunnels.rs:359
+msgid "The SSH session {name} cannot be reached."
+msgstr "Die SSH-Sitzung {name} ist nicht erreichbar."
+
+#
+#: core/src/tunnels.rs:364
+msgid "The connection to {name} failed: {said}"
+msgstr "Die Verbindung zu {name} ist fehlgeschlagen: {said}"
+
+#: core/src/tunnels.rs:559
 msgid "too many tunnels; the rest is not read"
 msgstr "zu viele Tunnel; der Rest wird nicht gelesen"
 
-#: core/src/tunnels.rs:271
+#: core/src/tunnels.rs:570
 msgid "this tunnel is not valid and is left out"
 msgstr "dieser Tunnel ist ungültig und wird ausgelassen"
 
-#: core/src/tunnels.rs:278
+#: core/src/tunnels.rs:574
 msgid "this tunnel is there twice"
 msgstr "dieser Tunnel ist doppelt vorhanden"
 
-#: core/src/tunnels.rs:303
+#
+#: core/src/tunnels.rs:581
+msgid "the name of this tunnel is left out"
+msgstr "der Name dieses Tunnels wird ausgelassen"
+
+#: core/src/tunnels.rs:608
 msgid "\"tunnel\" must be a list of tables ([[tunnel]])"
 msgstr "„tunnel“ muss eine Liste von Tabellen sein ([[tunnel]])"
 
-#: core/src/tunnels.rs:341
+#
+#: core/src/tunnels.rs:676 src/tunnel_editor.rs:638 src/tunnel_editor.rs:842
+msgid "This tunnel is kept already."
+msgstr "Dieser Tunnel ist schon gespeichert."
+
+#: core/src/tunnels.rs:687
 msgid "there are too many tunnels in the file already"
 msgstr "in der Datei sind bereits zu viele Tunnel"
+
+#: src/askpass.rs:463
+msgid "Trust This Server?"
+msgstr "Diesem Server vertrauen?"
+
+#: src/askpass.rs:464
+msgid "Login for a Tunnel"
+msgstr "Anmeldung für einen Tunnel"
+
+#: src/askpass.rs:465
+msgid "ssh Asks"
+msgstr "ssh fragt"
+
+#: src/askpass.rs:469
+msgid ""
+"Session: {session}\n"
+"Station: {station}"
+msgstr ""
+"Sitzung: {session}\n"
+"Station: {station}"
+
+#: src/askpass.rs:479
+msgid "ssh asks:"
+msgstr "ssh fragt:"
+
+#: src/askpass.rs:499
+msgid "Answer"
+msgstr "Antwort"
+
+#: src/askpass.rs:519 src/export_dialog.rs:227 src/ftp_tab.rs:197
+#: src/helpers.rs:542 src/import_dialog.rs:166 src/multi_exec.rs:104
+#: src/new_session.rs:444 src/new_session.rs:1280 src/new_session.rs:2108
+#: src/new_session.rs:2143 src/rdp/dialogs.rs:79 src/rdp/dialogs.rs:167
+#: src/tree_actions.rs:73 src/tree_actions.rs:339 src/tunnel_dialog.rs:352
+#: src/tunnel_editor.rs:291 src/window.rs:1614 src/window.rs:2253
+#: src/window.rs:2520
+msgid "_Cancel"
+msgstr "_Abbrechen"
+
+#
+#: src/askpass.rs:520
+msgid "_Continue"
+msgstr "_Weiter"
+
+#: src/askpass.rs:528
+msgid "Fingerprint of its key:"
+msgstr "Fingerabdruck seines Schlüssels:"
+
+#: src/askpass.rs:536
+msgid ""
+"Compare it with the one the administrator of the server gave you. Only then "
+"answer yes."
+msgstr ""
+"Vergleichen Sie ihn mit dem, den Ihnen die Administration des Servers "
+"genannt hat. Erst dann antworten Sie mit Ja."
+
+#: src/askpass.rs:541 src/askpass.rs:546
+msgid "_No"
+msgstr "_Nein"
+
+#: src/askpass.rs:541
+msgid "_Yes, Trust It"
+msgstr "_Ja, vertrauen"
+
+#: src/askpass.rs:546
+msgid "_Yes"
+msgstr "_Ja"
+
+#: src/askpass.rs:551 src/new_session.rs:442 src/window.rs:2254
+msgid "_OK"
+msgstr "_OK"
+
+#
+#: src/carriers.rs:79 src/carriers.rs:99 src/forwards.rs:504
+msgid "Stopped."
+msgstr "Gestoppt."
+
+#: src/carriers.rs:206 src/carriers.rs:230 src/carriers.rs:237
+#: src/carriers.rs:258 src/carriers.rs:339 src/carriers.rs:439
+#: src/export_dialog.rs:452 src/import_dialog.rs:269 src/opened.rs:217
+#: src/opened.rs:223 src/rdp/tab.rs:1132 src/rdp/tab.rs:1185 src/window.rs:1718
+#: src/window.rs:2032 src/window.rs:2277 src/window.rs:2356 src/window.rs:2794
+#: src/window.rs:3661
+msgid "internal error"
+msgstr "interner Fehler"
+
+#
+#: src/carriers.rs:207
+msgid "Connections cannot be shared here."
+msgstr "Verbindungen können hier nicht geteilt werden."
+
+#
+#: src/carriers.rs:228
+msgid "The SSH session {name} cannot be found."
+msgstr "Die SSH-Sitzung {name} wurde nicht gefunden."
+
+#
+#: src/carriers.rs:279
+msgid "The login to {name} was cancelled."
+msgstr "Die Anmeldung an {name} wurde abgebrochen."
+
+#
+#: src/carriers.rs:287
+msgid "The connection to {name} did not stand."
+msgstr "Die Verbindung zu {name} kam nicht zustande."
+
+#: src/carriers.rs:409 src/helpers.rs:85 src/helpers.rs:326
+msgid "No answer in time."
+msgstr "Keine Antwort in der vorgesehenen Zeit."
 
 #
 #: src/export_dialog.rs:71
 msgid "Left out: {count}"
 msgstr "Ausgelassen: {count}"
 
-#: src/export_dialog.rs:76 src/window.rs:2379
+#: src/export_dialog.rs:76 src/window.rs:2395
 msgid "Sessions exported: {count}"
 msgstr "Sitzungen exportiert: {count}"
 
@@ -953,14 +1171,6 @@ msgstr "Links für MobaXterm einfügen"
 msgid "There are no sessions to export."
 msgstr "Es gibt keine Sitzungen zum Exportieren."
 
-#: src/export_dialog.rs:227 src/ftp_tab.rs:197 src/helpers.rs:542
-#: src/import_dialog.rs:166 src/multi_exec.rs:104 src/new_session.rs:414
-#: src/new_session.rs:2048 src/new_session.rs:2083 src/rdp/dialogs.rs:79
-#: src/rdp/dialogs.rs:167 src/tree_actions.rs:73 src/tree_actions.rs:339
-#: src/window.rs:1598 src/window.rs:2237 src/window.rs:2504
-msgid "_Cancel"
-msgstr "_Abbrechen"
-
 #: src/export_dialog.rs:228
 msgid "_Export…"
 msgstr "_Exportieren …"
@@ -969,20 +1179,13 @@ msgstr "_Exportieren …"
 msgid "Export Sessions"
 msgstr "Sitzungen exportieren"
 
-#: src/export_dialog.rs:452 src/import_dialog.rs:269 src/opened.rs:217
-#: src/opened.rs:223 src/rdp/tab.rs:1132 src/rdp/tab.rs:1185 src/window.rs:1702
-#: src/window.rs:2016 src/window.rs:2261 src/window.rs:2340 src/window.rs:2778
-#: src/window.rs:3630
-msgid "internal error"
-msgstr "interner Fehler"
-
 #
 #: src/export_dialog.rs:477
 msgid "Export Finished"
 msgstr "Export abgeschlossen"
 
 #: src/export_dialog.rs:480 src/helpers.rs:229 src/helpers.rs:650
-#: src/import_dialog.rs:328
+#: src/import_dialog.rs:328 src/new_session.rs:188
 msgid "_Close"
 msgstr "_Schließen"
 
@@ -994,7 +1197,7 @@ msgstr "Auswahl auf den Server hochladen"
 msgid "Download the selection to this computer"
 msgstr "Auswahl auf diesen Rechner herunterladen"
 
-#: src/files_view.rs:55
+#: src/files_view.rs:55 src/tunnel_editor.rs:58
 msgid "This computer"
 msgstr "Dieser Rechner"
 
@@ -1010,52 +1213,71 @@ msgstr "Übertragungen"
 msgid "Transfers ({count})"
 msgstr "Übertragungen ({count})"
 
-#: src/forwards.rs:71
+#: src/forwards.rs:100
 msgid "The file could not be read."
 msgstr "Die Datei konnte nicht gelesen werden."
 
-#: src/forwards.rs:188
+#: src/forwards.rs:252 src/new_session.rs:1350
 msgid "The file could not be written."
 msgstr "Die Datei konnte nicht geschrieben werden."
 
-#: src/forwards.rs:208 src/forwards.rs:246 src/forwards.rs:272
+#: src/forwards.rs:272 src/forwards.rs:310 src/forwards.rs:336
 #: src/gateway_link.rs:211
 msgid "ssh could not be started."
 msgstr "ssh konnte nicht gestartet werden."
 
-#: src/forwards.rs:209 src/gateway_link.rs:212
+#: src/forwards.rs:273 src/gateway_link.rs:212
 msgid "The connection did not answer in time."
 msgstr "Die Verbindung hat nicht rechtzeitig geantwortet."
 
-#: src/forwards.rs:210 src/gateway_link.rs:214
+#: src/forwards.rs:274 src/gateway_link.rs:214
 msgid "The connection refused."
 msgstr "Die Verbindung hat abgelehnt."
 
-#: src/forwards.rs:242 src/forwards.rs:263 src/gateway_link.rs:208
+#: src/forwards.rs:306 src/forwards.rs:327 src/gateway_link.rs:208
 msgid "This connection is not shared."
 msgstr "Diese Verbindung wird nicht geteilt."
 
-#: src/forwards.rs:256
+#: src/forwards.rs:320
 msgid "Another tunnel of this connection uses this port already."
 msgstr "Ein anderer Tunnel dieser Verbindung nutzt diesen Port bereits."
 
-#: src/forwards.rs:276 src/rdp/tab.rs:1489
+#: src/forwards.rs:340 src/forwards.rs:395 src/rdp/tab.rs:1489
 msgid "The connection has ended."
 msgstr "Die Verbindung wurde beendet."
 
-#: src/forwards.rs:290
+#: src/forwards.rs:355
 msgid "This tunnel is being started or ended."
 msgstr "Dieser Tunnel wird gerade gestartet oder beendet."
 
-#: src/forwards.rs:382
+#
+#: src/forwards.rs:493
+msgid "Port {port} on the server is in use or may not be used: {said}"
+msgstr ""
+"Port {port} auf dem Server ist belegt oder darf nicht genutzt werden: {said}"
+
+#: src/forwards.rs:651
+msgid "Port {port} is in use by {program} (process {pid})."
+msgstr "Port {port} wird von {program} belegt (Prozess {pid})."
+
+#
+#: src/forwards.rs:654
+msgid "Port {port} is in use already."
+msgstr "Port {port} ist schon belegt."
+
+#: src/forwards.rs:659
+msgid "Port {port} needs the rights of the administrator."
+msgstr "Port {port} braucht Administratorrechte."
+
+#: src/forwards.rs:765
 msgid "Local port {listen} → {target}"
 msgstr "Lokaler Port {listen} → {target}"
 
-#: src/forwards.rs:383
+#: src/forwards.rs:766
 msgid "Port {listen} on the server → {target}"
 msgstr "Port {listen} auf dem Server → {target}"
 
-#: src/forwards.rs:384
+#: src/forwards.rs:767
 msgid "SOCKS proxy on local port {listen}"
 msgstr "SOCKS-Proxy auf lokalem Port {listen}"
 
@@ -1124,10 +1346,6 @@ msgstr "Der Tab wurde geschlossen."
 #: src/gateway_link.rs:179
 msgid "No free port was found on this computer."
 msgstr "Auf diesem Rechner wurde kein freier Port gefunden."
-
-#: src/helpers.rs:85 src/helpers.rs:326
-msgid "No answer in time."
-msgstr "Keine Antwort in der vorgesehenen Zeit."
 
 #: src/helpers.rs:115
 msgid "Not a host name."
@@ -1228,7 +1446,7 @@ msgstr "RSA, 4096 Bit"
 msgid "ECDSA, 521 bits"
 msgstr "ECDSA, 521 Bit"
 
-#: src/helpers.rs:498 src/tunnel_dialog.rs:51
+#: src/helpers.rs:498
 msgid "Type"
 msgstr "Typ"
 
@@ -1414,11 +1632,11 @@ msgstr "Nicht importiert: {name}: {reason}"
 msgid "Folder created: {folder}"
 msgstr "Ordner angelegt: {folder}"
 
-#: src/main.rs:92
+#: src/main.rs:104
 msgid "Open the session of this name, as the session tree names it"
 msgstr "Die Sitzung dieses Namens öffnen, so wie der Sitzungsbaum sie nennt"
 
-#: src/main.rs:93
+#: src/main.rs:105
 msgid "NAME"
 msgstr "NAME"
 
@@ -1452,47 +1670,69 @@ msgstr "MultiExec"
 msgid "_Start MultiExec"
 msgstr "MultiExec _starten"
 
-#: src/new_session.rs:75
+#: src/new_session.rs:76
 msgid "A terminal over SSH"
 msgstr "Ein Terminal über SSH"
 
-#: src/new_session.rs:76
+#: src/new_session.rs:77
 msgid "Files over SSH"
 msgstr "Dateien über SSH"
 
-#: src/new_session.rs:77
+#: src/new_session.rs:78
 msgid "Files over FTP, encrypted with FTPS"
 msgstr "Dateien über FTP, mit FTPS verschlüsselt"
 
-#: src/new_session.rs:78
+#: src/new_session.rs:79
 msgid "A Windows desktop"
 msgstr "Ein Windows-Desktop"
 
-#: src/new_session.rs:81
+#: src/new_session.rs:82
 msgid "A remote desktop, usually not encrypted"
 msgstr "Ein entfernter Desktop, meist unverschlüsselt"
 
-#: src/new_session.rs:85
+#: src/new_session.rs:86
 msgid "A terminal over telnet, not encrypted"
 msgstr "Ein Terminal über Telnet, unverschlüsselt"
 
-#: src/new_session.rs:87
+#: src/new_session.rs:88
 msgid "Serial"
 msgstr "Seriell"
 
-#: src/new_session.rs:87
+#: src/new_session.rs:88
 msgid "A serial line of this computer"
 msgstr "Eine serielle Leitung dieses Rechners"
 
-#: src/new_session.rs:92 src/sidebar.rs:877
+#: src/new_session.rs:93 src/sidebar.rs:877
 msgid "No symbol"
 msgstr "Kein Symbol"
 
-#: src/new_session.rs:324
+#: src/new_session.rs:173
+msgid ""
+"“{tunnel}” stays in the ssh configuration: tunnels.toml cannot be used: "
+"{reason}"
+msgstr ""
+"„{tunnel}“ bleibt in der ssh-Konfiguration: tunnels.toml ist nicht nutzbar: "
+"{reason}"
+
+#: src/new_session.rs:176
+msgid ""
+"“{tunnel}” could not be kept as a tunnel of Lotse: {reason} It is no longer "
+"in the ssh configuration of the session; create it again with “New Tunnel…”."
+msgstr ""
+"„{tunnel}“ konnte nicht als Tunnel von Lotse gespeichert werden: {reason} Er "
+"steht nicht mehr in der ssh-Konfiguration der Sitzung; legen Sie ihn mit "
+"„Neuer Tunnel…“ neu an."
+
+#
+#: src/new_session.rs:181
+msgid "Not Turned into a Tunnel"
+msgstr "Nicht in einen Tunnel umgewandelt"
+
+#: src/new_session.rs:349
 msgid "Edit Host of the SSH Configuration"
 msgstr "Host der SSH-Konfiguration bearbeiten"
 
-#: src/new_session.rs:341
+#: src/new_session.rs:366
 msgid ""
 "From {file}. Only what you change is written there. Symbol, comment, look "
 "and folder are kept by Lotse in sessions.toml. The name cannot be changed "
@@ -1502,387 +1742,402 @@ msgstr ""
 "Aussehen und Ordner speichert Lotse in sessions.toml. Der Name lässt sich "
 "hier nicht ändern."
 
-#: src/new_session.rs:347
+#: src/new_session.rs:372
 msgid "Its options can only be read: {reason}"
 msgstr "Seine Optionen sind nur lesbar: {reason}"
 
-#: src/new_session.rs:352
+#: src/new_session.rs:377
 msgid "{option} can only be read: {reason}"
 msgstr "{option} ist nur lesbar: {reason}"
 
-#: src/new_session.rs:411
+#: src/new_session.rs:441
 msgid "Optional"
 msgstr "Optional"
 
-#: src/new_session.rs:412 src/window.rs:2238
-msgid "_OK"
-msgstr "_OK"
-
-#: src/new_session.rs:429 src/new_session.rs:536 src/new_session.rs:1094
+#: src/new_session.rs:459 src/new_session.rs:566 src/new_session.rs:1096
 msgid "As in the settings"
 msgstr "Wie in den Einstellungen"
 
-#: src/new_session.rs:446 src/new_session.rs:448 src/terminal_settings.rs:63
+#: src/new_session.rs:476 src/new_session.rs:478 src/terminal_settings.rs:63
 msgid "Default"
 msgstr "Standard"
 
-#: src/new_session.rs:452
+#: src/new_session.rs:482
 msgid "Optional, e.g. ~/recordings"
 msgstr "Optional, z. B. ~/mitschnitte"
 
-#: src/new_session.rs:464
+#: src/new_session.rs:494
 msgid "Edit Session"
 msgstr "Sitzung bearbeiten"
 
-#: src/new_session.rs:466
+#: src/new_session.rs:496
 msgid "New Session"
 msgstr "Neue Sitzung"
 
-#: src/new_session.rs:501
+#: src/new_session.rs:531
 msgid "Specify _user"
 msgstr "_Benutzer angeben"
 
-#: src/new_session.rs:506
+#: src/new_session.rs:536
 msgid "Optional, e.g. Office/Floor 1"
 msgstr "Optional, z. B. Büro/Etage 1"
 
-#: src/new_session.rs:509
+#: src/new_session.rs:539
 msgid "Choose a file"
 msgstr "Datei auswählen"
 
-#: src/new_session.rs:512
+#: src/new_session.rs:542
 msgid "Optional, in seconds"
 msgstr "Optional, in Sekunden"
 
-#: src/new_session.rs:528
+#: src/new_session.rs:558
 msgid ""
 "A recording holds what is typed and shown in the terminal as plain text."
 msgstr ""
 "Ein Mitschnitt enthält alle Eingaben und Ausgaben des Terminals im Klartext."
 
-#: src/new_session.rs:537
+#: src/new_session.rs:567
 msgid "On"
 msgstr "An"
 
-#: src/new_session.rs:538 src/new_session.rs:590
+#: src/new_session.rs:568 src/new_session.rs:610
 msgid "Off"
 msgstr "Aus"
 
-#: src/new_session.rs:547
-msgid "Local port"
-msgstr "Lokaler Port"
-
-#: src/new_session.rs:548
-msgid "Port on the server"
-msgstr "Port auf dem Server"
-
-#: src/new_session.rs:549
-msgid "SOCKS proxy"
-msgstr "SOCKS-Proxy"
-
-#: src/new_session.rs:556
-msgid "Target, host:port"
-msgstr "Ziel, Host:Port"
-
-#: src/new_session.rs:559 src/stations.rs:47
-msgid "Add"
-msgstr "Hinzufügen"
-
-#: src/new_session.rs:573
+#: src/new_session.rs:593
 msgid "Choose a folder"
 msgstr "Ordner auswählen"
 
-#: src/new_session.rs:588
+#: src/new_session.rs:608
 msgid "Both directions"
 msgstr "Beide Richtungen"
 
-#: src/new_session.rs:589
+#: src/new_session.rs:609
 msgid "Only from the server"
 msgstr "Nur vom Server"
 
-#: src/new_session.rs:593
+#: src/new_session.rs:613
 msgid "Automatic"
 msgstr "Automatisch"
 
-#: src/new_session.rs:594
+#: src/new_session.rs:614
 msgid "Graphics hardware (GPU)"
 msgstr "Grafikhardware (GPU)"
 
-#: src/new_session.rs:595
+#: src/new_session.rs:615
 msgid "Processor (CPU)"
 msgstr "Prozessor (CPU)"
 
-#: src/new_session.rs:605 src/new_session.rs:608
+#: src/new_session.rs:625 src/new_session.rs:628
 msgid "None"
 msgstr "Keine"
 
-#: src/new_session.rs:605
+#: src/new_session.rs:625
 msgid "Even"
 msgstr "Gerade"
 
-#: src/new_session.rs:605
+#: src/new_session.rs:625
 msgid "Odd"
 msgstr "Ungerade"
 
-#: src/new_session.rs:609
+#: src/new_session.rs:629
 msgid "Hardware (RTS/CTS)"
 msgstr "Hardware (RTS/CTS)"
 
-#: src/new_session.rs:610
+#: src/new_session.rs:630
 msgid "Software (XON/XOFF)"
 msgstr "Software (XON/XOFF)"
 
-#: src/new_session.rs:672
+#: src/new_session.rs:692
 msgid "_Host"
 msgstr "_Host"
 
-#: src/new_session.rs:677
+#: src/new_session.rs:697
 msgid "_Domain"
 msgstr "_Domäne"
 
-#: src/new_session.rs:678
+#: src/new_session.rs:698
 msgid "_Port"
 msgstr "_Port"
 
-#: src/new_session.rs:680
+#: src/new_session.rs:700
 msgid "Encrypted (FTPS)"
 msgstr "Verschlüsselt (FTPS)"
 
-#: src/new_session.rs:690
+#: src/new_session.rs:710
 msgid "De_vice"
 msgstr "_Gerät"
 
-#: src/new_session.rs:691
+#: src/new_session.rs:711
 msgid "Speed (baud)"
 msgstr "Geschwindigkeit (Baud)"
 
-#: src/new_session.rs:692
+#: src/new_session.rs:712
 msgid "Data bits"
 msgstr "Datenbits"
 
-#: src/new_session.rs:693
+#: src/new_session.rs:713
 msgid "Parity"
 msgstr "Parität"
 
-#: src/new_session.rs:694
+#: src/new_session.rs:714
 msgid "Stop bits"
 msgstr "Stoppbits"
 
-#: src/new_session.rs:695
+#: src/new_session.rs:715
 msgid "Flow control"
 msgstr "Flusskontrolle"
 
-#: src/new_session.rs:770
+#: src/new_session.rs:790
 msgid "Command at login"
 msgstr "Befehl beim Login"
 
-#: src/new_session.rs:773
+#: src/new_session.rs:793
 msgid "Forward X11"
 msgstr "X11 weiterleiten"
 
-#: src/new_session.rs:778
+#: src/new_session.rs:798
 msgid "Forward the agent"
 msgstr "Agent weiterleiten"
 
-#: src/new_session.rs:782
+#: src/new_session.rs:802
 msgid "Only for servers that you trust"
 msgstr "Nur für Server, denen Sie vertrauen"
 
-#: src/new_session.rs:788
+#: src/new_session.rs:808
 msgid "Compression"
 msgstr "Kompression"
 
-#: src/new_session.rs:792
+#: src/new_session.rs:812
 msgid "For slow connections"
 msgstr "Für langsame Verbindungen"
 
-#: src/new_session.rs:798 src/sftp_browser.rs:289
+#: src/new_session.rs:818 src/sftp_browser.rs:289
 msgid "Follow terminal folder"
 msgstr "Terminal-Ordner folgen"
 
-#: src/new_session.rs:802
+#: src/new_session.rs:822
 msgid "Needs the shell integration of the server"
 msgstr "Braucht die Shell-Integration des Servers"
 
-#: src/new_session.rs:808
+#: src/new_session.rs:828
 msgid "Server load"
 msgstr "Serverlast"
 
-#: src/new_session.rs:812
+#: src/new_session.rs:832
 msgid "Reads /proc and df over the shared connection"
 msgstr "Liest /proc und df über die gemeinsame Verbindung"
 
-#: src/new_session.rs:816
+#: src/new_session.rs:836
 msgid "Clipboard"
 msgstr "Zwischenablage"
 
-#: src/new_session.rs:817
+#: src/new_session.rs:837
 msgid "Decoding"
 msgstr "Dekodierung"
 
-#: src/new_session.rs:828 src/terminal_settings.rs:65
+#: src/new_session.rs:848 src/terminal_settings.rs:65
 msgid "Font"
 msgstr "Schrift"
 
-#: src/new_session.rs:831 src/terminal_settings.rs:54
+#: src/new_session.rs:851 src/terminal_settings.rs:54
 msgid "Colors"
 msgstr "Farben"
 
-#: src/new_session.rs:852
+#: src/new_session.rs:861
+msgid ""
+"These forwardings stand in the ssh configuration of the session: ssh starts "
+"them with every connection, also in every tab. As tunnels of Lotse they can "
+"be started and stopped one by one."
+msgstr ""
+"Diese Weiterleitungen stehen in der ssh-Konfiguration der Sitzung: ssh "
+"startet sie mit jeder Verbindung, auch in jedem Tab. Als Tunnel von Lotse "
+"lassen sie sich einzeln starten und stoppen."
+
+#: src/new_session.rs:873
+msgid "Tunnels can be added once the session is saved."
+msgstr "Tunnel lassen sich hinzufügen, sobald die Sitzung gespeichert ist."
+
+#: src/new_session.rs:881
 msgid "SSH gateway, in order"
 msgstr "SSH-Gateway, in Reihenfolge"
 
-#: src/new_session.rs:853
+#: src/new_session.rs:882
 msgid "Jump hosts, in order"
 msgstr "Jumphosts, in Reihenfolge"
 
-#: src/new_session.rs:854
+#: src/new_session.rs:883
 msgid "ProxyCommand, set by hand"
 msgstr "ProxyCommand, von Hand gesetzt"
 
-#: src/new_session.rs:855
-msgid "Port forwardings"
-msgstr "Port-Weiterleitungen"
+#
+#: src/new_session.rs:884 src/tunnel_dialog.rs:424
+msgid "Tunnels"
+msgstr "Tunnel"
 
-#: src/new_session.rs:869
+#
+#: src/new_session.rs:885
+msgid "ssh forwardings"
+msgstr "ssh-Weiterleitungen"
+
+#: src/new_session.rs:903
 msgid "Symbol"
 msgstr "Symbol"
 
-#: src/new_session.rs:870
+#: src/new_session.rs:904
 msgid "Favorite"
 msgstr "Favorit"
 
-#: src/new_session.rs:876
+#: src/new_session.rs:910
 msgid "Advanced"
 msgstr "Erweitert"
 
-#: src/new_session.rs:882 src/terminal_settings.rs:82
+#: src/new_session.rs:916 src/terminal_settings.rs:82
 msgid "Terminal"
 msgstr "Terminal"
 
-#: src/new_session.rs:888 src/sidebar.rs:901
+#: src/new_session.rs:922 src/sidebar.rs:901
 msgid "Network"
 msgstr "Netzwerk"
 
-#: src/new_session.rs:894
+#: src/new_session.rs:928
 msgid "Bookmark"
 msgstr "Lesezeichen"
 
-#: src/new_session.rs:1135
+#: src/new_session.rs:1137
 msgid "Choose a Folder for Recordings"
 msgstr "Ordner für Mitschnitte auswählen"
 
-#: src/new_session.rs:1263 src/stations.rs:239
-msgid "Remove"
-msgstr "Entfernen"
+#: src/new_session.rs:1229
+msgid "Turn into a Tunnel of Lotse"
+msgstr "In einen Tunnel von Lotse umwandeln"
 
-#: src/new_session.rs:1302
+#: src/new_session.rs:1272
+msgid "Turn into a Tunnel of Lotse?"
+msgstr "In einen Tunnel von Lotse umwandeln?"
+
+#: src/new_session.rs:1274
+msgid ""
+"“{tunnel}” is removed from the ssh configuration of the session when it is "
+"saved, and kept as a tunnel of Lotse that starts with every connection. A "
+"host of ~/.ssh/config shows the change before it is written."
+msgstr ""
+"„{tunnel}“ wird beim Speichern aus der ssh-Konfiguration der Sitzung "
+"entfernt und als Tunnel von Lotse gespeichert, der mit jeder Verbindung "
+"startet. Bei einem Host aus ~/.ssh/config wird die Änderung vor dem "
+"Schreiben gezeigt."
+
+#: src/new_session.rs:1281
+msgid "_Turn into a Tunnel"
+msgstr "_Umwandeln"
+
+#: src/new_session.rs:1359
 msgid "Choose a Key File"
 msgstr "Schlüsseldatei auswählen"
 
-#: src/new_session.rs:1568
+#: src/new_session.rs:1626
 msgid ""
 "VNC is usually not encrypted. Use it through an SSH tunnel where you can."
 msgstr ""
 "VNC ist meist unverschlüsselt. Nutzen Sie es nach Möglichkeit über einen SSH-"
 "Tunnel."
 
-#: src/new_session.rs:1570
+#: src/new_session.rs:1628
 msgid "Without encryption, FTP sends the password as plain text."
 msgstr "Ohne Verschlüsselung sendet FTP das Passwort im Klartext."
 
-#: src/new_session.rs:1571
+#: src/new_session.rs:1629
 msgid "Telnet is not encrypted."
 msgstr "Telnet ist unverschlüsselt."
 
-#: src/new_session.rs:1577
+#: src/new_session.rs:1635
 msgid "Basic SSH settings"
 msgstr "SSH-Grundeinstellungen"
 
-#: src/new_session.rs:1578
+#: src/new_session.rs:1636
 msgid "Basic SFTP settings"
 msgstr "SFTP-Grundeinstellungen"
 
-#: src/new_session.rs:1579
+#: src/new_session.rs:1637
 msgid "Basic FTP settings"
 msgstr "FTP-Grundeinstellungen"
 
-#: src/new_session.rs:1580
+#: src/new_session.rs:1638
 msgid "Basic RDP settings"
 msgstr "RDP-Grundeinstellungen"
 
-#: src/new_session.rs:1581
+#: src/new_session.rs:1639
 msgid "Basic VNC settings"
 msgstr "VNC-Grundeinstellungen"
 
-#: src/new_session.rs:1582
+#: src/new_session.rs:1640
 msgid "Basic Telnet settings"
 msgstr "Telnet-Grundeinstellungen"
 
-#: src/new_session.rs:1583
+#: src/new_session.rs:1641
 msgid "Basic serial line settings"
 msgstr "Grundeinstellungen der seriellen Leitung"
 
-#: src/new_session.rs:1616
+#: src/new_session.rs:1674
 msgid ""
 "The name may only contain letters, digits, dots, dashes and underscores."
 msgstr ""
 "Der Name darf nur Buchstaben (ohne Umlaute), Ziffern, Punkte, Binde- und "
 "Unterstriche enthalten."
 
-#: src/new_session.rs:1618
+#: src/new_session.rs:1676
 msgid "The name cannot be used."
 msgstr "Der Name ist nicht verwendbar."
 
-#: src/new_session.rs:1619
+#: src/new_session.rs:1677
 msgid "The host is not valid."
 msgstr "Der Host ist ungültig."
 
-#: src/new_session.rs:1620
+#: src/new_session.rs:1678 src/tunnel_editor.rs:612
 msgid "The port must be a number from 1 to 65535."
 msgstr "Der Port muss eine Zahl von 1 bis 65535 sein."
 
-#: src/new_session.rs:1621
+#: src/new_session.rs:1679
 msgid "The user contains characters that cannot be used."
 msgstr "Der Benutzer enthält nicht verwendbare Zeichen."
 
-#: src/new_session.rs:1622
+#: src/new_session.rs:1680
 msgid "The domain cannot be used."
 msgstr "Die Domäne ist nicht verwendbar."
 
-#: src/new_session.rs:1624
+#: src/new_session.rs:1682
 msgid "The key file cannot be used."
 msgstr "Die Schlüsseldatei kann nicht verwendet werden."
 
-#: src/new_session.rs:1625
+#: src/new_session.rs:1683
 msgid "The jump host is not valid."
 msgstr "Der Sprunghost ist ungültig."
 
-#: src/new_session.rs:1629
+#: src/new_session.rs:1687
 msgid "The command cannot be used."
 msgstr "Der Befehl kann nicht verwendet werden."
 
-#: src/new_session.rs:1631
+#: src/new_session.rs:1689
 msgid "The keepalive must be a number of seconds from 1 to 86400."
 msgstr "Der Keepalive muss eine Sekundenzahl von 1 bis 86400 sein."
 
-#: src/new_session.rs:1633
+#: src/new_session.rs:1691
 msgid "The device must be a path such as /dev/ttyUSB0."
 msgstr "Das Gerät muss ein Pfad wie /dev/ttyUSB0 sein."
 
-#: src/new_session.rs:1634
+#: src/new_session.rs:1692
 msgid "The font cannot be used."
 msgstr "Die Schrift ist nicht verwendbar."
 
-#: src/new_session.rs:1635
+#: src/new_session.rs:1693
 msgid "The folder for recordings must start with / or ~/."
 msgstr "Der Ordner für Mitschnitte muss mit / oder ~/ beginnen."
 
-#: src/new_session.rs:1637
+#: src/new_session.rs:1695
 msgid "The comment must be one line of at most 500 characters."
 msgstr "Der Kommentar muss eine Zeile mit höchstens 500 Zeichen sein."
 
-#: src/new_session.rs:1640
+#: src/new_session.rs:1698
 msgid ""
 "The SSH gateway is not valid: give the name of an SSH session, or a host "
 "with an optional port and user."
@@ -1890,15 +2145,15 @@ msgstr ""
 "Das SSH-Gateway ist ungültig: Geben Sie den Namen einer SSH-Sitzung an oder "
 "einen Host mit optionalem Port und Benutzer."
 
-#: src/new_session.rs:1642
+#: src/new_session.rs:1700
 msgid "A value that can only be read was changed."
 msgstr "Ein Wert, der nur lesbar ist, wurde geändert."
 
-#: src/new_session.rs:1771 src/new_session.rs:1868 src/new_session.rs:1924
+#: src/new_session.rs:1828 src/new_session.rs:1926 src/new_session.rs:1983
 msgid "The session could not be saved."
 msgstr "Die Sitzung konnte nicht gespeichert werden."
 
-#: src/new_session.rs:1886
+#: src/new_session.rs:1944
 msgid ""
 "The file was changed meanwhile, and a changed value can now only be read. "
 "Nothing was written."
@@ -1906,7 +2161,7 @@ msgstr ""
 "Die Datei wurde zwischenzeitlich geändert, und ein geänderter Wert ist jetzt "
 "nur lesbar. Es wurde nichts geschrieben."
 
-#: src/new_session.rs:1900
+#: src/new_session.rs:1958
 msgid ""
 "The file was changed meanwhile. It was read again; please check the changes "
 "once more."
@@ -1914,11 +2169,11 @@ msgstr ""
 "Die Datei wurde zwischenzeitlich geändert. Sie wurde neu eingelesen; bitte "
 "prüfen Sie die Änderungen noch einmal."
 
-#: src/new_session.rs:2027
+#: src/new_session.rs:2087
 msgid "Lotse changes these lines of {file}; everything else stays as it is."
 msgstr "Lotse ändert diese Zeilen von {file}; alles andere bleibt, wie es ist."
 
-#: src/new_session.rs:2032 src/tree_actions.rs:303
+#: src/new_session.rs:2092 src/tree_actions.rs:303
 msgid ""
 "A copy of the file is made first, beside it, as .{name}.lotse-backup-DATE. "
 "The last five copies are kept."
@@ -1926,23 +2181,23 @@ msgstr ""
 "Zuerst wird daneben eine Sicherung angelegt, als .{name}.lotse-backup-DATUM. "
 "Die letzten fünf Sicherungen bleiben erhalten."
 
-#: src/new_session.rs:2038
+#: src/new_session.rs:2098
 msgid "Before:"
 msgstr "Vorher:"
 
-#: src/new_session.rs:2040
+#: src/new_session.rs:2100
 msgid "After:"
 msgstr "Nachher:"
 
-#: src/new_session.rs:2044 src/new_session.rs:2080
+#: src/new_session.rs:2104 src/new_session.rs:2140
 msgid "Change the SSH Configuration?"
 msgstr "SSH-Konfiguration ändern?"
 
-#: src/new_session.rs:2049
+#: src/new_session.rs:2109
 msgid "_Write"
 msgstr "_Schreiben"
 
-#: src/new_session.rs:2062
+#: src/new_session.rs:2122
 msgid ""
 "So that ssh knows the sessions created here, Lotse adds one line at the top "
 "of {config}:\n"
@@ -1962,7 +2217,7 @@ msgstr ""
 "\n"
 "{backup}"
 
-#: src/new_session.rs:2065
+#: src/new_session.rs:2125
 msgid ""
 "So that ssh knows the sessions created here, Lotse creates {config} with one "
 "line:\n"
@@ -1978,7 +2233,7 @@ msgstr ""
 "\n"
 "Es gibt noch keine Datei, also auch nichts zu sichern."
 
-#: src/new_session.rs:2084
+#: src/new_session.rs:2144
 msgid "_Add Line"
 msgstr "Zeile _hinzufügen"
 
@@ -2053,19 +2308,19 @@ msgstr "Die Leitung wurde geschlossen."
 msgid "the lock file cannot be used"
 msgstr "die Sperrdatei ist nicht benutzbar"
 
-#: src/platform/linux/ssh.rs:358
+#: src/platform/linux/ssh.rs:371
 msgid "XDG_RUNTIME_DIR is not set"
 msgstr "XDG_RUNTIME_DIR ist nicht gesetzt"
 
-#: src/platform/linux/ssh.rs:373
+#: src/platform/linux/ssh.rs:386
 msgid "the path for control sockets is not usable"
 msgstr "der Pfad für Control-Sockets ist nicht verwendbar"
 
-#: src/platform/linux/ssh.rs:376
+#: src/platform/linux/ssh.rs:389
 msgid "the path for control sockets is too long"
 msgstr "der Pfad für Control-Sockets ist zu lang"
 
-#: src/platform/linux/ssh.rs:390
+#: src/platform/linux/ssh.rs:403
 msgid "the directory for control sockets is not private to the user"
 msgstr "das Verzeichnis für Control-Sockets gehört nicht nur dem Benutzer"
 
@@ -2540,7 +2795,7 @@ msgstr "Neuer Ordner …"
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: src/sftp_browser.rs:1292
+#: src/sftp_browser.rs:1292 src/tunnel_dialog.rs:222
 msgid "Delete"
 msgstr "Löschen"
 
@@ -2792,7 +3047,7 @@ msgstr "Container"
 msgid "Star"
 msgstr "Stern"
 
-#: src/sidebar.rs:928 src/tunnel_dialog.rs:303
+#: src/sidebar.rs:928 src/tunnel_dialog.rs:186
 msgid "Running"
 msgstr "Läuft"
 
@@ -2808,7 +3063,11 @@ msgstr "In der geteilten Ansicht"
 msgid "A host, or an SSH session of the tree"
 msgstr "Ein Host oder eine SSH-Sitzung aus dem Baum"
 
-#: src/stations.rs:234
+#: src/stations.rs:47
+msgid "Add"
+msgstr "Hinzufügen"
+
+#: src/stations.rs:234 src/tunnel_editor.rs:401
 msgid "SSH session"
 msgstr "SSH-Sitzung"
 
@@ -2819,6 +3078,10 @@ msgstr "Nach oben"
 #: src/stations.rs:238
 msgid "Move down"
 msgstr "Nach unten"
+
+#: src/stations.rs:239
+msgid "Remove"
+msgstr "Entfernen"
 
 #: src/tabstrip.rs:52
 msgid "Serial line"
@@ -2898,7 +3161,7 @@ msgstr "Die Ausgabe wird mitgeschnitten nach {file}"
 msgid "The recording has ended: {reason}"
 msgstr "Der Mitschnitt wurde beendet: {reason}"
 
-#: src/toolbar.rs:25
+#: src/toolbar.rs:25 src/tunnel_editor.rs:292
 msgid "Copy"
 msgstr "Kopieren"
 
@@ -3291,6 +3554,7 @@ msgid "The file of the session is deleted. Open tabs stay open."
 msgstr "Die Datei der Sitzung wird gelöscht. Offene Tabs bleiben offen."
 
 #: src/tree_actions.rs:203 src/tree_actions.rs:262 src/tree_actions.rs:340
+#: src/tunnel_dialog.rs:353
 msgid "_Delete"
 msgstr "_Löschen"
 
@@ -3378,119 +3642,312 @@ msgstr ""
 "Die Datei wurde zwischenzeitlich geändert. Sie wurde neu eingelesen; "
 "gelöscht wurde noch nichts."
 
-#: src/tunnel_dialog.rs:48
-msgid "Local port to a host behind the server"
-msgstr "Lokaler Port zu einem Host hinter dem Server"
-
-#: src/tunnel_dialog.rs:48
-msgid "Port of the server to a host on this side"
-msgstr "Port des Servers zu einem Host auf dieser Seite"
-
-#: src/tunnel_dialog.rs:48
-msgid "SOCKS proxy through the server"
-msgstr "SOCKS-Proxy über den Server"
-
-#: src/tunnel_dialog.rs:54
-msgid "Port to listen on"
-msgstr "Lauschender Port"
-
-#: src/tunnel_dialog.rs:55
-msgid "Leads to (host:port)"
-msgstr "Führt zu (Host:Port)"
+#
+#: src/tunnel_dialog.rs:52
+msgid "New Tunnel…"
+msgstr "Neuer Tunnel…"
 
 #: src/tunnel_dialog.rs:56
-msgid "Start tunnel"
-msgstr "Tunnel starten"
+msgid ""
+"No tunnels for this session yet. A tunnel leads a port through the session "
+"to a host behind it, or the other way. Create one with “New Tunnel…”."
+msgstr ""
+"Noch keine Tunnel für diese Sitzung. Ein Tunnel führt einen Port durch die "
+"Sitzung zu einem Host dahinter oder umgekehrt. Legen Sie einen mit „Neuer "
+"Tunnel…“ an."
 
 #: src/tunnel_dialog.rs:59
-msgid "New tunnel"
-msgstr "Neuer Tunnel"
-
-#: src/tunnel_dialog.rs:64
-msgid "Tunnels of this connection"
-msgstr "Tunnel dieser Verbindung"
-
-#: src/tunnel_dialog.rs:65
 msgid ""
-"Local ports listen on the loopback address only. Who can reach a port on the "
-"server is decided there (GatewayPorts)."
+"No tunnels yet. A tunnel leads a port of this computer through an SSH "
+"session to a host behind it, or the other way. Create one with “New Tunnel…”."
 msgstr ""
-"Lokale Ports lauschen nur auf der Loopback-Adresse. Wer einen Port auf dem "
-"Server erreicht, entscheidet der Server (GatewayPorts)."
+"Noch keine Tunnel. Ein Tunnel führt einen Port dieses Computers durch eine "
+"SSH-Sitzung zu einem Host dahinter oder umgekehrt. Legen Sie einen mit "
+"„Neuer Tunnel…“ an."
 
-#: src/tunnel_dialog.rs:69
-msgid "No tunnels yet; add one below."
-msgstr "Noch keine Tunnel; legen Sie unten einen an."
-
-#: src/tunnel_dialog.rs:101
-msgid "Tunnels: {name}"
-msgstr "Tunnel: {name}"
-
-#: src/tunnel_dialog.rs:157 src/window.rs:1115
+#: src/tunnel_dialog.rs:116 src/window.rs:1131
 msgid "Not used: {problem}"
 msgstr "Nicht verwendet: {problem}"
 
-#: src/tunnel_dialog.rs:254 src/tunnel_dialog.rs:266
-msgid "tunnels.toml cannot be used, nothing was saved: {reason}"
-msgstr "tunnels.toml ist nicht verwendbar, nichts wurde gespeichert: {reason}"
+#
+#: src/tunnel_dialog.rs:187
+msgid "Starting…"
+msgstr "Startet…"
 
-#: src/tunnel_dialog.rs:305
-msgid "Not running"
-msgstr "Läuft nicht"
+#
+#: src/tunnel_dialog.rs:188
+msgid "Stopped"
+msgstr "Gestoppt"
 
-#: src/tunnel_dialog.rs:313
+#: src/tunnel_dialog.rs:189
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+#
+#: src/tunnel_dialog.rs:205
+msgid "Start when connecting"
+msgstr "Beim Verbinden starten"
+
+#: src/tunnel_dialog.rs:209 src/tunnel_editor.rs:328
+msgid "Start with Lotse"
+msgstr "Mit Lotse starten"
+
+#: src/tunnel_dialog.rs:217
 msgid "Stop"
 msgstr "Beenden"
 
-#: src/tunnel_dialog.rs:315
+#: src/tunnel_dialog.rs:219
 msgid "Start"
 msgstr "Starten"
 
-#: src/tunnel_dialog.rs:331
-msgid "Keep for this session"
-msgstr "Für diese Sitzung behalten"
+#
+#: src/tunnel_dialog.rs:221
+msgid "Edit"
+msgstr "Bearbeiten"
 
-#: src/tunnel_dialog.rs:335
-msgid "Start with every connection of this session"
-msgstr "Mit jeder Verbindung dieser Sitzung starten"
+#: src/tunnel_dialog.rs:273 src/tunnel_dialog.rs:283 src/tunnel_dialog.rs:381
+#: src/tunnel_editor.rs:848
+msgid "tunnels.toml cannot be used, nothing was saved: {reason}"
+msgstr "tunnels.toml ist nicht verwendbar, nichts wurde gespeichert: {reason}"
+
+#
+#: src/tunnel_dialog.rs:344
+msgid "Delete Tunnel?"
+msgstr "Tunnel löschen?"
+
+#: src/tunnel_dialog.rs:346
+msgid "“{name}” is stopped and removed from tunnels.toml."
+msgstr "„{name}“ wird gestoppt und aus tunnels.toml entfernt."
+
+#: src/tunnel_dialog.rs:400
+msgid ""
+"Tunnels lead ports through SSH sessions. They run without a terminal tab, "
+"over the shared connection of their session, and end with Lotse."
+msgstr ""
+"Tunnel führen Ports durch SSH-Sitzungen. Sie laufen ohne Terminal-Tab über "
+"die gemeinsame Verbindung ihrer Sitzung und enden mit Lotse."
+
+#: src/tunnel_editor.rs:54
+msgid "via {way}"
+msgstr "über {way}"
+
+#: src/tunnel_editor.rs:74
+msgid "SSH"
+msgstr "SSH"
+
+#
+#: src/tunnel_editor.rs:77 src/tunnel_editor.rs:87
+msgid "SSH server"
+msgstr "SSH-Server"
+
+#
+#: src/tunnel_editor.rs:78
+msgid "from the server"
+msgstr "vom Server aus"
+
+#
+#: src/tunnel_editor.rs:82
+msgid "from this computer"
+msgstr "von diesem Computer aus"
+
+#
+#: src/tunnel_editor.rs:86
+msgid "SOCKS proxy {address}"
+msgstr "SOCKS-Proxy {address}"
+
+#
+#: src/tunnel_editor.rs:89
+msgid "to any host"
+msgstr "zu jedem Host"
+
+#: src/tunnel_editor.rs:98
+msgid ""
+"Reach a service behind the server as if it ran on this computer. Example: "
+"the database db-01:5432 that only the server reaches becomes localhost:8080 "
+"here."
+msgstr ""
+"Einen Dienst hinter dem Server erreichen, als liefe er auf diesem Computer. "
+"Beispiel: Die Datenbank db-01:5432, die nur der Server erreicht, wird hier "
+"zu localhost:8080."
+
+#: src/tunnel_editor.rs:101
+msgid ""
+"Let the server reach a service on this side. Example: a web server of this "
+"computer on port 3000 becomes port 8080 on the server."
+msgstr ""
+"Den Server einen Dienst auf dieser Seite erreichen lassen. Beispiel: Ein "
+"Webserver dieses Computers auf Port 3000 wird auf dem Server zu Port 8080."
+
+#: src/tunnel_editor.rs:104
+msgid ""
+"Use the server as a SOCKS proxy: the browser reaches every host that the "
+"server reaches. Example: the pages of an internal network."
+msgstr ""
+"Den Server als SOCKS-Proxy nutzen: Der Browser erreicht jeden Host, den der "
+"Server erreicht. Beispiel: die Seiten eines internen Netzwerks."
+
+#: src/tunnel_editor.rs:289
+msgid "_Save"
+msgstr "_Speichern"
+
+#
+#: src/tunnel_editor.rs:296
+msgid "Edit Tunnel"
+msgstr "Tunnel bearbeiten"
+
+#
+#: src/tunnel_editor.rs:298
+msgid "New Tunnel"
+msgstr "Neuer Tunnel"
+
+#: src/tunnel_editor.rs:315
+msgid "e.g. 8080"
+msgstr "z. B. 8080"
+
+#
+#: src/tunnel_editor.rs:320
+msgid "Target host"
+msgstr "Zielhost"
+
+#: src/tunnel_editor.rs:321
+msgid "e.g. db-01"
+msgstr "z. B. db-01"
+
+#
+#: src/tunnel_editor.rs:322
+msgid "Target port"
+msgstr "Zielport"
+
+#: src/tunnel_editor.rs:323
+msgid "e.g. 5432"
+msgstr "z. B. 5432"
+
+#: src/tunnel_editor.rs:325
+msgid "Optional; else the way is its name"
+msgstr "Optional; sonst ist der Weg sein Name"
+
+#: src/tunnel_editor.rs:326
+msgid "Listen on all addresses"
+msgstr "Auf allen Adressen lauschen"
+
+#
+#: src/tunnel_editor.rs:330
+msgid "Start with every connection of the session"
+msgstr "Mit jeder Verbindung der Sitzung starten"
+
+#
+#: src/tunnel_editor.rs:418
+msgid "ssh option"
+msgstr "ssh-Option"
+
+#
+#: src/tunnel_editor.rs:609
+msgid "Choose an SSH session."
+msgstr "Wählen Sie eine SSH-Sitzung."
+
+#
+#: src/tunnel_editor.rs:614
+msgid "The target host is not a host name or an address."
+msgstr "Der Zielhost ist weder ein Hostname noch eine Adresse."
+
+#
+#: src/tunnel_editor.rs:616
+msgid "The target port must be a number from 1 to 65535."
+msgstr "Der Zielport muss eine Zahl von 1 bis 65535 sein."
+
+#
+#: src/tunnel_editor.rs:621
+msgid "The name must be one line of at most 100 characters."
+msgstr "Der Name muss eine Zeile mit höchstens 100 Zeichen sein."
+
+#: src/tunnel_editor.rs:675
+msgid "Any host"
+msgstr "Jeder Host"
+
+#: src/tunnel_editor.rs:685
+msgid "Port on the server"
+msgstr "Port auf dem Server"
+
+#: src/tunnel_editor.rs:687
+msgid "Local port"
+msgstr "Lokaler Port"
+
+#: src/tunnel_editor.rs:699
+msgid "Host and port as this computer reaches them."
+msgstr "Host und Port, wie dieser Computer sie erreicht."
+
+#: src/tunnel_editor.rs:701
+msgid "Host and port as the server reaches them."
+msgstr "Host und Port, wie der Server sie erreicht."
+
+#
+#: src/tunnel_editor.rs:708
+msgid "Through the jump hosts {way}"
+msgstr "Über die Sprunghosts {way}"
+
+#: src/tunnel_editor.rs:713
+msgid ""
+"Then computers of the network can reach the port on the server too; the "
+"server must allow it (GatewayPorts)."
+msgstr ""
+"Dann erreichen auch Computer im Netzwerk den Port auf dem Server; der Server "
+"muss es erlauben (GatewayPorts)."
+
+#: src/tunnel_editor.rs:715
+msgid "Then other computers of the network can reach the tunnel too."
+msgstr "Dann erreichen auch andere Computer im Netzwerk den Tunnel."
+
+#
+#: src/tunnel_editor.rs:766
+msgid "A port is a number from 1 to 65535."
+msgstr "Ein Port ist eine Zahl von 1 bis 65535."
+
+#: src/tunnel_editor.rs:769
+msgid "Below 1024 the server lets only root listen."
+msgstr "Unter 1024 lässt der Server nur root lauschen."
+
+#: src/tunnel_editor.rs:773
+msgid ""
+"Below 1024 only a program with the rights of the administrator may listen."
+msgstr "Unter 1024 darf nur ein Programm mit Administratorrechten lauschen."
 
 #: src/window.rs:87
 msgid "lotse: there is no session named “{name}”."
 msgstr "lotse: Es gibt keine Sitzung namens „{name}“."
 
-#: src/window.rs:410
+#: src/window.rs:411
 msgid "Quick connect…"
 msgstr "Schnellverbindung …"
 
-#: src/window.rs:411
+#: src/window.rs:412
 msgid "user@host:port or rdp://host, then Enter"
 msgstr "benutzer@host:port oder rdp://host, dann Eingabetaste"
 
-#: src/window.rs:1127
+#: src/window.rs:1143
 msgid "settings.toml is unusable and will not be changed: {reason}"
 msgstr "settings.toml ist unbrauchbar und wird nicht geändert: {reason}"
 
-#: src/window.rs:1215
+#: src/window.rs:1231
 msgid "The settings could not be saved: {reason}"
 msgstr "Die Einstellungen konnten nicht gespeichert werden: {reason}"
 
-#: src/window.rs:1285
+#: src/window.rs:1301
 msgid "There is no tab to show beside this one."
 msgstr "Es gibt keinen Tab, der daneben gezeigt werden könnte."
 
-#: src/window.rs:1494
+#: src/window.rs:1510
 msgid "MultiExec needs at least two terminal tabs."
 msgstr "MultiExec braucht mindestens zwei Terminal-Tabs."
 
-#: src/window.rs:1540
+#: src/window.rs:1556
 msgid "MultiExec was stopped: one of its terminals has ended."
 msgstr "MultiExec wurde beendet: Eines seiner Terminals ist beendet."
 
-#: src/window.rs:1584
+#: src/window.rs:1600
 msgid "Paste text with line breaks?"
 msgstr "Text mit Zeilenumbrüchen einfügen?"
 
-#: src/window.rs:1586
+#: src/window.rs:1602
 msgid ""
 "Lines: {count}. A program in the terminal may run each of them as a command "
 "at once."
@@ -3498,201 +3955,189 @@ msgstr ""
 "Zeilen: {count}. Ein Programm im Terminal kann jede davon sofort als Befehl "
 "ausführen."
 
-#: src/window.rs:1591
+#: src/window.rs:1607
 msgid "MultiExec is on: the text goes to {count} terminals."
 msgstr "MultiExec ist an: Der Text geht an {count} Terminals."
 
-#: src/window.rs:1599
+#: src/window.rs:1615
 msgid "_Paste"
 msgstr "_Einfügen"
 
-#: src/window.rs:1632
+#: src/window.rs:1648
 msgid "Record the Output"
 msgstr "Ausgabe mitschneiden"
 
-#: src/window.rs:1699
+#: src/window.rs:1715
 msgid "The output cannot be recorded: {reason}"
 msgstr "Die Ausgabe kann nicht mitgeschnitten werden: {reason}"
 
-#: src/window.rs:1771 src/window.rs:3264
+#: src/window.rs:1787 src/window.rs:3295
 msgid "Could not start the process:"
 msgstr "Der Prozess konnte nicht gestartet werden:"
 
-#: src/window.rs:1861
+#: src/window.rs:1877
 msgid "The RDP profiles could not be read."
 msgstr "Die RDP-Profile konnten nicht gelesen werden."
 
-#: src/window.rs:1896
+#: src/window.rs:1912
 msgid "The RDP profile {name} has an error and is not used."
 msgstr "Das RDP-Profil {name} ist fehlerhaft und wird nicht benutzt."
 
-#: src/window.rs:2025
+#: src/window.rs:2041
 msgid "The SSH gateway needs a shared connection, which is not possible here."
 msgstr ""
 "Das SSH-Gateway braucht eine gemeinsame Verbindung, die hier nicht möglich "
 "ist."
 
-#: src/window.rs:2058
+#: src/window.rs:2074
 msgid ""
 "The connection to the SSH gateway {gateway} cannot be shared, which it needs."
 msgstr ""
 "Die Verbindung zum SSH-Gateway {gateway} lässt sich nicht gemeinsam nutzen, "
 "das braucht es aber."
 
-#: src/window.rs:2141
+#: src/window.rs:2157
 msgid "The SSH gateway {gateway} did not forward to {target}: {reason}"
 msgstr ""
 "Das SSH-Gateway {gateway} hat nicht zu {target} weitergeleitet: {reason}"
 
-#: src/window.rs:2197
+#: src/window.rs:2213
 msgid "There is no session named “{name}”."
 msgstr "Es gibt keine Sitzung namens „{name}“."
 
-#: src/window.rs:2216
+#: src/window.rs:2232
 msgid "Select a folder in the session tree first."
 msgstr "Wählen Sie zuerst einen Ordner im Sitzungsbaum."
 
-#: src/window.rs:2220
+#: src/window.rs:2236
 msgid "Select a session in the session tree first."
 msgstr "Wählen Sie zuerst eine Sitzung im Sitzungsbaum."
 
-#: src/window.rs:2233
+#: src/window.rs:2249
 msgid "Symbol of the Folder"
 msgstr "Symbol des Ordners"
 
-#: src/window.rs:2298
+#: src/window.rs:2314
 msgid "MobaXterm sessions"
 msgstr "MobaXterm-Sitzungen"
 
-#: src/window.rs:2305
+#: src/window.rs:2321
 msgid "Sessions exported by Lotse"
 msgstr "Von Lotse exportierte Sitzungen"
 
-#: src/window.rs:2345
+#: src/window.rs:2361
 msgid "The file cannot be imported: {reason}"
 msgstr "Die Datei lässt sich nicht importieren: {reason}"
 
-#: src/window.rs:2381
+#: src/window.rs:2397
 msgid "Sessions exported: {count}; left out: {names}"
 msgstr "Sitzungen exportiert: {count}; ausgelassen: {names}"
 
-#: src/window.rs:2391
+#: src/window.rs:2407
 msgid "The sessions were not exported: {reason}"
 msgstr "Die Sitzungen wurden nicht exportiert: {reason}"
 
-#: src/window.rs:2400
+#: src/window.rs:2416
 msgid "Exported without what belongs to this computer: {names}"
 msgstr "Exportiert ohne das, was zu diesem Rechner gehört: {names}"
 
-#: src/window.rs:2484
+#: src/window.rs:2500
 msgid "The folder has no sessions."
 msgstr "Der Ordner hat keine Sitzungen."
 
-#: src/window.rs:2495
+#: src/window.rs:2511
 msgid "Open All Sessions?"
 msgstr "Alle Sitzungen öffnen?"
 
-#: src/window.rs:2498
+#: src/window.rs:2514
 msgid ""
 "The folder {folder} holds {count} sessions. Each opens in a tab of its own."
 msgstr ""
 "Der Ordner {folder} enthält {count} Sitzungen. Jede öffnet sich in einem "
 "eigenen Tab."
 
-#: src/window.rs:2505
+#: src/window.rs:2521
 msgid "_Open All"
 msgstr "_Alle öffnen"
 
-#: src/window.rs:2531
+#: src/window.rs:2547
 msgid "A serial line has no host to check."
 msgstr "Eine serielle Leitung hat keinen Host zum Prüfen."
 
-#: src/window.rs:2590
+#: src/window.rs:2606
 msgid "A copy of the file was made first: {file}"
 msgstr "Zuvor wurde eine Sicherung der Datei angelegt: {file}"
 
-#: src/window.rs:2787
+#: src/window.rs:2803
 msgid "The connection will not be shared: {reason}"
 msgstr "Die Verbindung wird nicht geteilt: {reason}"
 
-#: src/window.rs:2917
+#: src/window.rs:2933 src/window.rs:2964
 msgid "Tunnel not started: {tunnel}: {reason}"
 msgstr "Tunnel nicht gestartet: {tunnel}: {reason}"
 
-#: src/window.rs:2927
-msgid "Tunnels belong to an SSH tab."
-msgstr "Tunnel gehören zu einem SSH-Tab."
-
-#: src/window.rs:2932
-msgid "The connection is not ready for tunnels yet."
-msgstr "Die Verbindung ist noch nicht bereit für Tunnel."
-
-#: src/window.rs:3032
+#: src/window.rs:3063
 msgid "Local"
 msgstr "Lokal"
 
-#: src/window.rs:3232
+#: src/window.rs:3263
 msgid "Process ended. Close the tab to dismiss it."
 msgstr "Prozess beendet. Zum Ausblenden den Tab schließen."
 
-#: src/window.rs:3437
+#: src/window.rs:3468
 msgid "Test pattern"
 msgstr "Testbild"
 
-#: src/window.rs:3685
+#: src/window.rs:3716
 msgid "Connected {time}"
 msgstr "Verbindungsdauer {time}"
 
-#: src/window.rs:3759
+#: src/window.rs:3790
 msgid "Server load not available"
 msgstr "Serverlast nicht verfügbar"
 
-#: src/window.rs:3774
+#: src/window.rs:3805
 msgid "The server sent nothing that Lotse understands: it reads /proc and df."
 msgstr ""
 "Der Server hat nichts gesendet, das Lotse versteht: Lotse liest /proc und df."
 
-#: src/window.rs:3806
-msgid "SSH sessions only"
-msgstr "Nur für SSH-Sitzungen"
-
-#: src/window.rs:3855
+#: src/window.rs:3883
 msgid "Through {way}"
 msgstr "Über {way}"
 
-#: src/window.rs:3866
+#: src/window.rs:3894
 msgid "FTP · not encrypted"
 msgstr "FTP · unverschlüsselt"
 
-#: src/window.rs:3878
+#: src/window.rs:3906
 msgid "SSH · shared connection"
 msgstr "SSH · gemeinsame Verbindung"
 
-#: src/window.rs:3879
+#: src/window.rs:3907
 msgid "SSH · ControlMaster gone"
 msgstr "SSH · ControlMaster beendet"
 
-#: src/window.rs:3880
+#: src/window.rs:3908
 msgid "SSH · ControlMaster starting"
 msgstr "SSH · ControlMaster startet"
 
-#: src/window.rs:3881
+#: src/window.rs:3909
 msgid "SSH · not shared"
 msgstr "SSH · nicht geteilt"
 
-#: src/window.rs:3898
+#: src/window.rs:3926
 msgid "Tunnels: {count}"
 msgstr "Tunnel: {count}"
 
-#: src/window.rs:3907
+#: src/window.rs:3935
 msgid "SFTP follows: {path}"
 msgstr "SFTP folgt: {path}"
 
-#: src/window.rs:3929
+#: src/window.rs:3957
 msgid "Open sessions: {count}"
 msgstr "Offene Sitzungen: {count}"
 
-#: src/window.rs:4067
+#: src/window.rs:4095
 msgid "User {user}"
 msgstr "Benutzer {user}"
 
@@ -3789,11 +4234,52 @@ msgstr "Tunnel"
 msgid "port forwarding"
 msgstr "Portweiterleitung"
 
+#
+#
 #: data/io.github.der_felix.lotse.metainfo.xml.in:59
+msgid "Jump hosts, ~/.ssh/config and MobaXterm:"
+msgstr "Sprunghosts, ~/.ssh/config und MobaXterm:"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:61
+msgid ""
+"Several jump hosts as an ordered list, also for the SSH gateway of RDP and "
+"VNC; the way is shown, and an error names the station"
+msgstr ""
+"Mehrere Sprunghosts als geordnete Liste, auch für das SSH-Gateway von RDP "
+"und VNC; der Weg wird gezeigt, und ein Fehler nennt die Station"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:62
+msgid ""
+"Hosts of ~/.ssh/config edited and deleted in the session dialog, only the "
+"changed options written, after a question and with a copy"
+msgstr ""
+"Hosts aus ~/.ssh/config im Sitzungsdialog bearbeiten und löschen, nur die "
+"geänderten Optionen werden geschrieben, nach Rückfrage und mit Sicherung"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:63
+msgid ""
+"Export into a file of MobaXterm and as a page of HTML with links for "
+"MobaXterm; the import also reads MobaXterm's page"
+msgstr ""
+"Export in eine Datei von MobaXterm und als HTML-Seite mit Links für "
+"MobaXterm; der Import liest auch die Seite von MobaXterm"
+
+#
+#: data/io.github.der_felix.lotse.metainfo.xml.in:64
+msgid "Hosts of ~/.ssh/config go into the export"
+msgstr "Hosts aus ~/.ssh/config kommen mit in den Export"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:65
+msgid "A shared connection over jump hosts no longer ends with its first tab"
+msgstr ""
+"Eine gemeinsame Verbindung über Sprunghosts endet nicht mehr mit ihrem "
+"ersten Tab"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:71
 msgid "Corrections to the symbols and the file browser:"
 msgstr "Korrekturen an den Symbolen und am Dateibrowser:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:61
+#: data/io.github.der_felix.lotse.metainfo.xml.in:73
 msgid ""
 "Lotse's symbols are its own and no longer depend on the icon theme of the "
 "desktop, so none is missing with the icon theme Breeze"
@@ -3801,25 +4287,25 @@ msgstr ""
 "Die Symbole von Lotse sind eigene und hängen nicht mehr vom Icon-Thema des "
 "Desktops ab, sodass mit dem Icon-Thema Breeze keines mehr fehlt"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:62
+#: data/io.github.der_felix.lotse.metainfo.xml.in:74
 msgid "Colored symbols for folders, file types and links in the file browser"
 msgstr "Farbige Symbole für Ordner, Dateitypen und Links im Dateibrowser"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:63
+#: data/io.github.der_felix.lotse.metainfo.xml.in:75
 msgid "Tools of the file browser evenly spaced, locked ones visibly dimmed"
 msgstr ""
 "Werkzeuge des Dateibrowsers in gleichen Abständen, gesperrte sichtbar "
 "abgeblendet"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:64
+#: data/io.github.der_felix.lotse.metainfo.xml.in:76
 msgid "Sizes shown short, such as \"2.2 K\" or \"35 M\""
 msgstr "Größen kurz angezeigt, etwa „2,2 K“ oder „35 M“"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:70
+#: data/io.github.der_felix.lotse.metainfo.xml.in:82
 msgid "A new layout of the window, after the model of MobaXterm:"
 msgstr "Ein neuer Aufbau des Fensters nach dem Vorbild von MobaXterm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:72
+#: data/io.github.der_felix.lotse.metainfo.xml.in:84
 msgid ""
 "A title bar of its own and a toolbar with large colored symbols, or a "
 "compact one"
@@ -3827,7 +4313,7 @@ msgstr ""
 "Eine eigene Titelleiste und eine Werkzeugleiste mit großen farbigen Symbolen "
 "oder eine kompakte"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:73
+#: data/io.github.der_felix.lotse.metainfo.xml.in:85
 msgid ""
 "Vertical tabs for sessions, tools and files at the window edge, a sidebar "
 "that collapses, and quick connect above the session tree"
@@ -3835,7 +4321,7 @@ msgstr ""
 "Senkrechte Tabs für Sitzungen, Werkzeuge und Dateien am Fensterrand, eine "
 "einklappbare Seitenleiste und die Schnellverbindung über dem Sitzungsbaum"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:74
+#: data/io.github.der_felix.lotse.metainfo.xml.in:86
 msgid ""
 "A file browser in the sidebar, with a path field, that opens files with the "
 "program of the desktop and can follow the terminal folder"
@@ -3843,7 +4329,7 @@ msgstr ""
 "Ein Dateibrowser in der Seitenleiste mit Pfadfeld, der Dateien mit dem "
 "Programm des Desktops öffnet und dem Terminal-Ordner folgen kann"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:75
+#: data/io.github.der_felix.lotse.metainfo.xml.in:87
 msgid ""
 "Delete, new file, rename and permissions on the server, each only after a "
 "question; uploads replace files through a temporary file"
@@ -3852,7 +4338,7 @@ msgstr ""
 "einer Rückfrage; beim Hochladen werden Dateien über eine Zwischendatei "
 "ersetzt"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:76
+#: data/io.github.der_felix.lotse.metainfo.xml.in:88
 msgid ""
 "A start page tab with only a house symbol, a clearly marked active tab and a "
 "notice in the terminal before an SSH connection starts"
@@ -3861,7 +4347,7 @@ msgstr ""
 "hervorgehobener aktiver Tab und ein Hinweis im Terminal, bevor eine SSH-"
 "Verbindung aufgebaut wird"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:77
+#: data/io.github.der_felix.lotse.metainfo.xml.in:89
 msgid ""
 "A status bar with fields for host, user, time and tunnels, and the load of "
 "the server if switched on"
@@ -3869,20 +4355,20 @@ msgstr ""
 "Eine Statusleiste mit Feldern für Host, Benutzer, Zeit und Tunnel und, wenn "
 "eingeschaltet, der Serverlast"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:78
+#: data/io.github.der_felix.lotse.metainfo.xml.in:90
 msgid "The session dialog in two columns at a fixed size"
 msgstr "Der Sitzungsdialog in zwei Spalten mit fester Größe"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:84
+#: data/io.github.der_felix.lotse.metainfo.xml.in:96
 msgid "A new surface, without new protocols:"
 msgstr "Eine neue Oberfläche, ohne neue Protokolle:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:86
+#: data/io.github.der_felix.lotse.metainfo.xml.in:98
 msgid "A start page with quick connect and the sessions opened last"
 msgstr ""
 "Eine Startseite mit Schnellverbindung und den zuletzt geöffneten Sitzungen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:87
+#: data/io.github.der_felix.lotse.metainfo.xml.in:99
 msgid ""
 "A status bar for SSH tabs with the state of the shared connection and the "
 "tunnels"
@@ -3890,13 +4376,13 @@ msgstr ""
 "Eine Statusleiste für SSH-Tabs mit dem Zustand der gemeinsamen Verbindung "
 "und der Tunnel"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:88
+#: data/io.github.der_felix.lotse.metainfo.xml.in:100
 msgid "Own symbols for the kinds of sessions, and one look for all lists"
 msgstr ""
 "Eigene Symbole für die Sitzungsarten und ein einheitliches Aussehen aller "
 "Listen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:89
+#: data/io.github.der_felix.lotse.metainfo.xml.in:101
 msgid ""
 "The file browser of an SSH tab in the sidebar, two columns in SFTP and FTP "
 "tabs"
@@ -3904,20 +4390,20 @@ msgstr ""
 "Der Dateibrowser eines SSH-Tabs in der Seitenleiste, zwei Spalten in SFTP- "
 "und FTP-Tabs"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:90
+#: data/io.github.der_felix.lotse.metainfo.xml.in:102
 msgid "RDP and VNC through an SSH gateway"
 msgstr "RDP und VNC über ein SSH-Gateway"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:91
+#: data/io.github.der_felix.lotse.metainfo.xml.in:103
 msgid "Import of sessions from MobaXterm, export and import of Lotse sessions"
 msgstr ""
 "Import von Sitzungen aus MobaXterm, Export und Import von Lotse-Sitzungen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:92
+#: data/io.github.der_felix.lotse.metainfo.xml.in:104
 msgid "A comment for each session"
 msgstr "Ein Kommentar zu jeder Sitzung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:98
+#: data/io.github.der_felix.lotse.metainfo.xml.in:110
 msgid ""
 "SSH, SFTP, RDP, VNC, telnet, serial lines, FTP and FTPS in one window, with "
 "a session tree, tunnels, MultiExec and helpers such as ping, port check and "
@@ -3926,6 +4412,60 @@ msgstr ""
 "SSH, SFTP, RDP, VNC, Telnet, serielle Leitungen, FTP und FTPS in einem "
 "Fenster, mit Sitzungsbaum, Tunneln, MultiExec und Helfern wie Ping, "
 "Portprüfung und einem Dialog für SSH-Schlüssel."
+
+#
+#~ msgid "Forwardings of the ssh configuration"
+#~ msgstr "Weiterleitungen der ssh-Konfiguration"
+
+#, fuzzy
+#~ msgid "New Tunnel\\u{2026}"
+#~ msgstr "Neuer Tunnel"
+
+#~ msgid "Local port to a host behind the server"
+#~ msgstr "Lokaler Port zu einem Host hinter dem Server"
+
+#~ msgid "SOCKS proxy through the server"
+#~ msgstr "SOCKS-Proxy über den Server"
+
+#~ msgid "Port to listen on"
+#~ msgstr "Lauschender Port"
+
+#~ msgid "Leads to (host:port)"
+#~ msgstr "Führt zu (Host:Port)"
+
+#~ msgid "Start tunnel"
+#~ msgstr "Tunnel starten"
+
+#~ msgid "Tunnels of this connection"
+#~ msgstr "Tunnel dieser Verbindung"
+
+#~ msgid ""
+#~ "Local ports listen on the loopback address only. Who can reach a port on "
+#~ "the server is decided there (GatewayPorts)."
+#~ msgstr ""
+#~ "Lokale Ports lauschen nur auf der Loopback-Adresse. Wer einen Port auf "
+#~ "dem Server erreicht, entscheidet der Server (GatewayPorts)."
+
+#~ msgid "No tunnels yet; add one below."
+#~ msgstr "Noch keine Tunnel; legen Sie unten einen an."
+
+#~ msgid "Tunnels: {name}"
+#~ msgstr "Tunnel: {name}"
+
+#~ msgid "Not running"
+#~ msgstr "Läuft nicht"
+
+#~ msgid "Keep for this session"
+#~ msgstr "Für diese Sitzung behalten"
+
+#~ msgid "Tunnels belong to an SSH tab."
+#~ msgstr "Tunnel gehören zu einem SSH-Tab."
+
+#~ msgid "The connection is not ready for tunnels yet."
+#~ msgstr "Die Verbindung ist noch nicht bereit für Tunnel."
+
+#~ msgid "SSH sessions only"
+#~ msgstr "Nur für SSH-Sitzungen"
 
 #~ msgid ""
 #~ "This session is in ~/.ssh/config: only sessions of Lotse are exported."
@@ -3960,9 +4500,6 @@ msgstr ""
 
 #~ msgid "SSH session as gateway"
 #~ msgstr "SSH-Sitzung als Gateway"
-
-#~ msgid "Or gateway host"
-#~ msgstr "Oder Gateway-Host"
 
 #~ msgid "Gateway port"
 #~ msgstr "Gateway-Port"
@@ -4021,9 +4558,6 @@ msgstr ""
 
 #~ msgid "SFTP"
 #~ msgstr "SFTP"
-
-#~ msgid "_Save"
-#~ msgstr "_Speichern"
 
 #~ msgid "SFTP (files only)"
 #~ msgstr "SFTP (nur Dateien)"

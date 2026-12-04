@@ -41,16 +41,28 @@ impl Kind {
             Self::Dynamic => "-D",
         }
     }
+
+    /// For people, with the option of ssh.
+    pub fn label(self) -> String {
+        match self {
+            Self::Local => gettext("Local (-L)"),
+            Self::Remote => gettext("Remote (-R)"),
+            Self::Dynamic => gettext("Dynamic/SOCKS (-D)"),
+        }
+    }
 }
 
-/// One forwarding. The listening side is always the loopback address: a tunnel
-/// that others on the network can use is not offered.
+/// One forwarding. It listens on the loopback address of its side, unless the
+/// user turned on that it listens on all addresses.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Tunnel {
     pub kind: Kind,
     pub listen: u16,
     /// Host and port that the tunnel leads to; none for a dynamic one.
     pub target: Option<(String, u16)>,
+    /// Listens on all addresses of its side, so that other computers of the
+    /// network can use it.
+    pub bind_all: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,11 +71,36 @@ pub enum Problem {
     ListenPort,
     /// Not `host:port`.
     Target,
+    /// Not a host name or an address.
+    Host,
+    /// Not a port from 1 to 65535.
+    Port,
 }
+
+/// What is worth saying about a port that was typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortNote {
+    /// Not a number from 1 to 65535: it cannot be saved.
+    Wrong,
+    /// Below 1024: only a program with the rights for it may listen there.
+    Privileged,
+}
+
+/// Ports below this one need rights to listen on.
+pub const FIRST_FREE_PORT: u16 = 1024;
 
 fn port(text: &str) -> Option<u16> {
     let digits = !text.is_empty() && text.len() <= 5 && text.bytes().all(|b| b.is_ascii_digit());
     text.parse().ok().filter(|port| digits && *port != 0)
+}
+
+/// What to say about a port as it was typed; `None` if nothing.
+pub fn port_note(text: &str) -> Option<PortNote> {
+    match port(text.trim()) {
+        None => Some(PortNote::Wrong),
+        Some(port) if port < FIRST_FREE_PORT => Some(PortNote::Privileged),
+        Some(_) => None,
+    }
 }
 
 /// A host name or an IPv4 address, or an IPv6 address in brackets. Nothing that
@@ -92,6 +129,17 @@ fn is_host(text: &str) -> bool {
     }
 }
 
+/// A host as it is typed into a field of its own: an IPv6 address may come
+/// without its brackets.
+fn host_of_field(text: &str) -> String {
+    let text = text.trim();
+    if text.contains(':') && !text.starts_with('[') {
+        format!("[{text}]")
+    } else {
+        text.to_owned()
+    }
+}
+
 impl Tunnel {
     /// From what the user typed: the port to listen on, and `host:port` or
     /// `[v6]:port` for where it leads. A dynamic tunnel takes no target.
@@ -112,7 +160,36 @@ impl Tunnel {
             kind,
             listen,
             target,
+            bind_all: false,
         })
+    }
+
+    /// From the fields of the dialog: host and port of the target each in a
+    /// field of its own. The first field that is wrong counts.
+    pub fn from_fields(kind: Kind, listen: &str, host: &str, to: &str) -> Result<Self, Problem> {
+        let listen = port(listen.trim()).ok_or(Problem::ListenPort)?;
+        let target = match kind {
+            Kind::Dynamic => None,
+            Kind::Local | Kind::Remote => {
+                let host = host_of_field(host);
+                if !is_host(&host) {
+                    return Err(Problem::Host);
+                }
+                Some((host, port(to.trim()).ok_or(Problem::Port)?))
+            }
+        };
+        Ok(Self {
+            kind,
+            listen,
+            target,
+            bind_all: false,
+        })
+    }
+
+    /// The same, listening on all addresses or on the loopback address.
+    pub fn with_bind_all(mut self, bind_all: bool) -> Self {
+        self.bind_all = bind_all;
+        self
     }
 
     /// Whether this is one that `parse` could have made. For what was read from
@@ -126,11 +203,27 @@ impl Tunnel {
         self.listen != 0 && target
     }
 
-    /// The forwarding as ssh writes it, with the loopback address in front.
+    /// The forwarding as ssh takes it, with the address to listen on in front.
     pub fn spec(&self) -> String {
+        let bind = if self.bind_all { "*" } else { "localhost" };
         match &self.target {
-            Some((host, port)) => format!("localhost:{}:{host}:{port}", self.listen),
-            None => format!("localhost:{}", self.listen),
+            Some((host, port)) => format!("{bind}:{}:{host}:{port}", self.listen),
+            None => format!("{bind}:{}", self.listen),
+        }
+    }
+
+    /// The option of ssh for the command line, as the user may copy it: the
+    /// address to listen on only where it is not the usual one, quoted for
+    /// the shell.
+    pub fn option(&self) -> String {
+        let rest = match &self.target {
+            Some((host, port)) => format!("{}:{host}:{port}", self.listen),
+            None => self.listen.to_string(),
+        };
+        if self.bind_all {
+            format!("{} '*:{rest}'", self.kind.flag())
+        } else {
+            format!("{} {rest}", self.kind.flag())
         }
     }
 
@@ -142,11 +235,147 @@ impl Tunnel {
         }
     }
 
+    /// The host of the target as it goes into a field of its own.
+    pub fn target_host_field(&self) -> String {
+        let host = self.target.as_ref().map(|(host, _)| host.as_str());
+        let host = host.unwrap_or_default();
+        host.strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+            .unwrap_or(host)
+            .to_owned()
+    }
+
+    /// Where it listens, for people.
+    pub fn listen_text(&self) -> String {
+        if self.bind_all {
+            format!("*:{}", self.listen)
+        } else {
+            format!("localhost:{}", self.listen)
+        }
+    }
+
+    /// The way of the data in one line, in the order in which the stations
+    /// pass it on: from where it is listened to where it leads. `server` is
+    /// the session, `jumps` the jump hosts on the way to it.
+    pub fn way(&self, server: &str, jumps: &[String]) -> String {
+        let mut stations = Vec::new();
+        match self.kind {
+            Kind::Local | Kind::Dynamic => {
+                stations.push(self.listen_text());
+                stations.extend(jumps.iter().cloned());
+                stations.push(server.to_owned());
+                stations.push(match self.kind {
+                    Kind::Dynamic => gettext("any host"),
+                    _ => self.target_text(),
+                });
+            }
+            Kind::Remote => {
+                stations.push(format!("{server} ({})", self.listen_text()));
+                stations.extend(jumps.iter().rev().cloned());
+                stations.push(gettext("this computer"));
+                stations.push(self.target_text());
+            }
+        }
+        crate::chain::arrows(&stations)
+    }
+
+    /// One sentence on how the tunnel is used once it runs.
+    pub fn usage(&self, server: &str) -> String {
+        let address = format!("localhost:{}", self.listen);
+        let text = match (self.kind, &self.target) {
+            (Kind::Dynamic, _) => gettext(
+                "Set {address} as the SOCKS proxy (SOCKS5) of the browser, or use curl --socks5-hostname {address}.",
+            ),
+            (Kind::Remote, _) => {
+                gettext("Programs on {server} reach {target} at localhost:{listen} there.")
+            }
+            (Kind::Local, Some((_, port))) => match port {
+                80 | 3000 | 5000 | 8000 | 8008 | 8080 | 8888 => {
+                    gettext("Open http://{address} in the browser.")
+                }
+                443 | 8443 => gettext("Open https://{address} in the browser."),
+                22 => gettext("Connect with ssh -p {listen} localhost."),
+                3389 => gettext("Connect an RDP session to {address}."),
+                _ => gettext(
+                    "Connect the program to {address}, as if {target} ran on this computer.",
+                ),
+            },
+            (Kind::Local, None) => String::new(),
+        };
+        text.replace("{address}", &address)
+            .replace("{listen}", &self.listen.to_string())
+            .replace("{server}", server)
+            .replace("{target}", &self.target_text())
+    }
+
     /// Two tunnels cannot listen on the same port of the same side.
     pub fn collides(&self, other: &Self) -> bool {
         let side = |kind| matches!(kind, Kind::Remote);
         self.listen == other.listen && side(self.kind) == side(other.kind)
     }
+}
+
+/// The inodes of the sockets that listen on a port, from the text of
+/// /proc/net/tcp or /proc/net/tcp6 of Linux.
+pub fn listening_inodes(table: &str, port: u16) -> Vec<u64> {
+    const LISTEN: &str = "0A";
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let local = fields.get(1)?;
+            let (_, hex) = local.rsplit_once(':')?;
+            let listening = *fields.get(3)? == LISTEN;
+            let same = u16::from_str_radix(hex, 16).ok()? == port;
+            (listening && same).then(|| fields.get(9)?.parse().ok())?
+        })
+        .filter(|inode| *inode != 0)
+        .collect()
+}
+
+/// For people, when the connection for tunnels could not be made: what went
+/// wrong and at which station. `stations` are the jump hosts and then the
+/// session; `levels` their LogLevels as for `chain::explain`.
+pub fn login_failure(stations: &[String], said: &str, levels: &[Option<String>]) -> String {
+    let name = stations.last().map(String::as_str).unwrap_or_default();
+    if stations.len() > 1 {
+        if let Some(text) = crate::chain::explain(stations, said, None, levels) {
+            return text;
+        }
+    }
+    let host_key = [
+        "Host key verification failed",
+        "REMOTE HOST IDENTIFICATION HAS CHANGED",
+    ];
+    let text = if host_key.iter().any(|text| said.contains(text)) {
+        gettext("The host key of {name} was not accepted.")
+    } else {
+        match crate::gateway::login_failure(said) {
+            Some(crate::gateway::Failure::Refused) => {
+                gettext("The SSH session {name} refused the login.")
+            }
+            Some(crate::gateway::Failure::Unreachable) => {
+                gettext("The SSH session {name} cannot be reached.")
+            }
+            _ => {
+                let last = said.lines().map(str::trim).rfind(|line| !line.is_empty());
+                let said = crate::remote::display(last.unwrap_or_default().as_bytes());
+                return gettext("The connection to {name} failed: {said}")
+                    .replace("{name}", name)
+                    .replace("{said}", &said);
+            }
+        }
+    };
+    text.replace("{name}", name)
+}
+
+/// The longest name of a tunnel.
+pub const MAX_NAME: usize = 100;
+
+/// One line, not too long.
+pub fn name_ok(name: &str) -> bool {
+    name.chars().count() <= MAX_NAME && !name.contains(char::is_control)
 }
 
 /// A tunnel that is kept for a session.
@@ -155,9 +384,32 @@ pub struct Saved {
     /// The alias of the session.
     pub session: String,
     pub tunnel: Tunnel,
+    /// What the user called it; empty for none, then its way stands for it.
+    pub name: String,
     /// Started with every connection of the session. Off unless the user turned
     /// it on for this very tunnel.
     pub auto: bool,
+    /// Started when Lotse starts, without a tab. Off unless the user turned it
+    /// on for this very tunnel.
+    pub on_start: bool,
+}
+
+impl Saved {
+    /// Without a name, and starting only when asked.
+    pub fn new(session: &str, tunnel: Tunnel) -> Self {
+        Self {
+            session: session.to_owned(),
+            tunnel,
+            name: String::new(),
+            auto: false,
+            on_start: false,
+        }
+    }
+
+    /// The same tunnel of the same session.
+    pub fn is(&self, session: &str, tunnel: &Tunnel) -> bool {
+        self.session == session && self.tunnel == *tunnel
+    }
 }
 
 pub(crate) fn file(config_dir: &Path) -> PathBuf {
@@ -165,6 +417,17 @@ pub(crate) fn file(config_dir: &Path) -> PathBuf {
 }
 
 const MAX_SAVED: usize = 1000;
+
+/// Keys as they are written in the file.
+const SESSION: &str = "session";
+const NAME: &str = "name";
+const KIND: &str = "kind";
+const LISTEN: &str = "listen";
+const HOST: &str = "host";
+const PORT: &str = "port";
+const BIND_ALL: &str = "bind-all";
+const AUTO: &str = "auto";
+const ON_START: &str = "on-start";
 
 /// What a file holds: the tunnels, and what was left out, with the line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -176,45 +439,83 @@ pub struct Loaded {
 /// A change of one saved tunnel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
+    /// The tunnel as it is in the file; if it is not there, `keep` is added.
     pub session: String,
     pub tunnel: Tunnel,
-    /// Kept, with whether it starts by itself; `None` forgets it.
-    pub keep: Option<bool>,
+    /// What it becomes, in its place; `None` forgets it.
+    pub keep: Option<Saved>,
+}
+
+impl Change {
+    /// Keeps a tunnel as it is given, or adds it.
+    pub fn put(saved: Saved) -> Self {
+        Self {
+            session: saved.session.clone(),
+            tunnel: saved.tunnel.clone(),
+            keep: Some(saved),
+        }
+    }
+
+    /// Forgets a tunnel.
+    pub fn forget(session: &str, tunnel: &Tunnel) -> Self {
+        Self {
+            session: session.to_owned(),
+            tunnel: tunnel.clone(),
+            keep: None,
+        }
+    }
+}
+
+/// What an entry says, before it is checked.
+struct Fields<'a> {
+    session: Option<&'a str>,
+    kind: Option<&'a str>,
+    listen: Option<i64>,
+    host: Option<&'a str>,
+    port: Option<i64>,
+    bind_all: Option<bool>,
 }
 
 /// An entry as far as it is valid. The same rules for what is read and for
 /// what is looked up to be changed.
-fn entry(
-    session: Option<&str>,
-    kind: Option<&str>,
-    listen: Option<i64>,
-    host: Option<&str>,
-    port: Option<i64>,
-) -> Option<(String, Tunnel)> {
+fn entry(fields: Fields) -> Option<(String, Tunnel)> {
     let number = |value: Option<i64>| value.and_then(|n| u16::try_from(n).ok());
-    let session = session?;
+    let session = fields.session?;
     let tunnel = Tunnel {
-        kind: kind.and_then(Kind::from_name)?,
-        listen: number(listen)?,
-        target: match (host, number(port)) {
+        kind: fields.kind.and_then(Kind::from_name)?,
+        listen: number(fields.listen)?,
+        target: match (fields.host, number(fields.port)) {
             (Some(host), Some(port)) => Some((host.to_owned(), port)),
             _ => None,
         },
+        // Only a plain `true` turns it on.
+        bind_all: fields.bind_all == Some(true),
     };
     let plain = !session.is_empty() && !session.contains(char::is_control);
     (tunnel.is_valid() && plain).then(|| (session.to_owned(), tunnel))
 }
 
+fn fields_of<'a>(
+    text: impl Fn(&str) -> Option<&'a str>,
+    number: impl Fn(&str) -> Option<i64>,
+    flag: impl Fn(&str) -> Option<bool>,
+) -> Fields<'a> {
+    Fields {
+        session: text(SESSION),
+        kind: text(KIND),
+        listen: number(LISTEN),
+        host: text(HOST),
+        port: number(PORT),
+        bind_all: flag(BIND_ALL),
+    }
+}
+
 fn entry_of(table: &Table) -> Option<(String, Tunnel)> {
-    let text = |key: &str| table.get(key).and_then(Item::as_str);
-    let number = |key: &str| table.get(key).and_then(Item::as_integer);
-    entry(
-        text("session"),
-        text("kind"),
-        number("listen"),
-        text("host"),
-        number("port"),
-    )
+    entry(fields_of(
+        |key| table.get(key).and_then(Item::as_str),
+        |key| table.get(key).and_then(Item::as_integer),
+        |key| table.get(key).and_then(Item::as_bool),
+    ))
 }
 
 /// A missing file yields none. Entries that are not valid are left out. A file
@@ -259,30 +560,34 @@ fn read(path: &Path, text: &str) -> Result<Loaded, String> {
             break;
         }
         let text = |key: &str| value.get(key).and_then(|v| v.as_str());
-        let number = |key: &str| value.get(key).and_then(|v| v.as_integer());
-        let found = entry(
-            text("session"),
-            text("kind"),
-            number("listen"),
-            text("host"),
-            number("port"),
-        );
+        let flag = |key: &str| value.get(key).and_then(|v| v.as_bool());
+        let found = entry(fields_of(
+            text,
+            |key| value.get(key).and_then(|v| v.as_integer()),
+            flag,
+        ));
         let Some((session, tunnel)) = found else {
             note(&here, &gettext("this tunnel is not valid and is left out"));
             continue;
         };
-        if saved
-            .iter()
-            .any(|s| s.session == session && s.tunnel == tunnel)
-        {
+        if saved.iter().any(|s| s.is(&session, &tunnel)) {
             note(&here, &gettext("this tunnel is there twice"));
             continue;
         }
+        let name = text(NAME).unwrap_or_default();
+        let name = if name_ok(name) {
+            name.to_owned()
+        } else {
+            note(&here, &gettext("the name of this tunnel is left out"));
+            String::new()
+        };
         saved.push(Saved {
             session,
             tunnel,
-            // Only a plain `true` turns it on.
-            auto: value.get("auto").and_then(|v| v.as_bool()) == Some(true),
+            name,
+            // Only a plain `true` turns them on.
+            auto: flag(AUTO) == Some(true),
+            on_start: flag(ON_START) == Some(true),
         });
     }
     loaded.saved = saved;
@@ -303,6 +608,41 @@ fn not_a_list() -> String {
     gettext("\"tunnel\" must be a list of tables ([[tunnel]])")
 }
 
+/// Writes a tunnel into its entry: keys that say the same stay as they are
+/// written, with their comments; keys that are not needed any more go.
+fn write_into(table: &mut Table, saved: &Saved) {
+    let tunnel = &saved.tunnel;
+    document::set(table, SESSION, saved.session.as_str());
+    if saved.name.is_empty() {
+        table.remove(NAME);
+    } else {
+        document::set(table, NAME, saved.name.as_str());
+    }
+    document::set(table, KIND, tunnel.kind.name());
+    document::set(table, LISTEN, i64::from(tunnel.listen));
+    match &tunnel.target {
+        Some((host, port)) => {
+            document::set(table, HOST, host.as_str());
+            document::set(table, PORT, i64::from(*port));
+        }
+        None => {
+            table.remove(HOST);
+            table.remove(PORT);
+        }
+    }
+    for (key, on) in [
+        (BIND_ALL, tunnel.bind_all),
+        (AUTO, saved.auto),
+        (ON_START, saved.on_start),
+    ] {
+        if on {
+            document::set(table, key, true);
+        } else {
+            table.remove(key);
+        }
+    }
+}
+
 fn apply(document: &mut DocumentMut, changes: &[Change]) -> Result<(), String> {
     if document
         .get("tunnel")
@@ -311,10 +651,8 @@ fn apply(document: &mut DocumentMut, changes: &[Change]) -> Result<(), String> {
         return Err(not_a_list());
     }
     for change in changes {
-        let same = |table: &Table| {
-            entry_of(table).is_some_and(|(session, tunnel)| {
-                session == change.session && tunnel == change.tunnel
-            })
+        let same = |table: &Table, session: &str, tunnel: &Tunnel| {
+            entry_of(table).is_some_and(|(s, t)| s == session && t == *tunnel)
         };
         let mut orphan = String::new();
         let list = document
@@ -323,17 +661,25 @@ fn apply(document: &mut DocumentMut, changes: &[Change]) -> Result<(), String> {
             .as_array_of_tables_mut()
             .ok_or_else(not_a_list)?;
         let places: Vec<usize> = (0..list.len())
-            .filter(|index| matches!(list.get(*index), Some(table) if same(table)))
+            .filter(|index| {
+                matches!(list.get(*index), Some(table) if same(table, &change.session, &change.tunnel))
+            })
             .collect();
-        match change.keep {
-            Some(auto) => {
+        match &change.keep {
+            Some(saved) => {
+                let taken = (0..list.len()).find(|index| {
+                    matches!(list.get(*index), Some(table) if same(table, &saved.session, &saved.tunnel))
+                });
                 // The first of them counts when the file is read.
-                if let Some(table) = places.first().and_then(|place| list.get_mut(*place)) {
-                    if auto {
-                        document::set(table, "auto", true);
-                    } else {
-                        table.remove("auto");
+                let place = match (places.first(), taken) {
+                    (Some(old), Some(other)) if *old != other => {
+                        return Err(gettext("This tunnel is kept already."));
                     }
+                    (Some(old), _) => Some(*old),
+                    (None, taken) => taken,
+                };
+                if let Some(table) = place.and_then(|place| list.get_mut(place)) {
+                    write_into(table, saved);
                     continue;
                 }
                 // More than are read would be written and then not be there.
@@ -341,17 +687,7 @@ fn apply(document: &mut DocumentMut, changes: &[Change]) -> Result<(), String> {
                     return Err(gettext("there are too many tunnels in the file already"));
                 }
                 let mut table = Table::new();
-                let tunnel = &change.tunnel;
-                document::set(&mut table, "session", change.session.as_str());
-                document::set(&mut table, "kind", tunnel.kind.name());
-                document::set(&mut table, "listen", i64::from(tunnel.listen));
-                if let Some((host, port)) = &tunnel.target {
-                    document::set(&mut table, "host", host.as_str());
-                    document::set(&mut table, "port", i64::from(*port));
-                }
-                if auto {
-                    document::set(&mut table, "auto", true);
-                }
+                write_into(&mut table, saved);
                 list.push(table);
             }
             None => {
@@ -418,11 +754,7 @@ pub fn follow(config_dir: &Path, old: &str, new: Option<&str>) -> Result<(), Str
         let saved = load_all(config_dir)?.saved;
         let gone = saved.into_iter().filter(|saved| saved.session == old);
         let changes: Vec<Change> = gone
-            .map(|saved| Change {
-                session: saved.session,
-                tunnel: saved.tunnel,
-                keep: None,
-            })
+            .map(|saved| Change::forget(&saved.session, &saved.tunnel))
             .collect();
         return change(config_dir, &changes).map(|_| ());
     };
@@ -431,8 +763,8 @@ pub fn follow(config_dir: &Path, old: &str, new: Option<&str>) -> Result<(), Str
             .get_mut("tunnel")
             .and_then(Item::as_array_of_tables_mut);
         for table in list.into_iter().flat_map(|list| list.iter_mut()) {
-            if table.get("session").and_then(Item::as_str) == Some(old) {
-                document::set(table, "session", new);
+            if table.get(SESSION).and_then(Item::as_str) == Some(old) {
+                document::set(table, SESSION, new);
             }
         }
         Ok(())
@@ -453,22 +785,11 @@ pub fn save(config_dir: &Path, saved: &[Saved]) -> Result<(), String> {
         let mut changes = Vec::new();
         let list = document.get("tunnel").and_then(Item::as_array_of_tables);
         for (session, tunnel) in list.into_iter().flatten().filter_map(entry_of) {
-            if !saved
-                .iter()
-                .any(|s| s.session == session && s.tunnel == tunnel)
-            {
-                changes.push(Change {
-                    session,
-                    tunnel,
-                    keep: None,
-                });
+            if !saved.iter().any(|s| s.is(&session, &tunnel)) {
+                changes.push(Change::forget(&session, &tunnel));
             }
         }
-        changes.extend(saved.iter().map(|s| Change {
-            session: s.session.clone(),
-            tunnel: s.tunnel.clone(),
-            keep: Some(s.auto),
-        }));
+        changes.extend(saved.iter().cloned().map(Change::put));
         apply(document, &changes)
     };
     document::update(&path, false, HEADER, edit)
@@ -486,6 +807,7 @@ mod tests {
             kind: Kind::Local,
             listen,
             target: Some((host.into(), port)),
+            bind_all: false,
         }
     }
 
@@ -505,6 +827,216 @@ mod tests {
             ("localhost:1080", "-D")
         );
         assert_eq!(dynamic.target_text(), "");
+    }
+
+    #[test]
+    fn each_kind_has_its_way_option_and_use() {
+        let jumps = ["j1".to_owned(), "me@j2:2222".to_owned()];
+        let local = Tunnel::from_fields(Kind::Local, "8080", "db-01", "5432").expect("tunnel");
+        assert_eq!(local.option(), "-L 8080:db-01:5432");
+        assert_eq!(local.spec(), "localhost:8080:db-01:5432");
+        assert_eq!(
+            local.way("web-01", &jumps),
+            "localhost:8080 \u{2192} j1 \u{2192} me@j2:2222 \u{2192} web-01 \u{2192} db-01:5432"
+        );
+        assert_eq!(
+            local.way("web-01", &[]),
+            "localhost:8080 \u{2192} web-01 \u{2192} db-01:5432"
+        );
+        assert_eq!(
+            local.usage("web-01"),
+            "Connect the program to localhost:8080, as if db-01:5432 ran on this computer."
+        );
+        let web = Tunnel::from_fields(Kind::Local, "8080", "intranet", "80").expect("tunnel");
+        assert_eq!(
+            web.usage("web-01"),
+            "Open http://localhost:8080 in the browser."
+        );
+        let remote =
+            Tunnel::from_fields(Kind::Remote, "9000", "localhost", "3000").expect("tunnel");
+        assert_eq!(remote.option(), "-R 9000:localhost:3000");
+        assert_eq!(remote.spec(), "localhost:9000:localhost:3000");
+        // From the port on the server back through the jump hosts.
+        assert_eq!(
+            remote.way("web-01", &jumps),
+            "web-01 (localhost:9000) \u{2192} me@j2:2222 \u{2192} j1 \u{2192} this computer \u{2192} localhost:3000"
+        );
+        assert_eq!(
+            remote.usage("web-01"),
+            "Programs on web-01 reach localhost:3000 at localhost:9000 there."
+        );
+        let socks = Tunnel::from_fields(Kind::Dynamic, "1080", "ignored", "x").expect("tunnel");
+        assert_eq!((socks.option().as_str(), &socks.target), ("-D 1080", &None));
+        assert_eq!(
+            socks.way("web-01", &[]),
+            "localhost:1080 \u{2192} web-01 \u{2192} any host"
+        );
+        assert!(
+            socks
+                .usage("web-01")
+                .contains("--socks5-hostname localhost:1080")
+        );
+        // On all addresses: in the option quoted for the shell.
+        let open = local.clone().with_bind_all(true);
+        assert_eq!(open.option(), "-L '*:8080:db-01:5432'");
+        assert_eq!(open.spec(), "*:8080:db-01:5432");
+        assert!(open.way("web-01", &[]).starts_with("*:8080 \u{2192}"));
+        assert_eq!(socks.with_bind_all(true).option(), "-D '*:1080'");
+        assert_ne!(open, local);
+        // Each kind has its own option: -L and -R are not the same.
+        let flags: Vec<&str> = Kind::ALL.iter().map(|k| k.flag()).collect();
+        assert_eq!(flags, ["-L", "-R", "-D"]);
+        let labels: Vec<String> = Kind::ALL.iter().map(|k| k.label()).collect();
+        assert_eq!(labels, ["Local (-L)", "Remote (-R)", "Dynamic/SOCKS (-D)"]);
+    }
+
+    #[test]
+    fn the_listener_of_a_port_is_found() {
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4711 1 0 100 0 0 10 0\n   1: 0100007F:1F90 0100007F:D431 01 00000000:00000000 00:00000000 00000000  1000        0 4712 1 0 20 4 30 10 -1\n   2: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 99 1 0 100 0 0 10 0\n";
+        assert_eq!(listening_inodes(table, 8080), [4711]);
+        assert_eq!(listening_inodes(table, 22), [99]);
+        assert!(listening_inodes(table, 1080).is_empty());
+        assert!(listening_inodes("", 8080).is_empty());
+    }
+
+    #[test]
+    fn a_failed_login_names_the_station() {
+        let one = ["db".to_owned()];
+        assert_eq!(
+            login_failure(&one, "me@127.0.0.1: Permission denied (publickey).\n", &[]),
+            "The SSH session db refused the login."
+        );
+        assert_eq!(
+            login_failure(
+                &one,
+                "ssh: connect to host 127.0.0.1 port 3399: Connection refused\n",
+                &[]
+            ),
+            "The SSH session db cannot be reached."
+        );
+        assert_eq!(
+            login_failure(&one, "Host key verification failed.\r\n", &[]),
+            "The host key of db was not accepted."
+        );
+        assert_eq!(
+            login_failure(&one, "odd\n\u{1b}[2Jlast words\n", &[]),
+            "The connection to db failed: \u{fffd}[2Jlast words"
+        );
+        // On a way of three stations the one where it broke is named.
+        let three = ["c1".to_owned(), "c2".to_owned(), "db".to_owned()];
+        let info = Some("info".to_owned());
+        let said =
+            "Connection closed by UNKNOWN port 65535\nme@c2: Permission denied (publickey).\n";
+        let text = login_failure(&three, said, &[info.clone(), info]);
+        assert!(text.contains("station 2 of 3 (c2)"), "{text}");
+        assert!(text.contains("refused the login"), "{text}");
+    }
+
+    #[test]
+    fn ports_and_fields_are_checked() {
+        for (text, note) in [
+            ("8080", None),
+            ("1024", None),
+            ("65535", None),
+            ("1023", Some(PortNote::Privileged)),
+            ("80", Some(PortNote::Privileged)),
+            ("1", Some(PortNote::Privileged)),
+            ("0", Some(PortNote::Wrong)),
+            ("65536", Some(PortNote::Wrong)),
+            ("", Some(PortNote::Wrong)),
+            ("-1", Some(PortNote::Wrong)),
+            ("80a", Some(PortNote::Wrong)),
+            (" 8080 ", None),
+        ] {
+            assert_eq!(port_note(text), note, "{text:?}");
+        }
+        assert_eq!(
+            Tunnel::from_fields(Kind::Local, "0", "db", "1"),
+            Err(Problem::ListenPort)
+        );
+        assert_eq!(
+            Tunnel::from_fields(Kind::Local, "1", "-oProxyCommand=x", "1"),
+            Err(Problem::Host)
+        );
+        assert_eq!(
+            Tunnel::from_fields(Kind::Remote, "1", "db", "70000"),
+            Err(Problem::Port)
+        );
+        // An IPv6 address may be typed without its brackets.
+        let v6 = Tunnel::from_fields(Kind::Local, "2222", "::1", "22").expect("tunnel");
+        assert_eq!(v6.target_text(), "[::1]:22");
+        assert_eq!(v6.target_host_field(), "::1");
+        assert!(name_ok("Database of the office") && name_ok(""));
+        assert!(!name_ok("a\nb") && !name_ok(&"x".repeat(MAX_NAME + 1)));
+    }
+
+    #[test]
+    fn names_and_start_are_kept_and_an_edit_stays_in_its_place() {
+        let dir = std::env::temp_dir().join(format!("lotse-tun-edit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("lotse")).expect("dir");
+        let text = "# Mine.\n\n[[tunnel]]\nsession = 'db'\nkind = 'local'  # the database\nlisten = 5432\nhost = 'db-01'\nport = 5432\n\n[[tunnel]]\nsession = 'web'\nkind = 'dynamic'\nlisten = 1080\n";
+        fs::write(file(&dir), text).expect("write");
+        let read = || fs::read_to_string(file(&dir)).expect("read");
+        let db = local(5432, "db-01", 5432);
+        // A name and the start with Lotse: only these lines are new.
+        let named = Saved {
+            name: "Database".into(),
+            on_start: true,
+            ..Saved::new("db", db.clone())
+        };
+        let loaded = change(&dir, &[Change::put(named.clone())]).expect("change");
+        assert_eq!(loaded.saved[0], named);
+        assert_eq!(
+            read(),
+            text.replace(
+                "port = 5432\n",
+                "port = 5432\nname = \"Database\"\non-start = true\n"
+            )
+        );
+        // Changed into a SOCKS proxy on all addresses: in its place, the
+        // comment stays, host and port go.
+        let socks = Tunnel::parse(Kind::Dynamic, "5432", "")
+            .expect("tunnel")
+            .with_bind_all(true);
+        let edited = Saved {
+            tunnel: socks.clone(),
+            ..named.clone()
+        };
+        change(
+            &dir,
+            &[Change {
+                session: "db".into(),
+                tunnel: db.clone(),
+                keep: Some(edited.clone()),
+            }],
+        )
+        .expect("change");
+        assert_eq!(
+            read(),
+            "# Mine.\n\n[[tunnel]]\nsession = 'db'\nkind = \"dynamic\"  # the database\nlisten = 5432\nname = \"Database\"\non-start = true\nbind-all = true\n\n[[tunnel]]\nsession = 'web'\nkind = 'dynamic'\nlisten = 1080\n"
+        );
+        let loaded = load(&dir).expect("load");
+        assert_eq!(loaded[0], edited);
+        assert_eq!(loaded[1].session, "web");
+        // An edit into a tunnel that is kept already is refused.
+        let web = Tunnel::parse(Kind::Dynamic, "1080", "").expect("tunnel");
+        let clash = Change {
+            session: "db".into(),
+            tunnel: socks.clone(),
+            keep: Some(Saved::new("web", web.clone())),
+        };
+        let before = read();
+        assert!(change(&dir, &[clash]).is_err());
+        assert_eq!(read(), before);
+        // A name that is no line is left out with a note; the tunnel stays.
+        fs::write(file(&dir), "[[tunnel]]\nsession = 'db'\nname = \"a\\nb\"\nkind = 'dynamic'\nlisten = 1\nbind-all = 'yes'\non-start = 1\n").expect("write");
+        let loaded = load_all(&dir).expect("load");
+        assert_eq!(loaded.saved.len(), 1);
+        assert_eq!(loaded.problems.len(), 1, "{:?}", loaded.problems);
+        let one = &loaded.saved[0];
+        assert!(one.name.is_empty() && !one.on_start && !one.tunnel.bind_all);
+        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
@@ -583,10 +1115,13 @@ mod tests {
         );
         let db = local(5432, "localhost", 5432);
         let web = Tunnel::parse(Kind::Dynamic, "1080", "").expect("tunnel");
-        let change = |session: &str, tunnel: &Tunnel, keep| Change {
+        let change = |session: &str, tunnel: &Tunnel, keep: Option<bool>| Change {
             session: session.into(),
             tunnel: tunnel.clone(),
-            keep,
+            keep: keep.map(|auto| Saved {
+                auto,
+                ..Saved::new(session, tunnel.clone())
+            }),
         };
         let read = || fs::read_to_string(file(&dir)).expect("read");
         // Turning "auto" on and off touches that line only.
@@ -656,16 +1191,22 @@ mod tests {
                 session: "web \"1\" \\ \u{e4}".into(),
                 tunnel: local(8080, "127.0.0.1", 80),
                 auto: true,
+                name: String::new(),
+                on_start: false,
             },
             Saved {
                 session: "web".into(),
                 tunnel: Tunnel::parse(Kind::Dynamic, "1080", "").expect("tunnel"),
                 auto: false,
+                name: String::new(),
+                on_start: false,
             },
             Saved {
                 session: "web".into(),
                 tunnel: Tunnel::parse(Kind::Remote, "9000", "[::1]:22").expect("tunnel"),
                 auto: false,
+                name: String::new(),
+                on_start: false,
             },
         ];
         save(&dir, &saved).expect("save");

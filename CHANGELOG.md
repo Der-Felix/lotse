@@ -6,6 +6,28 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
+## [Unreleased]
+
+### Added
+- Tunnel management: "Tunneling" lists all saved tunnels with their state,
+  to start, stop, edit and delete, and starts them with Lotse if wanted. A
+  new tunnel is made in a dialog with a drawing of its way for each kind
+  (local, remote, SOCKS), the option of ssh to copy and how to use it. The
+  tab "Network" of the session dialog lists the tunnels of the session.
+- Tunnels run without a terminal tab, over the shared connection of their
+  session, and end with Lotse. Lotse asks for passwords, passphrases and
+  unknown host keys itself, one question at a time, and names the session
+  and the station.
+- Tunnels may listen on all addresses (`bind-all`), have a name, and start
+  with Lotse (`on-start`); notes for ports below 1024 and ports in use, with
+  the program that holds them.
+
+### Changed
+- Forwardings in the ssh file of a session are shown in the tab "Network"
+  with a note, and can be turned into tunnels of Lotse; new ones are made as
+  tunnels of Lotse only.
+- The tunnel dialog of an SSH tab is replaced by the overview.
+
 ## [1.3.0] - 2026-12-03
 
 Jump hosts in order, hosts of `~/.ssh/config` edited in place, and

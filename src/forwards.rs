@@ -1,6 +1,7 @@
-//! The tunnels of this process: which ones run on which shared connection, and
-//! which ones the user saved for a session. All functions run on the main
-//! thread; ssh is asked on the runtime.
+//! The tunnels of this process: which ones run on which shared connection,
+//! which ones the user saved for a session, and what became of those that the
+//! overview started. All functions run on the main thread; ssh is asked on
+//! the runtime.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gtk::{gio, glib};
+use lotse_core::ssh::Target;
 use lotse_core::tunnels::{self, Change, Kind, Saved, Tunnel};
 
 use crate::i18n::gettext;
@@ -41,6 +43,32 @@ struct State {
     pending: Vec<Change>,
     /// Entries of the file that were left out, with their lines.
     notes: Vec<String>,
+    /// The sessions whose tunnels run on a connection.
+    sessions: BTreeMap<PathBuf, BTreeSet<String>>,
+    /// Tunnels that the overview started and that run on the connection
+    /// that Lotse holds for their session.
+    held: BTreeSet<(String, Tunnel)>,
+    /// Tunnels that are being started for the overview.
+    starting: BTreeSet<(String, Tunnel)>,
+    /// Of those, the ones that the user stopped meanwhile.
+    stopped: BTreeSet<(String, Tunnel)>,
+    /// Sessions whose jump hosts ssh is being asked for.
+    learning: BTreeSet<String>,
+    /// Why a tunnel of the overview did not start, or why it ended.
+    failed: BTreeMap<(String, Tunnel), String>,
+    /// The jump hosts of sessions, once ssh said them.
+    jumps: BTreeMap<String, Vec<String>>,
+    /// Counts up with every change that the overview shows.
+    version: u64,
+}
+
+/// What became of a tunnel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Run {
+    Stopped,
+    Starting,
+    Running,
+    Failed(String),
 }
 
 thread_local! {
@@ -66,6 +94,7 @@ pub async fn load(again: bool) {
                 state.saved = loaded.saved;
                 state.notes = loaded.problems;
                 state.problem = None;
+                changed(state);
             }
             Ok(Err(problem)) => state.problem = Some(problem),
             Err(_) => state.problem = Some(gettext("The file could not be read.")),
@@ -88,50 +117,84 @@ pub fn active(path: &Path) -> Vec<Tunnel> {
     STATE.with_borrow(|s| s.active.get(path).cloned().unwrap_or_default())
 }
 
-/// The tunnels saved for a session, each with whether it starts by itself.
-pub fn saved(session: &str) -> Vec<(Tunnel, bool)> {
+/// The tunnels saved for a session.
+pub fn saved(session: &str) -> Vec<Saved> {
     STATE.with_borrow(|s| {
         let own = s.saved.iter().filter(|saved| saved.session == session);
-        own.map(|saved| (saved.tunnel.clone(), saved.auto))
-            .collect()
+        own.cloned().collect()
     })
 }
 
-/// Keeps a tunnel for a session, with whether it starts with every connection,
-/// or with `None` forgets it. False if the file cannot be written.
-pub fn set_saved(session: &str, tunnel: &Tunnel, keep: Option<bool>) -> bool {
-    let changed = STATE.with_borrow_mut(|state| {
-        let plain = !session.is_empty() && !session.contains(char::is_control);
-        if !state.loaded || state.problem.is_some() || !plain {
+/// All saved tunnels, in the order of the file.
+pub fn all_saved() -> Vec<Saved> {
+    STATE.with_borrow(|s| s.saved.clone())
+}
+
+/// Counts up with every change of the saved tunnels and of what runs.
+pub fn version() -> u64 {
+    STATE.with_borrow(|s| s.version)
+}
+
+fn changed(state: &mut State) {
+    state.version += 1;
+}
+
+/// Keeps a tunnel: in the place of `was` if that is given and there, else
+/// as a new one. False if the file cannot be written, or if another saved
+/// tunnel is the same.
+pub fn put(was: Option<(&str, &Tunnel)>, now: Saved) -> bool {
+    let plain = |name: &str| !name.is_empty() && !name.contains(char::is_control);
+    let done = STATE.with_borrow_mut(|state| {
+        if !state.loaded || state.problem.is_some() || !plain(&now.session) {
             return false;
         }
-        let place = state
+        let (session, tunnel) = was.unwrap_or((&now.session, &now.tunnel));
+        let place = state.saved.iter().position(|s| s.is(session, tunnel));
+        let other = state
             .saved
             .iter()
-            .position(|s| s.session == session && s.tunnel == *tunnel);
-        match (place, keep) {
-            (Some(place), Some(auto)) => state.saved[place].auto = auto,
-            (Some(place), None) => {
-                state.saved.remove(place);
-            }
-            (None, Some(auto)) => state.saved.push(Saved {
-                session: session.to_owned(),
-                tunnel: tunnel.clone(),
-                auto,
-            }),
-            (None, None) => {}
+            .position(|s| s.is(&now.session, &now.tunnel));
+        match (place, other) {
+            // A new one that is kept already: not over the one there.
+            (Some(_), _) if was.is_none() => return false,
+            (Some(place), Some(other)) if place != other => return false,
+            (Some(place), _) | (None, Some(place)) => state.saved[place] = now.clone(),
+            (None, None) => state.saved.push(now.clone()),
         }
         state.pending.push(Change {
             session: session.to_owned(),
             tunnel: tunnel.clone(),
-            keep,
+            keep: Some(now.clone()),
         });
+        changed(state);
         true
     });
-    if changed {
+    if done {
         write();
     }
-    changed
+    done
+}
+
+/// Whether a tunnel is kept for a session.
+pub fn is_saved(session: &str, tunnel: &Tunnel) -> bool {
+    STATE.with_borrow(|state| state.saved.iter().any(|s| s.is(session, tunnel)))
+}
+
+/// Forgets a saved tunnel. False if the file cannot be written.
+pub fn forget_saved(session: &str, tunnel: &Tunnel) -> bool {
+    let done = STATE.with_borrow_mut(|state| {
+        if !state.loaded || state.problem.is_some() {
+            return false;
+        }
+        state.saved.retain(|s| !s.is(session, tunnel));
+        state.pending.push(Change::forget(session, tunnel));
+        changed(state);
+        true
+    });
+    if done {
+        write();
+    }
+    done
 }
 
 /// Writes the changes into the file as it is at that moment, one write at a
@@ -172,6 +235,7 @@ fn write() {
                     state.pending.clear();
                 }
             });
+            STATE.with_borrow_mut(changed);
             STATE.with_borrow_mut(|state| match written {
                 // Unless more was changed meanwhile, the file is what counts.
                 Ok(Ok(loaded)) if state.pending.is_empty() => {
@@ -281,6 +345,7 @@ pub async fn start(path: &Path, tunnel: &Tunnel) -> Result<(), String> {
             .entry(path.to_owned())
             .or_default()
             .push(tunnel.clone());
+        changed(state);
     });
     Ok(())
 }
@@ -306,18 +371,332 @@ pub async fn stop(path: &Path, tunnel: &Tunnel) -> Result<(), String> {
         if let Some(list) = state.active.get_mut(path) {
             list.retain(|other| other != tunnel);
         }
+        changed(state);
     });
     Ok(())
 }
 
-/// The connection is gone, and its tunnels with it.
+/// The connection is gone, and its tunnels with it. Those that the
+/// overview started are said to have ended.
 pub fn forget(path: &Path) {
     STATE.with_borrow_mut(|state| {
-        state.active.remove(path);
+        let ran = state.active.remove(path).unwrap_or_default();
+        let sessions = state.sessions.remove(path).unwrap_or_default();
+        let ended: Vec<(String, Tunnel)> = state
+            .held
+            .iter()
+            .filter(|(session, tunnel)| sessions.contains(session) && ran.contains(tunnel))
+            .cloned()
+            .collect();
+        for key in ended {
+            state.held.remove(&key);
+            state
+                .failed
+                .insert(key, gettext("The connection has ended."));
+        }
         state.silent.remove(path);
         state.tried.retain(|(tried, _)| tried != path);
         *state.generation.entry(path.to_owned()).or_default() += 1;
+        changed(state);
     });
+}
+
+/// The connection that Lotse held for tunnels has gone by itself.
+pub fn lost(path: &Path) {
+    forget(path);
+}
+
+/// Where a tunnel of a session runs.
+fn running_on(state: &State, session: &str, tunnel: &Tunnel) -> Vec<PathBuf> {
+    state
+        .active
+        .iter()
+        .filter(|(path, list)| {
+            list.contains(tunnel)
+                && state
+                    .sessions
+                    .get(*path)
+                    .is_some_and(|s| s.contains(session))
+        })
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
+/// What became of a saved tunnel.
+pub fn run(session: &str, tunnel: &Tunnel) -> Run {
+    STATE.with_borrow(|state| {
+        let key = (session.to_owned(), tunnel.clone());
+        if state.starting.contains(&key) {
+            Run::Starting
+        } else if !running_on(state, session, tunnel).is_empty() {
+            Run::Running
+        } else if let Some(reason) = state.failed.get(&key) {
+            Run::Failed(reason.clone())
+        } else {
+            Run::Stopped
+        }
+    })
+}
+
+/// Whether the overview started tunnels of a session that still run.
+fn holds_any(state: &State, session: &str) -> bool {
+    state.held.iter().any(|(s, _)| s == session)
+}
+
+/// Starts a saved tunnel without a tab: on the connection of a tab of its
+/// session, or on one that Lotse makes (`carriers`). Asks what ssh asks.
+pub async fn start_saved(session: &str, tunnel: &Tunnel) -> Result<(), String> {
+    let key = (session.to_owned(), tunnel.clone());
+    let busy = STATE.with_borrow_mut(|state| {
+        if state.starting.contains(&key) || !running_on(state, session, tunnel).is_empty() {
+            return true;
+        }
+        state.starting.insert(key.clone());
+        state.failed.remove(&key);
+        changed(state);
+        false
+    });
+    if busy {
+        return Ok(());
+    }
+    // Stopped by the user while it was being started: no failure.
+    let stopped = || STATE.with_borrow(|state| state.stopped.contains(&key));
+    let started = async {
+        if tunnel.kind != Kind::Remote {
+            if let Some(reason) = port_in_use(tunnel).await {
+                return Err(reason);
+            }
+        }
+        if stopped() {
+            return Err(String::new());
+        }
+        let path = crate::carriers::hold(session, stopped).await?;
+        STATE.with_borrow_mut(|state| {
+            let sessions = state.sessions.entry(path.clone()).or_default();
+            sessions.insert(session.to_owned());
+        });
+        if stopped() {
+            return Err(String::new());
+        }
+        if active(&path).contains(tunnel) {
+            return Ok(());
+        }
+        match start(&path, tunnel).await {
+            Ok(()) if stopped() => {
+                let _ = stop(&path, tunnel).await;
+                Err(String::new())
+            }
+            Ok(()) => Ok(()),
+            // Taken meanwhile on this side, or taken or not allowed there.
+            Err(said) if lotse_core::gateway::taken(&said) => Err(match tunnel.kind {
+                Kind::Remote => {
+                    gettext("Port {port} on the server is in use or may not be used: {said}")
+                        .replace("{port}", &tunnel.listen.to_string())
+                        .replace("{said}", &said)
+                }
+                _ => port_in_use(tunnel).await.unwrap_or(said),
+            }),
+            Err(said) => Err(said),
+        }
+    }
+    .await;
+    let started = match started {
+        Err(_) if stopped() => Err(gettext("Stopped.")),
+        other => other,
+    };
+    STATE.with_borrow_mut(|state| {
+        state.starting.remove(&key);
+        let stopped = state.stopped.remove(&key);
+        match &started {
+            Ok(()) => {
+                state.held.insert(key.clone());
+            }
+            Err(_) if stopped => {}
+            Err(reason) => {
+                state.failed.insert(key.clone(), reason.clone());
+            }
+        }
+        changed(state);
+    });
+    if started.is_err() && !STATE.with_borrow(|state| holds_any(state, session)) {
+        crate::carriers::release(session);
+    }
+    started
+}
+
+/// Ends a tunnel wherever it runs, and lets go of the connection that Lotse
+/// held for it when no other tunnel of its session needs that any more.
+pub async fn stop_saved(session: &str, tunnel: &Tunnel) -> Result<(), String> {
+    let key = (session.to_owned(), tunnel.clone());
+    let (starting, others) = STATE.with_borrow_mut(|state| {
+        let starting = state.starting.contains(&key);
+        if starting {
+            state.stopped.insert(key.clone());
+        }
+        // Other tunnels of the session that still want the login.
+        let others = state
+            .starting
+            .iter()
+            .any(|other| other.0 == session && !state.stopped.contains(other));
+        (starting, others)
+    });
+    if starting {
+        if !others {
+            crate::carriers::stop_login(session);
+        }
+        return Ok(());
+    }
+    let paths = STATE.with_borrow(|state| running_on(state, session, tunnel));
+    for path in paths {
+        stop(&path, tunnel).await?;
+    }
+    STATE.with_borrow_mut(|state| {
+        state.held.remove(&key);
+        state.failed.remove(&key);
+        changed(state);
+    });
+    if !STATE.with_borrow(|state| holds_any(state, session)) {
+        crate::carriers::release(session);
+    }
+    Ok(())
+}
+
+/// Starts the tunnels that the user set to start with Lotse, one after the
+/// other, so that their questions come one after the other too. Once per
+/// run of the program. Returns those that failed, with the reason.
+pub async fn start_on_launch() -> Vec<(Saved, String)> {
+    thread_local! {
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if DONE.replace(true) {
+        return Vec::new();
+    }
+    load(false).await;
+    let mut failed = Vec::new();
+    for saved in all_saved().into_iter().filter(|saved| saved.on_start) {
+        if let Err(reason) = start_saved(&saved.session, &saved.tunnel).await {
+            failed.push((saved, reason));
+        }
+    }
+    failed
+}
+
+/// The jump hosts that ssh said are asked for again: the configuration may
+/// have changed since.
+pub fn forget_jumps() {
+    STATE.with_borrow_mut(|state| state.jumps.clear());
+}
+
+/// The jump hosts of a session, if ssh said them already.
+pub fn jumps(session: &str) -> Option<Vec<String>> {
+    STATE.with_borrow(|s| s.jumps.get(session).cloned())
+}
+
+/// Asks ssh for the jump hosts of a session, once.
+pub async fn learn_jumps(session: &str) -> Vec<String> {
+    if let Some(known) = jumps(session) {
+        return known;
+    }
+    // Asked already: once is enough, its answer is waited for.
+    if !STATE.with_borrow_mut(|state| state.learning.insert(session.to_owned())) {
+        while STATE.with_borrow(|state| state.learning.contains(session)) {
+            glib::timeout_future(Duration::from_millis(50)).await;
+        }
+        return jumps(session).unwrap_or_default();
+    }
+    let target = Target::alias(session);
+    let found = gio::spawn_blocking(move || crate::platform::ssh().resolve(&target, None).jumps)
+        .await
+        .unwrap_or_default();
+    STATE.with_borrow_mut(|state| {
+        state.learning.remove(session);
+        state.jumps.insert(session.to_owned(), found.clone());
+        changed(state);
+    });
+    found
+}
+
+/// The title of a saved tunnel: its name, else its way.
+pub fn title(saved: &Saved) -> String {
+    if saved.name.is_empty() {
+        let jumps = jumps(&saved.session).unwrap_or_default();
+        saved.tunnel.way(&saved.session, &jumps)
+    } else {
+        saved.name.clone()
+    }
+}
+
+/// Whether the port of a tunnel on this side is taken, said for people with
+/// the program that holds it where that can be found.
+pub async fn port_in_use(tunnel: &Tunnel) -> Option<String> {
+    let (port, all) = (tunnel.listen, tunnel.bind_all);
+    gio::spawn_blocking(move || port_problem(port, all))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Blocking.
+fn port_problem(port: u16, all: bool) -> Option<String> {
+    use std::net::{Ipv4Addr, TcpListener};
+    let address = if all {
+        Ipv4Addr::UNSPECIFIED
+    } else {
+        Ipv4Addr::LOCALHOST
+    };
+    match TcpListener::bind((address, port)) {
+        Ok(_) => None,
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => Some(
+            match port_user(port) {
+                Some((name, pid)) => gettext("Port {port} is in use by {program} (process {pid}).")
+                    .replace("{program}", &name)
+                    .replace("{pid}", &pid.to_string()),
+                None => gettext("Port {port} is in use already."),
+            }
+            .replace("{port}", &port.to_string()),
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Some(
+            gettext("Port {port} needs the rights of the administrator.")
+                .replace("{port}", &port.to_string()),
+        ),
+        Err(_) => None,
+    }
+}
+
+/// The program that listens on a port, with its process, if it is one of
+/// this user. Blocking.
+pub fn port_user(port: u16) -> Option<(String, u32)> {
+    let mut inodes = Vec::new();
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        let text = std::fs::read_to_string(table).unwrap_or_default();
+        inodes.extend(tunnels::listening_inodes(&text, port));
+    }
+    if inodes.is_empty() {
+        return None;
+    }
+    let wanted: Vec<String> = inodes.iter().map(|i| format!("socket:[{i}]")).collect();
+    for process in std::fs::read_dir("/proc").ok()?.flatten() {
+        let Some(pid) = process
+            .file_name()
+            .to_str()
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(fds) = std::fs::read_dir(process.path().join("fd")) else {
+            continue;
+        };
+        let holds = fds.flatten().any(|fd| {
+            std::fs::read_link(fd.path())
+                .is_ok_and(|link| wanted.iter().any(|w| link.as_os_str() == w.as_str()))
+        });
+        if holds {
+            let name = std::fs::read_to_string(process.path().join("comm")).unwrap_or_default();
+            let name = lotse_core::askpass::clean(name.trim()).replace('\n', " ");
+            return Some((name, pid));
+        }
+    }
+    None
 }
 
 /// All connections are being ended.
@@ -363,8 +742,12 @@ pub async fn start_automatic(path: &Path, session: &str) -> Vec<(Tunnel, String)
     }
     let before = generation(path);
     load(false).await;
+    STATE.with_borrow_mut(|state| {
+        let sessions = state.sessions.entry(path.to_owned()).or_default();
+        sessions.insert(session.to_owned());
+    });
     let mut failed = Vec::new();
-    for (tunnel, auto) in saved(session) {
+    for Saved { tunnel, auto, .. } in saved(session) {
         if !auto || active(path).contains(&tunnel) || generation(path) != before {
             continue;
         }
@@ -429,14 +812,19 @@ pub mod tests {
     #[test]
     fn nothing_is_kept_before_the_file_was_read_or_for_odd_names() {
         let tunnel = Tunnel::parse(Kind::Dynamic, "1080", "").expect("tunnel");
+        let kept = |name: &str| Saved {
+            auto: true,
+            ..Saved::new(name, tunnel.clone())
+        };
         // Not read yet: a save now would drop what the file holds.
-        assert!(!set_saved("web", &tunnel, Some(true)));
+        assert!(!put(None, kept("web")));
         STATE.with_borrow_mut(|state| state.loaded = true);
         for name in ["", "a\nb", "a\u{1b}b"] {
-            assert!(!set_saved(name, &tunnel, Some(true)), "{name:?}");
+            assert!(!put(None, kept(name)), "{name:?}");
         }
         STATE.with_borrow_mut(|state| state.problem = Some("broken".into()));
-        assert!(!set_saved("web", &tunnel, Some(true)));
+        assert!(!put(None, kept("web")));
+        assert!(!forget_saved("web", &tunnel));
         assert!(saved("web").is_empty());
     }
 

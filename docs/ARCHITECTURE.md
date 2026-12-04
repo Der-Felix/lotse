@@ -80,6 +80,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 
 | Module | Purpose |
 |---|---|
+| `askpass.rs` | Questions of ssh for connections without a terminal: their kind, the text as it may be shown, the request over the socket, the station they are about (decision 295). |
 | `chain.rs` | A way through SSH: the stations of ProxyJump in order, parsed and written as ssh takes them (decision 290). |
 | `command.rs` | `Command`: argv and title of what runs in a terminal tab. |
 | `directory.rs` | Strict parser for the folder a shell claims with OSC 7. |
@@ -110,7 +111,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `ssh_config.rs` | Read-only parser of `~/.ssh/config` for the tree; `read_regular`. |
 | `ssh_config_edit.rs` | Editing and deleting simple host blocks of `~/.ssh/config`: finding the block as ssh does, the plan of changed lines, the backup copies and the write (decisions 291, 292). |
 | `store.rs` | Writing new sessions; the Include line in `~/.ssh/config` and its backup. |
-| `tunnels.rs` | `Tunnel`, its validation and ssh notation; `tunnels.toml`. |
+| `tunnels.rs` | `Tunnel`, its validation, ssh notation, way and use for people, the port notes and the message of a failed login; `tunnels.toml` (decision 295). |
 | `rdp.rs` | The parts of RDP that need neither GTK nor FreeRDP (the modules below). |
 | `rdp/dib.rs` | Reading and writing clipboard pictures (CF_DIB), every size checked. |
 | `rdp/keymap.rs` | Windows keyboard layout for the local layout name or locale. |
@@ -163,8 +164,11 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `opened.rs` | Files opened by double click: private cache folder per tab, opening without running, watching, the write-back question. |
 | `transfers.rs` | Plans and runs uploads and downloads of files and folders. |
 | `transfer_panel.rs` | Queue, progress, cancel and the overwrite question. |
-| `forwards.rs` | Running and saved tunnels of this process. |
-| `tunnel_dialog.rs` | The "Tunnel" dialog. |
+| `forwards.rs` | Running and saved tunnels of this process, what became of each, the start with Lotse. |
+| `carriers.rs` | The shared connection that carries the tunnels of a session without a tab: login with ssh -N, the holder (`ssh -O proxy`), the end with the last tunnel or with Lotse (decision 295). |
+| `askpass.rs` | Lotse as SSH_ASKPASS of these logins: the helper, the socket of the user, one question at a time in a dialog. |
+| `tunnel_dialog.rs` | The overview behind "Tunneling", and the same list for one session in the tab "Network". |
+| `tunnel_editor.rs` | "New Tunnel" and "Edit Tunnel": the kind as tiles, the drawing of the way, the fields, the option of ssh. |
 | `rdp/session.rs` | Main process side of one worker: channel, buffers, textures, clipboard requests. |
 | `rdp/tab.rs` | Content of an RDP or VNC tab: bar, input, dialogs, clipboard policy, status. |
 | `rdp/view.rs` | Widget that draws the remote image and maps coordinates. |

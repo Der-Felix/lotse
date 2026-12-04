@@ -1,3 +1,4 @@
+core/src/askpass.rs
 core/src/chain.rs
 core/src/document.rs
 core/src/exchange.rs
@@ -19,6 +20,8 @@ core/src/store.rs
 core/src/tunnels.rs
 data/io.github.der_felix.lotse.desktop.in
 data/io.github.der_felix.lotse.metainfo.xml.in
+src/askpass.rs
+src/carriers.rs
 src/export_dialog.rs
 src/files_view.rs
 src/forwards.rs
@@ -53,4 +56,5 @@ src/transfer_panel.rs
 src/transfers.rs
 src/tree_actions.rs
 src/tunnel_dialog.rs
+src/tunnel_editor.rs
 src/window.rs

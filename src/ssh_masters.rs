@@ -77,6 +77,8 @@ pub fn shut_down() {
 fn run_shut_down(time: Duration, work: impl FnOnce() + Send + 'static) {
     // Tabs that are gone without a word, with their window.
     MASTERS.with_borrow_mut(Masters::clear);
+    crate::carriers::forget_all();
+    crate::askpass::close();
     crate::forwards::forget_all();
     // Since the one that is running has begun, no SSH tab has opened.
     if SHUTTING_DOWN.replace(true) {

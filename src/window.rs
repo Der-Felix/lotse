@@ -284,7 +284,8 @@ pub struct MainWindow {
     sidebar: gtk::Box,
     side: Sidebar,
     toolbar: Toolbar,
-    /// Tunneling, of the toolbar: only for SSH tabs.
+    /// Tunneling, of the toolbar.
+    #[cfg_attr(not(test), expect(dead_code, reason = "asked by tests"))]
     tunnel_button: gtk::Button,
     /// The orientation that the Split button turns on.
     split_orientation: Cell<gtk::Orientation>,
@@ -691,6 +692,21 @@ impl MainWindow {
         this.sessions.reload();
         this.load_recent();
         ssh_masters::start_up();
+        this.start_tunnels_on_launch();
+        // Tunnels start and end without a tab as well: the status bar counts
+        // them as they change.
+        let weak = Rc::downgrade(&this);
+        let seen = Cell::new(forwards::version());
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            let Some(this) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let now = forwards::version();
+            if seen.replace(now) != now {
+                this.update_status();
+            }
+            glib::ControlFlow::Continue
+        });
         let weak = Rc::downgrade(&this);
         glib::timeout_add_local(CHECK_INTERVAL, move || match weak.upgrade() {
             Some(this) => {
@@ -2921,20 +2937,35 @@ impl MainWindow {
         });
     }
 
-    /// Opens the tunnels of the SSH tab that is worked in.
+    /// Opens the overview of all tunnels.
     fn show_tunnels(&self) -> Option<Rc<TunnelDialog>> {
-        let Some(session) = self.selected_session().filter(|s| s.is_ssh()) else {
-            self.show_message(&gettext("Tunnels belong to an SSH tab."));
-            return None;
-        };
-        let path = session.master.and_then(ssh_masters::path);
-        let (Some(path), Some(alias)) = (path, session.alias.clone()) else {
-            self.show_message(&gettext("The connection is not ready for tunnels yet."));
-            return None;
-        };
-        let dialog = TunnelDialog::new(&session.label, path, &alias);
+        let dialog = TunnelDialog::new(self.ssh_sessions());
         dialog.present(&self.window);
         Some(dialog)
+    }
+
+    /// The SSH sessions by their aliases, as the tree was read last.
+    fn ssh_sessions(&self) -> Vec<String> {
+        let tree = self.sessions.tree();
+        let mut aliases: Vec<String> = tree.ssh_hosts.iter().map(|h| h.alias.clone()).collect();
+        aliases.sort_by_key(|alias| alias.to_lowercase());
+        aliases.dedup();
+        aliases
+    }
+
+    /// Starts the tunnels that the user set to start with Lotse, once.
+    fn start_tunnels_on_launch(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let failed = forwards::start_on_launch().await;
+            let Some(this) = weak.upgrade() else { return };
+            this.update_status();
+            for (saved, reason) in failed {
+                let text = gettext("Tunnel not started: {tunnel}: {reason}");
+                let text = text.replace("{tunnel}", &forwards::title(&saved));
+                this.show_message(&text.replace("{reason}", &reason));
+            }
+        });
     }
 
     /// Asks every shared connection whether it is alive, for the dots in the
@@ -3803,7 +3834,6 @@ impl MainWindow {
         }
         let current = self.selected_session();
         let ssh = current.as_ref().is_some_and(|s| s.is_ssh());
-        let tooltip = (!ssh).then(|| gettext("SSH sessions only"));
         // The tab Sftp exists only for a connected SSH tab, not greyed out.
         let offered = self.files_offered().is_some();
         self.side.sftp.set_visible(offered);
@@ -3811,8 +3841,6 @@ impl MainWindow {
             self.show_sftp(false);
             return;
         }
-        self.tunnel_button.set_sensitive(ssh);
-        self.tunnel_button.set_tooltip_text(tooltip.as_deref());
         if self.shows_sftp() {
             // The files are those of the selected tab.
             let shown = current.as_ref().and_then(|s| s.browser.borrow().clone());
@@ -6127,7 +6155,7 @@ mod tests {
     #[test]
     #[ignore = "needs a display and the local ssh server"]
     fn sshd_status_bar_shows_the_connection() {
-        use lotse_core::tunnels::Kind;
+        use lotse_core::tunnels::{Kind, Saved, Tunnel};
         let done = Rc::new(Cell::new(false));
         let flag = done.clone();
         run_with_ssh(move |window| {
@@ -6163,13 +6191,20 @@ mod tests {
                 assert!(time().starts_with("Connected 0:00:0"), "{}", time());
                 let first = time();
                 until("seconds", || time() != first).await;
-                // A tunnel that runs is counted, and named in the tooltip.
+                // A tunnel that runs is counted, and named in the tooltip; the
+                // overview starts it on the connection of the tab.
                 let dialog = window.show_tunnels().expect("dialog");
-                assert!(dialog.empty_shown());
-                dialog.type_in(Kind::Local, "3397", "127.0.0.1:3391");
-                dialog.press_add();
-                until("tunnel", || dialog.shown().len() == 1).await;
-                assert!(!dialog.empty_shown());
+                let list = dialog.list().clone();
+                forwards::load(false).await;
+                assert!(list.empty_shown());
+                let tunnel = Tunnel::parse(Kind::Local, "3397", "127.0.0.1:3391").expect("tunnel");
+                assert!(forwards::put(None, Saved::new("shell", tunnel.clone())));
+                forwards::start_saved("shell", &tunnel)
+                    .await
+                    .expect("started");
+                until("tunnel", || list.shown_rows().len() == 1).await;
+                assert!(!list.empty_shown());
+                assert_eq!(control_sockets(false).len(), 1);
                 until("counted", || window.status_tunnels.label() == "Tunnels: 1").await;
                 assert!(window.status_tunnels.is_visible());
                 let tip = window.status_tunnels.tooltip_text().unwrap_or_default();
@@ -7680,12 +7715,15 @@ mod tests {
         asked.await.expect("thread")
     }
 
-    /// Tunnels on the connection of a tab, in all three directions. Run with:
-    /// scripts/ui-test.sh
+    /// Tunnels of the overview, in all three directions: on the connection
+    /// of a tab, and on the same connection after the tab has gone; those
+    /// that start with every connection; and the file that keeps them. Run
+    /// with: scripts/ui-test.sh
     #[test]
     #[ignore = "needs a display and the local ssh server"]
     fn sshd_tunnels_start_stop_and_come_back() {
-        use lotse_core::tunnels::Kind;
+        use crate::tunnel_editor::TunnelEditor;
+        use lotse_core::tunnels::{Kind, Saved, Tunnel};
         let done = Rc::new(Cell::new(false));
         let flag = done.clone();
         run_with_ssh(move |window| {
@@ -7695,186 +7733,227 @@ mod tests {
                 let text = || std::fs::read_to_string(&file).unwrap_or_default();
                 let page = open_shared(&window, "shell").await;
                 assert!(window.tunnel_button.is_sensitive());
-                until("dot", || {
-                    window.status_details.label().contains("shared connection")
-                })
-                .await;
                 let path = control_sockets(false).pop().expect("socket");
                 let dialog = window.show_tunnels().expect("dialog");
-                assert!(dialog.shown().is_empty() && !dialog.can_add());
+                let list = dialog.list().clone();
+                forwards::load(false).await;
+                until("empty", || list.empty_shown()).await;
+                let sessions = vec!["shell".to_owned()];
 
                 // What is typed is checked before ssh sees it.
-                dialog.type_in(Kind::Local, "99999", "127.0.0.1:3391");
-                assert_eq!(
-                    (dialog.marked_wrong(), dialog.can_add()),
-                    ((true, false), false)
-                );
-                dialog.type_in(Kind::Local, "3393", "-oProxyCommand=x:1");
-                assert_eq!(
-                    (dialog.marked_wrong(), dialog.can_add()),
-                    ((false, true), false)
-                );
-                dialog.type_in(Kind::Dynamic, "3394", "");
-                assert!(dialog.can_add() && !dialog.target_is_asked());
+                let editor = TunnelEditor::new(&sessions, None, None);
+                editor.type_in("99999", "127.0.0.1", "3391");
+                assert!(!editor.can_save());
+                let wrong = "A port is a number from 1 to 65535.".to_owned();
+                assert_eq!(editor.port_note(), Some((wrong, true)));
+                editor.type_in("3393", "-oProxyCommand=x", "1");
+                assert!(!editor.can_save());
+                assert_eq!(editor.marked_wrong(), (false, true));
+                editor.type_in("3393", "127.0.0.1", "3391");
+                assert!(editor.can_save() && editor.target_asked());
+                editor.set_kind(Kind::Dynamic);
+                editor.type_in("3394", "", "");
+                assert!(editor.can_save() && !editor.target_asked());
+                editor.close();
 
-                // A local port that leads to the ssh server itself.
                 let (local, proxy, remote) = (
-                    "Local port 3393 \u{2192} 127.0.0.1:3391",
-                    "SOCKS proxy on local port 3394",
-                    "Port 3395 on the server \u{2192} 127.0.0.1:3391",
+                    "localhost:3393 \u{2192} shell \u{2192} 127.0.0.1:3391",
+                    "localhost:3394 \u{2192} shell \u{2192} any host",
+                    "shell (localhost:3395) \u{2192} this computer \u{2192} 127.0.0.1:3391",
                 );
+                let keep = |kind, listen: &str, target: &str| {
+                    let tunnel = Tunnel::parse(kind, listen, target).expect("tunnel");
+                    assert!(forwards::put(None, Saved::new("shell", tunnel.clone())));
+                    tunnel
+                };
+                // Kept, but never started unasked.
+                keep(Kind::Local, "3393", "127.0.0.1:3391");
+                until("saved", || text().matches("[[tunnel]]").count() == 1).await;
+                until("row", || list.shown_rows().len() == 1).await;
+                assert_eq!(list.dot_of(local), "tunnel-stopped");
                 assert_eq!(knock(3393).await, None);
-                dialog.type_in(Kind::Local, "3393", "127.0.0.1:3391");
-                assert!(dialog.can_add() && dialog.target_is_asked());
-                dialog.press_add();
-                until("local", || {
-                    dialog.shown() == [(local.to_owned(), "Running".to_owned())]
-                })
-                .await;
+                list.press_toggle(local);
+                until("local", || list.dot_of(local) == "tunnel-running").await;
                 assert_eq!(knock(3393).await, Some(true));
-                assert_eq!(dialog.message(), None);
-                // Not kept unless the user says so, and never started unasked.
-                assert_eq!(dialog.switches(local), (false, false, false));
-                assert!(forwards::saved("shell").is_empty() && !file.exists());
-                // The same port again is refused here.
-                dialog.type_in(Kind::Dynamic, "3393", "");
-                dialog.press_add();
-                until("refusal", || dialog.message().is_some()).await;
-                assert!(
-                    dialog
-                        .message()
-                        .expect("message")
-                        .contains("uses this port already")
-                );
-                // A port that is taken on this computer is refused by ssh.
+                // On the connection of the tab, not on one of its own.
+                assert_eq!(control_sockets(false), [path.clone()]);
+                assert_eq!(list.message_text(), None);
+
+                // A port that is taken on this computer: said with the program,
+                // as a note only.
                 let taken = [
                     std::net::TcpListener::bind("127.0.0.1:3396").ok(),
                     std::net::TcpListener::bind("[::1]:3396").ok(),
                 ];
                 assert!(taken[0].is_some());
-                dialog.type_in(Kind::Local, "3396", "127.0.0.1:3391");
-                dialog.press_add();
-                until("failure", || {
-                    dialog.message().is_some_and(|m| m.contains("3396"))
+                let editor = TunnelEditor::new(&sessions, None, None);
+                editor.type_in("3396", "127.0.0.1", "3391");
+                until("note", || editor.port_note().is_some()).await;
+                let (note, error) = editor.port_note().expect("note");
+                assert!(
+                    note.starts_with("Port 3396 is in use by ") && !error,
+                    "{note}"
+                );
+                assert!(
+                    note.contains(&format!("(process {})", std::process::id())),
+                    "{note}"
+                );
+                assert!(editor.can_save());
+                editor.press_save();
+                let busy = "localhost:3396 \u{2192} shell \u{2192} 127.0.0.1:3391";
+                until("row", || list.shown_rows().len() == 2).await;
+                list.press_toggle(busy);
+                until("failed", || list.dot_of(busy) == "tunnel-failed").await;
+                let rows = list.shown_rows();
+                let row = rows.iter().find(|r| r.0 == busy).expect("row");
+                assert!(row.1.contains("Port 3396 is in use by "), "{row:?}");
+                assert_eq!(row.2, "Failed");
+                drop(taken);
+                // The same tunnel once more is not kept a second time.
+                let again = TunnelEditor::new(&sessions, None, None);
+                again.type_in("3396", "127.0.0.1", "3391");
+                again.press_save();
+                assert_eq!(
+                    again.message_text().as_deref(),
+                    Some("This tunnel is kept already.")
+                );
+                again.close();
+                assert_eq!(list.shown_rows().len(), 2);
+                // The port that its own running tunnel holds is no news.
+                let editor = list.press_edit(local);
+                glib::timeout_future(Duration::from_millis(500)).await;
+                assert_eq!(editor.port_note(), None);
+                editor.close();
+                list.delete_now(busy);
+                until("deleted", || list.shown_rows().len() == 1).await;
+                assert!(!text().contains("3396"));
+
+                // A proxy and a port on the side of the server.
+                keep(Kind::Dynamic, "3394", "");
+                let r = keep(Kind::Remote, "3395", "127.0.0.1:3391");
+                until("rows", || list.shown_rows().len() == 3).await;
+                until("saved", || text().matches("[[tunnel]]").count() == 3).await;
+                assert!(!text().contains("auto"));
+                list.press_toggle(proxy);
+                list.press_toggle(remote);
+                until("both", || {
+                    list.dot_of(proxy) == "tunnel-running"
+                        && list.dot_of(remote) == "tunnel-running"
                 })
                 .await;
-                // After the name of the tunnel comes what ssh said.
-                let message = dialog.message().expect("message");
-                let said = message.split_once("3391: ").expect("reason").1;
-                assert!(said.contains("forwarding"), "{message}");
-                assert_eq!(dialog.shown().len(), 1);
-                drop(taken);
-                // A proxy and a port on the side of the server.
-                dialog.type_in(Kind::Dynamic, "3394", "");
-                dialog.press_add();
-                until("proxy", || dialog.shown().len() == 2).await;
                 assert_eq!(knock(3394).await, Some(false));
-                dialog.type_in(Kind::Remote, "3395", "127.0.0.1:3391");
-                dialog.press_add();
-                until("remote", || dialog.shown().len() == 3).await;
                 assert_eq!(knock(3395).await, Some(true));
                 assert_eq!(forwards::active(&path).len(), 3);
 
-                // Stopping ends the forwarding and takes it from the list.
-                dialog.toggle(local);
-                until("stopped", || dialog.shown().len() == 2).await;
+                // Changed while it runs: it runs on as it is now, and back.
+                let editor = list.press_edit(local);
+                editor.type_in("3397", "127.0.0.1", "3391");
+                editor.press_save();
+                let moved = "localhost:3397 \u{2192} shell \u{2192} 127.0.0.1:3391";
+                until("moved", || list.dot_of(moved) == "tunnel-running").await;
+                assert_eq!(knock(3393).await, None);
+                assert_eq!(knock(3397).await, Some(true));
+                let editor = list.press_edit(moved);
+                editor.type_in("3393", "127.0.0.1", "3391");
+                editor.press_save();
+                until("back", || list.dot_of(local) == "tunnel-running").await;
+                assert_eq!(knock(3397).await, None);
+                assert_eq!(knock(3393).await, Some(true));
+
+                // The proxy alone: its forwarding ends on the connection that
+                // stays, the others go on.
+                list.press_toggle(proxy);
+                until("proxy stopped", || list.dot_of(proxy) == "tunnel-stopped").await;
+                assert_eq!(knock(3394).await, None);
+                assert_eq!(knock(3395).await, Some(true));
+                assert_eq!(control_sockets(false), [path.clone()]);
+                list.press_toggle(proxy);
+                until("proxy again", || list.dot_of(proxy) == "tunnel-running").await;
+                assert_eq!(knock(3394).await, Some(false));
+
+                // Stopping ends the forwarding; the tunnel stays in the list.
+                list.press_toggle(local);
+                until("stopped", || list.dot_of(local) == "tunnel-stopped").await;
                 assert_eq!(knock(3393).await, None);
                 assert_eq!(knock(3395).await, Some(true));
 
-                // Kept for the session, and one of them set to start by itself.
-                dialog.set_keep(proxy, true);
-                dialog.set_keep(remote, true);
-                until("kept", || dialog.switches(remote) == (true, true, false)).await;
-                until("saved", || text().matches("[[tunnel]]").count() == 2).await;
-                assert!(!text().contains("auto"));
-                dialog.set_auto(remote, true);
-                until("automatic", || text().contains("auto = true")).await;
-                assert_eq!(text().matches("auto").count(), 1);
-                until("shown", || dialog.switches(remote) == (true, true, true)).await;
-                // Forgetting a tunnel and keeping it again does not bring that back.
-                dialog.set_keep(remote, false);
-                until("forgotten", || {
-                    dialog.switches(remote) == (false, false, false)
-                })
-                .await;
-                dialog.set_keep(remote, true);
-                until("kept again", || {
-                    dialog.switches(remote) == (true, true, false)
-                })
-                .await;
-                until("written", || text().matches("[[tunnel]]").count() == 2).await;
-                assert!(!text().contains("auto"));
-                dialog.set_auto(remote, true);
-                until("automatic", || text().contains("auto = true")).await;
-                dialog.close();
-
-                // The tunnels end with the connection.
+                // The tab goes; the tunnels of the overview stay on the same
+                // connection, longer than it stays for tabs (ControlPersist).
                 close_tab(&window, &page);
+                glib::timeout_future(Duration::from_secs(12)).await;
+                assert_eq!(control_sockets(false), [path.clone()]);
+                assert_eq!(knock(3394).await, Some(false));
+                assert_eq!(knock(3395).await, Some(true));
+                // With the last of them the connection goes.
+                list.press_toggle(proxy);
+                list.press_toggle(remote);
                 until("end", || control_sockets(true).is_empty()).await;
                 assert!(forwards::active(&path).is_empty());
                 assert_eq!((knock(3394).await, knock(3395).await), (None, None));
-                // With the next connection the one that was set to starts again,
-                // and only that one.
+                until("shown", || list.dot_of(remote) == "tunnel-stopped").await;
+
+                // With every connection of the session, as before.
+                let auto = Saved {
+                    auto: true,
+                    ..Saved::new("shell", r.clone())
+                };
+                assert!(forwards::put(Some(("shell", &r)), auto));
+                until("automatic", || text().contains("auto = true")).await;
                 let page = open_shared(&window, "shell").await;
                 until("automatic start", || !forwards::active(&path).is_empty()).await;
                 assert_eq!(knock(3395).await, Some(true));
                 assert_eq!(knock(3394).await, None);
-                let dialog = window.show_tunnels().expect("dialog");
-                until("list", || dialog.shown().len() == 2).await;
-                let state = |title: &str| {
-                    let shown = dialog.shown();
-                    shown
-                        .iter()
-                        .find(|(t, _)| t == title)
-                        .expect("row")
-                        .1
-                        .clone()
-                };
-                assert_eq!(
-                    (state(remote).as_str(), state(proxy).as_str()),
-                    ("Running", "Not running")
-                );
-                // A kept one is started by hand.
-                dialog.toggle(proxy);
-                until("started", || state(proxy) == "Running").await;
-                assert_eq!(knock(3394).await, Some(false));
-                // The other two kinds are ended like the local one; kept ones
-                // stay in the list.
-                dialog.toggle(proxy);
-                until("proxy ended", || state(proxy) == "Not running").await;
-                assert_eq!(knock(3394).await, None);
-                dialog.toggle(remote);
-                until("remote ended", || state(remote) == "Not running").await;
-                assert_eq!(knock(3395).await, None);
+                until("running", || list.dot_of(remote) == "tunnel-running").await;
+                assert_eq!(list.dot_of(proxy), "tunnel-stopped");
                 // A second tab on the connection does not start it again: that
                 // is done once per connection.
+                list.press_toggle(remote);
+                until("remote ended", || list.dot_of(remote) == "tunnel-stopped").await;
                 let second = open_shared(&window, "shell").await;
                 assert_eq!(control_sockets(false).len(), 1);
                 glib::timeout_future(Duration::from_secs(5)).await;
                 assert_eq!(knock(3395).await, None);
                 assert!(forwards::active(&path).is_empty());
                 close_tab(&window, &second);
-                dialog.toggle(remote);
-                until("remote again", || state(remote) == "Running").await;
-                // Forgetting one takes it out of the file, not out of the connection.
-                dialog.set_keep(remote, false);
-                until("forgotten", || text().matches("[[tunnel]]").count() == 1).await;
+                // Forgetting a tunnel and keeping it again does not bring
+                // its start with every connection back.
+                let kept = text().matches("[[tunnel]]").count();
+                assert!(forwards::forget_saved("shell", &r));
+                until("forgotten", || !text().contains("auto")).await;
+                assert!(forwards::put(None, Saved::new("shell", r.clone())));
+                forwards::settled().await;
+                until("kept again", || {
+                    text().matches("[[tunnel]]").count() == kept
+                })
+                .await;
                 assert!(!text().contains("auto"));
-                until("still there", || state(remote) == "Running").await;
+                // "Start with Lotse" is a key of its own.
+                list.set_start_with(proxy, true);
+                until("on start", || text().contains("on-start = true")).await;
+                until("checked", || {
+                    list.start_with(proxy) == ("Start with Lotse".to_owned(), true)
+                })
+                .await;
+                list.set_start_with(proxy, false);
+                until("off", || !text().contains("on-start")).await;
 
                 // The file stays the user's own. What is written into it by
                 // hand is taken over with "Refresh" and survives a change made
-                // in the dialog, with its comments and what Lotse cannot use.
+                // in the program, with its comments and what Lotse cannot use.
                 let by_hand = concat!(
                     "\n# by hand\n[[tunnel]]\nsession = \"shell\"   # the test server\n",
                     "kind = \"dynamic\"\nlisten = 3396\n\n",
                     "[[tunnel]]\nsession = \"shell\"\nkind = \"sideways\"\nlisten = 1\n",
                 );
                 let own = format!("# my tunnels\n\n{}{by_hand}", text());
+                let before = forwards::saved("shell").len();
                 std::fs::write(&file, &own).expect("write");
                 WidgetExt::activate_action(&window.window, "win.reload-sessions", None)
                     .expect("action");
-                until("taken over", || forwards::saved("shell").len() == 2).await;
+                until("taken over", || {
+                    forwards::saved("shell").len() == before + 1
+                })
+                .await;
                 let notes = forwards::notes();
                 let line = own.lines().count() - 3;
                 let place = format!("{}:{line}: ", file.display());
@@ -7882,63 +7961,569 @@ mod tests {
                     notes.len() == 1 && notes[0].starts_with(&place),
                     "{notes:?}"
                 );
-                dialog.set_keep(remote, true);
-                until("added", || text().matches("[[tunnel]]").count() == 4).await;
+                let extra = Tunnel::parse(Kind::Dynamic, "3398", "").expect("tunnel");
+                assert!(forwards::put(None, Saved::new("shell", extra.clone())));
+                until("added", || forwards::saved("shell").len() == before + 2).await;
+                until("written", || text().len() > own.len()).await;
                 assert!(text().starts_with(&own), "{}", text());
-                let by_hand = "SOCKS proxy on local port 3396";
-                until("shown", || dialog.switches(by_hand) == (true, true, false)).await;
-                dialog.set_keep(remote, false);
+                let by_hand = "localhost:3396 \u{2192} shell \u{2192} any host";
+                until("shown", || list.dot_of(by_hand) == "tunnel-stopped").await;
+                assert!(forwards::forget_saved("shell", &extra));
                 until("as before", || text() == own).await;
                 // Without "Refresh": what was added by hand meanwhile is neither
                 // lost with the next change nor unknown after it.
                 let more = "\n[[tunnel]]\nsession = \"shell\"\nkind = \"dynamic\"\nlisten = 3397\n";
                 std::fs::write(&file, format!("{own}{more}")).expect("write");
-                assert_eq!(forwards::saved("shell").len(), 2);
-                dialog.set_keep(remote, true);
-                until("both", || forwards::saved("shell").len() == 4).await;
+                assert_eq!(forwards::saved("shell").len(), before + 1);
+                assert!(forwards::put(None, Saved::new("shell", extra.clone())));
+                until("both", || forwards::saved("shell").len() == before + 3).await;
                 assert!(text().starts_with(&format!("{own}{more}")), "{}", text());
-                dialog.set_keep(remote, false);
+                assert!(forwards::forget_saved("shell", &extra));
                 until("without it", || text() == format!("{own}{more}")).await;
-                // A change that the file cannot take is said and not made, and
-                // the next one works once the file can take it.
+                // A change that the file cannot take is said and not made.
                 let inline = "tunnel = [{ session = 'shell', kind = 'dynamic', listen = 3397 }]\n";
                 std::fs::write(&file, inline).expect("write");
-                dialog.set_keep(remote, true);
+                list.set_start_with(proxy, true);
                 until("refused", || {
-                    dialog.message().is_some_and(|m| m.contains("[[tunnel]]"))
+                    list.message_text()
+                        .is_some_and(|m| m.contains("[[tunnel]]"))
                 })
                 .await;
                 assert_eq!(text(), inline);
                 assert_eq!(forwards::saved("shell").len(), 1);
-                std::fs::write(&file, &own).expect("write");
-                dialog.set_keep(remote, true);
-                until("taken", || text().matches("[[tunnel]]").count() == 4).await;
-                dialog.set_keep(remote, false);
-                until("back", || text() == own).await;
-
+                // The next one works once the file can take it.
+                std::fs::write(&file, format!("{own}{more}")).expect("write");
+                assert!(forwards::put(None, Saved::new("shell", extra.clone())));
+                until("taken", || text().contains("listen = 3398")).await;
+                assert!(forwards::forget_saved("shell", &extra));
+                until("back", || text() == format!("{own}{more}")).await;
+                std::fs::write(&file, inline).expect("write");
+                forwards::load(true).await;
+                assert_eq!(forwards::saved("shell").len(), 1);
                 // A file that cannot be read is said so and never overwritten.
                 std::fs::write(&file, "not toml").expect("write");
                 forwards::load(true).await;
-                dialog.set_keep(remote, true);
-                let message = dialog.message().expect("message");
+                let third = "localhost:3397 \u{2192} shell \u{2192} any host";
+                until("row", || list.shown_rows().len() == 1).await;
+                list.set_start_with(third, true);
+                let message = list.message_text().expect("message");
                 assert!(message.contains("tunnels.toml"), "{message}");
                 // Nor is a tunnel kept for a name that the file could not hold.
-                assert!(!forwards::set_saved(
-                    "a\nb",
-                    &forwards::active(&path)[0],
-                    Some(true)
-                ));
+                assert!(!forwards::put(None, Saved::new("a\nb", extra.clone())));
                 glib::timeout_future(Duration::from_millis(300)).await;
                 assert_eq!(text(), "not toml");
                 dialog.close();
                 std::fs::remove_file(&file).expect("remove");
                 forwards::load(true).await;
 
-                // No tunnels for tabs without ssh.
+                // The overview is there without an SSH tab as well.
                 window.open_local_terminal();
-                assert!(!window.tunnel_button.is_sensitive());
-                assert!(window.show_tunnels().is_none());
+                assert!(window.tunnel_button.is_sensitive());
+                window.show_tunnels().expect("dialog").close();
                 close_tab(&window, &page);
+                until("end", || control_sockets(true).is_empty()).await;
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// A server of the test that sends back what it gets, on 127.0.0.1.
+    fn echo_server() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut back = stream;
+                    let Ok(mut from) = back.try_clone() else {
+                        return;
+                    };
+                    let _ = std::io::copy(&mut from, &mut back);
+                });
+            }
+        });
+        port
+    }
+
+    /// Sends a word through a port and returns what comes back; first the
+    /// handshake of a SOCKS5 proxy to 127.0.0.1:`socks`, if given.
+    async fn through(port: u16, socks: Option<u16>) -> Option<String> {
+        let asked = gio::spawn_blocking(move || {
+            use std::io::{Read, Write};
+            let time = Duration::from_secs(3);
+            let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let mut stream = std::net::TcpStream::connect_timeout(&address, time).ok()?;
+            stream.set_read_timeout(Some(time)).ok()?;
+            if let Some(to) = socks {
+                stream.write_all(&[5, 1, 0]).ok()?;
+                let mut chosen = [0; 2];
+                stream.read_exact(&mut chosen).ok()?;
+                if chosen != [5, 0] {
+                    return None;
+                }
+                let [high, low] = to.to_be_bytes();
+                stream
+                    .write_all(&[5, 1, 0, 1, 127, 0, 0, 1, high, low])
+                    .ok()?;
+                let mut reply = [0; 10];
+                stream.read_exact(&mut reply).ok()?;
+                if reply[1] != 0 {
+                    return None;
+                }
+            }
+            stream.write_all(b"lotse").ok()?;
+            let mut back = [0; 5];
+            stream.read_exact(&mut back).ok()?;
+            Some(String::from_utf8_lossy(&back).into_owned())
+        });
+        asked.await.ok().flatten()
+    }
+
+    /// Each kind of tunnel without any tab: the drawing takes over what is
+    /// typed, data goes through, the port listens on the side that the kind
+    /// says (so that -L and -R cannot be mixed up), and the connection goes
+    /// with the last tunnel and with Lotse. Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_tunnels_of_each_kind_carry_data_without_a_tab() {
+        use crate::tunnel_editor::TunnelEditor;
+        use lotse_core::tunnels::Kind;
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        let echo = echo_server();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let dialog = window.show_tunnels().expect("dialog");
+                let list = dialog.list().clone();
+                forwards::load(false).await;
+                let sessions = vec!["other-port".to_owned(), "shell".to_owned()];
+                let target = format!("127.0.0.1:{echo}");
+                let has = |labels: &[String], text: &str| labels.iter().any(|l| l == text);
+
+                // Local: the drawing names this computer first.
+                let editor = TunnelEditor::new(&sessions, None, None);
+                editor.set_session("shell");
+                editor.set_kind(Kind::Local);
+                editor.type_in("3393", "127.0.0.1", &echo.to_string());
+                let labels = editor.drawn_labels();
+                assert_eq!(labels[0], "This computer", "{labels:?}");
+                for text in ["localhost:3393", "shell", target.as_str(), "SSH"] {
+                    assert!(has(&labels, text), "{text} not in {labels:?}");
+                }
+                assert_eq!(editor.option_text(), format!("-L 3393:{target}"));
+                assert_eq!(editor.listen_title(), "Local port");
+                assert!(
+                    editor
+                        .purpose_text()
+                        .contains("as if it ran on this computer")
+                );
+                assert!(editor.usage_text().contains("localhost:3393"));
+                // What is typed changes the drawing at once.
+                editor.type_in("3399", "127.0.0.1", &echo.to_string());
+                assert!(has(&editor.drawn_labels(), "localhost:3399"));
+                editor.set_session("other-port");
+                assert!(has(&editor.drawn_labels(), "other-port"));
+                editor.set_session("shell");
+                editor.type_in("3393", "127.0.0.1", &echo.to_string());
+                editor.set_name("Echo here");
+                editor.press_save();
+
+                // Remote: the server comes first, with the port.
+                let editor = TunnelEditor::new(&sessions, None, None);
+                editor.set_session("shell");
+                editor.set_kind(Kind::Remote);
+                editor.type_in("3395", "127.0.0.1", &echo.to_string());
+                let labels = editor.drawn_labels();
+                assert_eq!(labels[0], "shell", "{labels:?}");
+                assert!(has(&labels, "localhost:3395") && has(&labels, "This computer"));
+                assert_eq!(editor.option_text(), format!("-R 3395:{target}"));
+                assert_eq!(editor.listen_title(), "Port on the server");
+                // On all addresses, with the note that the network reaches it.
+                editor.set_bind_all(true);
+                assert_eq!(editor.option_text(), format!("-R '*:3395:{target}'"));
+                assert!(
+                    editor
+                        .bind_note()
+                        .is_some_and(|n| n.contains("GatewayPorts"))
+                );
+                editor.set_bind_all(false);
+                assert_eq!(editor.bind_note(), None);
+                editor.press_save();
+
+                // Dynamic: two stations, no target.
+                let editor = TunnelEditor::new(&sessions, None, None);
+                editor.set_session("shell");
+                editor.set_kind(Kind::Dynamic);
+                editor.type_in("3394", "", "");
+                assert!(!editor.target_asked());
+                assert_eq!(editor.drawn().0.len(), 2);
+                assert!(has(&editor.drawn_labels(), "Any host"));
+                assert_eq!(editor.option_text(), "-D 3394");
+                editor.set_bind_all(true);
+                assert_eq!(editor.option_text(), "-D '*:3394'");
+                assert!(editor.bind_note().is_some_and(|n| n.contains("network")));
+                editor.set_bind_all(false);
+                // Below 1024: a note, and it can be saved all the same.
+                editor.type_in("1023", "", "");
+                let (note, error) = editor.port_note().expect("note");
+                assert!(note.contains("1024") && !error, "{note}");
+                assert!(editor.can_save());
+                editor.type_in("3394", "", "");
+                editor.press_save();
+
+                let (local, remote, proxy) = (
+                    "Echo here",
+                    format!("shell (localhost:3395) \u{2192} this computer \u{2192} {target}"),
+                    "localhost:3394 \u{2192} shell \u{2192} any host".to_owned(),
+                );
+                until("rows", || list.shown_rows().len() == 3).await;
+                assert!(control_sockets(false).is_empty());
+                for title in [local, remote.as_str(), proxy.as_str()] {
+                    list.press_toggle(title);
+                    // Until it runs or failed; a failure names its reason.
+                    until(title, || {
+                        ["tunnel-running", "tunnel-failed"].contains(&list.dot_of(title).as_str())
+                    })
+                    .await;
+                    assert_eq!(
+                        list.dot_of(title),
+                        "tunnel-running",
+                        "{:?}",
+                        list.shown_rows()
+                    );
+                }
+                // One connection for the session, without a tab.
+                assert_eq!(control_sockets(false).len(), 1);
+                assert!(window.open.borrow().iter().all(|s| !s.is_ssh()));
+                assert_eq!(through(3393, None).await.as_deref(), Some("lotse"));
+                assert_eq!(through(3395, None).await.as_deref(), Some("lotse"));
+                assert_eq!(through(3394, Some(echo)).await.as_deref(), Some("lotse"));
+                // -L listens in ssh on this side, -R in sshd on the other.
+                let user = |port| forwards::port_user(port).map(|(name, _)| name);
+                assert_eq!(user(3393).as_deref(), Some("ssh"));
+                assert!(
+                    user(3395).is_some_and(|name| name.starts_with("sshd")),
+                    "{:?}",
+                    user(3395)
+                );
+                assert_eq!(user(3394).as_deref(), Some("ssh"));
+                // Longer than a connection stays for tabs.
+                glib::timeout_future(Duration::from_secs(12)).await;
+                assert_eq!(through(3394, Some(echo)).await.as_deref(), Some("lotse"));
+                list.press_toggle(local);
+                until("stopped", || list.dot_of(local) == "tunnel-stopped").await;
+                assert_eq!(through(3393, None).await, None);
+                assert_eq!(through(3395, None).await.as_deref(), Some("lotse"));
+                dialog.close();
+                flag.set(true);
+                // The others end with Lotse.
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+        assert!(control_sockets(true).is_empty());
+        for port in [3394, 3395] {
+            let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let open = std::net::TcpStream::connect_timeout(&address, Duration::from_secs(1));
+            assert!(open.is_err(), "{port} still open");
+        }
+    }
+
+    /// What GLib logs in this process, while a test keeps it.
+    static LOGGED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+    /// The questions of ssh for tunnels without a tab: one at a time, with
+    /// the session and the station, the text as plain text; "Cancel" ends
+    /// only that tunnel; the host key with its fingerprint and "No" first;
+    /// and the answer is in no log, no file and no process. The two tunnels
+    /// start with Lotse. Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_tunnels_ask_one_question_at_a_time() {
+        use crate::askpass::tests as asked;
+        let passphrase = std::env::var("LOTSE_TEST_SSHD_PASSPHRASE").expect("passphrase");
+        let sshd = std::env::var("LOTSE_TEST_SSHD").expect("sshd");
+        // SAFETY: no other thread runs yet. The processes that Lotse starts
+        // shall not find the passphrase in their environment; with the
+        // debug output of GLib on, everything that is logged is kept.
+        unsafe {
+            std::env::remove_var("LOTSE_TEST_SSHD_PASSPHRASE");
+            std::env::set_var("G_MESSAGES_DEBUG", "all");
+        }
+        glib::log_set_writer_func(|_, fields| {
+            let mut logged = LOGGED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for field in fields {
+                if let Some(value) = field.value_str() {
+                    logged.push_str(value);
+                    logged.push('\n');
+                }
+            }
+            glib::LogWriterOutput::Handled
+        });
+        let print = std::process::Command::new("ssh-keygen")
+            .args(["-l", "-f", &format!("{sshd}/host_key.pub")])
+            .output()
+            .expect("ssh-keygen");
+        let print = String::from_utf8_lossy(&print.stdout);
+        let print = print
+            .split_whitespace()
+            .nth(1)
+            .expect("fingerprint")
+            .to_owned();
+        let echo = echo_server();
+        let file = glib::user_config_dir().join("lotse/tunnels.toml");
+        std::fs::create_dir_all(file.parent().expect("dir")).expect("dir");
+        let saved = format!(
+            "[[tunnel]]\nsession = \"locked\"\nkind = \"local\"\nlisten = 3393\nhost = \"127.0.0.1\"\nport = {echo}\non-start = true\n\n[[tunnel]]\nsession = \"stranger\"\nname = \"Proxy\"\nkind = \"dynamic\"\nlisten = 3394\non-start = true\n"
+        );
+        std::fs::write(&file, saved).expect("write");
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        let secret = passphrase.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            let (print, passphrase) = (print.clone(), secret.clone());
+            glib::spawn_future_local(async move {
+                let locked = format!("localhost:3393 \u{2192} locked \u{2192} 127.0.0.1:{echo}");
+                // The first that starts with Lotse asks first.
+                until("question", || asked::shown().is_some()).await;
+                let (session, station, text, fingerprint) = asked::shown().expect("shown");
+                assert_eq!(
+                    (session.as_str(), station.as_str()),
+                    ("locked", "the server locked")
+                );
+                assert!(text.starts_with("Enter passphrase for key"), "{text}");
+                assert_eq!(fingerprint, None);
+                assert_eq!(asked::defaults(), Some(("ok".into(), "cancel".into())));
+                // The other one, started meanwhile, waits behind it.
+                let dialog = window.show_tunnels().expect("dialog");
+                let list = dialog.list().clone();
+                until("rows", || list.shown_rows().len() == 2).await;
+                list.press_toggle("Proxy");
+                until("waiting", || asked::waiting() == 1).await;
+                assert_eq!(asked::shown().expect("shown").0, "locked");
+                // "Cancel" ends only this tunnel; then the next question.
+                asked::respond("", "cancel");
+                until("failed", || list.dot_of(&locked) == "tunnel-failed").await;
+                let rows = list.shown_rows();
+                let row = rows.iter().find(|r| r.0 == locked).expect("row");
+                assert!(
+                    row.1.contains("The login to locked was cancelled."),
+                    "{row:?}"
+                );
+                until("host key", || {
+                    asked::shown().is_some_and(|s| s.0 == "stranger")
+                })
+                .await;
+                let (_, station, text, fingerprint) = asked::shown().expect("shown");
+                assert_eq!(station, "the server stranger");
+                assert!(text.contains("authenticity of host"), "{text}");
+                assert_eq!(fingerprint.as_deref(), Some(print.as_str()));
+                // "No" is what Enter and Escape choose.
+                assert_eq!(asked::defaults(), Some(("no".into(), "no".into())));
+                asked::respond("", "no");
+                until("refused", || list.dot_of("Proxy") == "tunnel-failed").await;
+                let rows = list.shown_rows();
+                let row = rows.iter().find(|r| r.0 == "Proxy").expect("row");
+                assert!(
+                    row.1.contains("The host key of stranger was not accepted."),
+                    "{row:?}"
+                );
+                // Trusted once asked again.
+                list.press_toggle("Proxy");
+                until("again", || asked::shown().is_some()).await;
+                asked::respond("", "yes");
+                until("proxy", || list.dot_of("Proxy") == "tunnel-running").await;
+                assert_eq!(through(3394, Some(echo)).await.as_deref(), Some("lotse"));
+                // Stopped while it asks: the question goes, and the tunnel is
+                // stopped, not failed.
+                list.press_toggle(&locked);
+                until("asked", || asked::shown().is_some()).await;
+                until("starting", || list.dot_of(&locked) == "tunnel-starting").await;
+                list.press_toggle(&locked);
+                until("question gone", || asked::shown().is_none()).await;
+                until("stopped", || list.dot_of(&locked) == "tunnel-stopped").await;
+                // A wrong passphrase is asked again, the right one opens it.
+                list.press_toggle(&locked);
+                until("passphrase", || asked::shown().is_some()).await;
+                asked::respond("not-the-passphrase", "ok");
+                until("again", || asked::shown().is_some()).await;
+                asked::respond(&passphrase, "ok");
+                until("local", || list.dot_of(&locked) == "tunnel-running").await;
+                assert_eq!(through(3393, None).await.as_deref(), Some("lotse"));
+
+                // The answer is in no log, although debug output was on and
+                // the questions were logged.
+                let logged = LOGGED.lock().expect("log").clone();
+                assert!(logged.contains("ssh asks for locked"), "{logged}");
+                assert!(!logged.contains(&passphrase));
+                assert!(!logged.contains("not-the-passphrase"));
+                // Nor in a file of Lotse, nor in the arguments or the
+                // environment of a process of its connections.
+                let mut files = vec![glib::home_dir()];
+                while let Some(path) = files.pop() {
+                    if path.is_dir() {
+                        let entries = std::fs::read_dir(&path).expect("dir");
+                        files.extend(entries.flatten().map(|e| e.path()));
+                    } else if let Ok(bytes) = std::fs::read(&path) {
+                        let text = String::from_utf8_lossy(&bytes);
+                        assert!(!text.contains(&passphrase), "{}", path.display());
+                    }
+                }
+                let runtime = glib::user_runtime_dir().to_string_lossy().into_owned();
+                let mut seen = 0;
+                for process in std::fs::read_dir("/proc").expect("proc").flatten() {
+                    let Ok(line) = std::fs::read(process.path().join("cmdline")) else {
+                        continue;
+                    };
+                    let line = String::from_utf8_lossy(&line).into_owned();
+                    // The ssh of the connections of Lotse, which name their
+                    // socket; not the programs of the test around it.
+                    let program = line.split('\0').next().unwrap_or_default();
+                    let ssh = program.rsplit('/').next() == Some("ssh");
+                    if !ssh || !line.contains(&runtime) {
+                        continue;
+                    }
+                    seen += 1;
+                    let environ = std::fs::read(process.path().join("environ")).unwrap_or_default();
+                    let environ = String::from_utf8_lossy(&environ);
+                    assert!(!line.contains(&passphrase) && !environ.contains(&passphrase));
+                }
+                assert!(seen >= 2, "{seen}");
+                dialog.close();
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// "Cancel" sends nothing to the server: what was typed into the
+    /// question stays in Lotse, and no attempt with a password, not even an
+    /// empty one, reaches a server that takes passwords and logs every
+    /// attempt. A password that is given does reach it, which shows that
+    /// the log would see one. Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the local ssh servers"]
+    fn sshd_password_cancel_sends_nothing() {
+        use crate::askpass::tests as asked;
+        let log = std::env::var("LOTSE_TEST_PASSWORD_LOG").expect("password log");
+        let echo = echo_server();
+        let file = glib::user_config_dir().join("lotse/tunnels.toml");
+        std::fs::create_dir_all(file.parent().expect("dir")).expect("dir");
+        let saved = format!(
+            "[[tunnel]]\nsession = \"secret\"\nkind = \"local\"\nlisten = 3414\nhost = \"127.0.0.1\"\nport = {echo}\non-start = true\n"
+        );
+        std::fs::write(&file, saved).expect("write");
+        // What the server logged: connections begun and ended, and the
+        // attempts with a password, failed or accepted.
+        let read = Rc::new(move || {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            let count = |starts: &[&str]| {
+                text.lines()
+                    .filter(|l| starts.iter().any(|s| l.starts_with(s)))
+                    .count()
+            };
+            let began = count(&["Connection from "]);
+            let ended = count(&["Connection closed ", "Connection reset ", "Disconnected "]);
+            let attempts = count(&["Failed password ", "Accepted password "]);
+            (began, ended, attempts, text)
+        });
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let (flag, read) = (flag.clone(), read.clone());
+            glib::spawn_future_local(async move {
+                let tunnel = format!("localhost:3414 \u{2192} secret \u{2192} 127.0.0.1:{echo}");
+                let dialog = window.show_tunnels().expect("dialog");
+                let list = dialog.list().clone();
+                until("question", || asked::shown().is_some()).await;
+                let (session, station, text, fingerprint) = asked::shown().expect("shown");
+                assert_eq!(
+                    (session.as_str(), station.as_str()),
+                    ("secret", "the server secret")
+                );
+                assert!(text.trim_end().ends_with("password:"), "{text}");
+                assert_eq!(fingerprint, None);
+                // Typed, then cancelled: the tunnel fails, the server has
+                // seen the connection end without any password.
+                asked::respond("typed-then-cancelled", "cancel");
+                until("failed", || list.dot_of(&tunnel) == "tunnel-failed").await;
+                let rows = list.shown_rows();
+                let row = rows.iter().find(|r| r.0 == tunnel).expect("row");
+                assert!(
+                    row.1.contains("The login to secret was cancelled."),
+                    "{row:?}"
+                );
+                until("ended", || {
+                    let (began, ended, _, _) = read();
+                    began >= 1 && ended == began
+                })
+                .await;
+                let (_, _, attempts, text) = read();
+                assert_eq!(attempts, 0, "{text}");
+                // A password that is given is seen there; a cancel after
+                // it adds no attempt.
+                list.press_toggle(&tunnel);
+                until("asked again", || asked::shown().is_some()).await;
+                asked::respond("not-a-password", "ok");
+                until("attempt", || read().2 == 1).await;
+                until("asked once more", || asked::shown().is_some()).await;
+                asked::respond("typed-then-cancelled", "cancel");
+                until("failed again", || list.dot_of(&tunnel) == "tunnel-failed").await;
+                until("ended again", || {
+                    let (began, ended, _, _) = read();
+                    began >= 2 && ended == began
+                })
+                .await;
+                let (_, _, attempts, text) = read();
+                assert_eq!(attempts, 1, "{text}");
+                dialog.close();
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// A tunnel through jump hosts: a way that breaks names its station, one
+    /// that works carries the tunnel. Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the local ssh servers"]
+    fn sshd_chain_tunnels_name_the_station() {
+        use lotse_core::tunnels::{Kind, Saved, Tunnel};
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                forwards::load(false).await;
+                let tunnel = Tunnel::parse(Kind::Local, "3393", "127.0.0.1:3391").expect("tunnel");
+                assert!(forwards::put(None, Saved::new("swapped", tunnel.clone())));
+                let said = forwards::start_saved("swapped", &tunnel)
+                    .await
+                    .expect_err("broken");
+                assert_eq!(
+                    said,
+                    "The way through SSH broke at station 1 of 3 (c2): it cannot reach c1 (administratively prohibited)."
+                );
+                assert_eq!(
+                    forwards::run("swapped", &tunnel),
+                    forwards::Run::Failed(said.clone())
+                );
+                // The way of three stations, which the last one leaves only to
+                // the first server.
+                let way = Tunnel::parse(Kind::Local, "3394", "127.0.0.1:3391").expect("tunnel");
+                assert!(forwards::put(None, Saved::new("three", way.clone())));
+                forwards::start_saved("three", &way).await.expect("started");
+                assert_eq!(knock(3394).await, Some(true));
+                assert_eq!(forwards::learn_jumps("three").await, ["c1", "c2"]);
+                forwards::stop_saved("three", &way).await.expect("stopped");
                 until("end", || control_sockets(true).is_empty()).await;
                 flag.set(true);
                 window.window.close();
@@ -9378,28 +9963,28 @@ mod tests {
             compression: false,
             proxy_command: String::new(),
         };
+        let forward = Tunnel::parse(Way::Local, "8080", "db:5432").expect("tunnel");
         dialog.fill(&NewSession {
             name: "fresh".into(),
             host: "192.0.2.60".into(),
             folder: "Databases".into(),
-            ssh: options.clone(),
+            ssh: SshOptions {
+                forwards: vec![forward.clone()],
+                ..options.clone()
+            },
             ..NewSession::default()
         });
         assert_eq!(dialog.more_shown(), (true, true));
-        // Forwardings: one per port, and only what ssh can take.
-        assert!(!dialog.type_forward(Way::Local, "80", "nonsense"));
-        assert!(dialog.type_forward(Way::Local, "8080", "db:5432"));
-        assert!(!dialog.type_forward(Way::Dynamic, "8080", ""));
-        assert!(dialog.type_forward(Way::Dynamic, "1080", ""));
+        // A forwarding of the ssh file is shown with its note. A session
+        // that is not saved yet keeps no tunnels of Lotse: none is added
+        // and none is turned into one.
+        assert!(dialog.forwards_shown());
         assert_eq!(
             dialog.forward_titles(),
-            [
-                "Local port 8080 \u{2192} db:5432",
-                "SOCKS proxy on local port 1080"
-            ]
+            ["Local port 8080 \u{2192} db:5432"]
         );
-        dialog.press_remove_forward(1);
-        assert_eq!(dialog.forward_titles().len(), 1);
+        assert!(!dialog.convert_now(0));
+        assert!(!dialog.tunnel_list().can_add());
         dialog.press_save();
         wait_until("question", || dialog.question().is_some());
         let question = dialog.question().expect("question");
@@ -9449,12 +10034,24 @@ mod tests {
             user: "me".into(),
             ..shown
         });
+        // Now it can become a tunnel of Lotse: out of the ssh file once the
+        // session is saved, into tunnels.toml under the name it gets.
+        assert!(dialog.tunnel_list().can_add());
+        assert!(dialog.convert_now(0));
+        assert!(dialog.forward_titles().is_empty() && !dialog.forwards_shown());
         dialog.press_save();
         wait_until("renamed", || has("fresher") && !has("fresh"));
         assert!(!file("fresh").exists());
-        let expected =
-            saved.replace("Host fresh\n", "Host fresher\n") + "    IPQoS throughput\n    User me\n";
+        let expected = saved
+            .replace("Host fresh\n", "Host fresher\n")
+            .replace("    LocalForward localhost:8080 db:5432\n", "")
+            + "    IPQoS throughput\n    User me\n";
         assert_eq!(text("fresher"), expected);
+        let kept = glib::user_config_dir().join("lotse/tunnels.toml");
+        wait_until("converted", || {
+            let text = std::fs::read_to_string(&kept).unwrap_or_default();
+            text.contains("session = \"fresher\"\nkind = \"local\"\nlisten = 8080\nhost = \"db\"\nport = 5432\nauto = true\n")
+        });
 
         // A copy, and moving it into a folder that does not exist yet.
         menu(Some("fresher"));

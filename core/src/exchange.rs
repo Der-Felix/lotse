@@ -19,7 +19,7 @@ use crate::rdp::proto::{ClipMode, Decode};
 use crate::sessions::{self, Host, Node};
 use crate::ssh_config_edit;
 use crate::store::{Kind, NewSession, SshOptions};
-use crate::tunnels::{self, Tunnel};
+use crate::tunnels::{self, Saved, Tunnel};
 
 /// The first key of the file, with the version of its format.
 pub const MARK: &str = "lotse-sessions";
@@ -158,7 +158,7 @@ pub type Named = Vec<(String, String)>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chosen {
     pub session: NewSession,
-    pub tunnels: Vec<(Tunnel, bool)>,
+    pub tunnels: Vec<Saved>,
 }
 
 /// Reads the chosen sessions: those of Lotse, and simple hosts of
@@ -210,11 +210,11 @@ pub fn gather(home: &Path, config_dir: &Path, targets: &[Target]) -> (Vec<Chosen
         };
         match read {
             Ok(session) => {
-                let tunnels: Vec<(Tunnel, bool)> = match target {
+                let tunnels: Vec<Saved> = match target {
                     Target::Ssh(alias) => kept
                         .iter()
                         .filter(|saved| saved.session == *alias)
-                        .map(|saved| (saved.tunnel.clone(), saved.auto))
+                        .cloned()
                         .collect(),
                     _ => Vec::new(),
                 };
@@ -358,7 +358,7 @@ fn file_of(
     }
 }
 
-fn table_of(session: &NewSession, kept: &[(Tunnel, bool)]) -> Table {
+fn table_of(session: &NewSession, kept: &[Saved]) -> Table {
     let mut table = Table::new();
     let mut text = |key: &str, text: &str| {
         if !text.is_empty() {
@@ -430,7 +430,7 @@ fn table_of(session: &NewSession, kept: &[(Tunnel, bool)]) -> Table {
         if !forwards.is_empty() {
             table.insert("forward", Item::ArrayOfTables(forwards));
         }
-        let kept = tunnel_tables(kept.iter().map(|(t, auto)| (t, Some(*auto))));
+        let kept = tunnel_tables(kept.iter().map(|saved| (&saved.tunnel, Some(saved))));
         if !kept.is_empty() {
             table.insert("tunnel", Item::ArrayOfTables(kept));
         }
@@ -451,18 +451,34 @@ fn table_of(session: &NewSession, kept: &[(Tunnel, bool)]) -> Table {
     table
 }
 
-fn tunnel_tables<'a>(tunnels: impl Iterator<Item = (&'a Tunnel, Option<bool>)>) -> ArrayOfTables {
+/// Forwardings of the ssh file, or tunnels kept by Lotse with what it keeps
+/// of them.
+fn tunnel_tables<'a>(
+    tunnels: impl Iterator<Item = (&'a Tunnel, Option<&'a Saved>)>,
+) -> ArrayOfTables {
     let mut tables = ArrayOfTables::new();
-    for (tunnel, auto) in tunnels {
+    for (tunnel, kept) in tunnels {
         let mut table = Table::new();
+        if let Some(name) = kept
+            .map(|saved| saved.name.as_str())
+            .filter(|n| !n.is_empty())
+        {
+            table.insert("name", value(name));
+        }
         table.insert("kind", value(tunnel.kind.name()));
         table.insert("listen", value(i64::from(tunnel.listen)));
         if let Some((host, port)) = &tunnel.target {
             table.insert("host", value(host.as_str()));
             table.insert("port", value(i64::from(*port)));
         }
-        if let Some(auto) = auto {
-            table.insert("start", value(auto));
+        if tunnel.bind_all {
+            table.insert("bind-all", value(true));
+        }
+        if let Some(saved) = kept {
+            table.insert("start", value(saved.auto));
+            if saved.on_start {
+                table.insert("on-start", value(true));
+            }
         }
         tables.push(table);
     }
@@ -755,7 +771,7 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
                 .unwrap_or_default(),
             forwards: tunnels_of(table, "forward")?
                 .into_iter()
-                .map(|(t, _)| t)
+                .map(|saved| saved.tunnel)
                 .collect(),
             ..SshOptions::default()
         };
@@ -784,7 +800,7 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
 
 /// What an SSH session of a file that someone else wrote would do beyond
 /// connecting: the preview names it.
-fn ssh_notes(ssh: &SshOptions, kept: &[(Tunnel, bool)]) -> Vec<String> {
+fn ssh_notes(ssh: &SshOptions, kept: &[Saved]) -> Vec<String> {
     let mut notes = Vec::new();
     let stations = ssh.jump.split(',').filter(|s| !s.is_empty()).count();
     if stations > 0 {
@@ -802,13 +818,21 @@ fn ssh_notes(ssh: &SshOptions, kept: &[(Tunnel, bool)]) -> Vec<String> {
     for tunnel in &ssh.forwards {
         notes.push(gettext("Forwarding: {tunnel}").replace("{tunnel}", &describe(tunnel)));
     }
-    for (tunnel, auto) in kept {
-        let text = if *auto {
+    for saved in kept {
+        let text = if saved.auto {
             gettext("Tunnel, started with every connection: {tunnel}")
         } else {
             gettext("Tunnel: {tunnel}")
         };
-        notes.push(text.replace("{tunnel}", &describe(tunnel)));
+        notes.push(text.replace("{tunnel}", &describe(&saved.tunnel)));
+        if saved.on_start {
+            let text = gettext("Tunnel, started with Lotse: {tunnel}");
+            notes.push(text.replace("{tunnel}", &describe(&saved.tunnel)));
+        }
+        if saved.tunnel.bind_all {
+            let text = gettext("Tunnel on all addresses, reachable from the network: {tunnel}");
+            notes.push(text.replace("{tunnel}", &describe(&saved.tunnel)));
+        }
     }
     notes
 }
@@ -820,10 +844,14 @@ fn describe(tunnel: &Tunnel) -> String {
     }
 }
 
-fn tunnels_of(table: &toml::Table, key: &str) -> Result<Vec<(Tunnel, bool)>, String> {
+/// The tunnels of a session in the file. Forwardings of the ssh file
+/// (`forward`) listen on the loopback address only and carry nothing else;
+/// tunnels kept by Lotse (`tunnel`) also their name and when they start.
+fn tunnels_of(table: &toml::Table, key: &str) -> Result<Vec<Saved>, String> {
     let Some(array) = table.get(key).and_then(toml::Value::as_array) else {
         return Ok(Vec::new());
     };
+    let kept = key == "tunnel";
     let mut found = Vec::new();
     for item in array {
         let tunnel = item.as_table().and_then(|t| {
@@ -837,16 +865,27 @@ fn tunnels_of(table: &toml::Table, key: &str) -> Result<Vec<(Tunnel, bool)>, Str
                 (None, None) => None,
                 _ => return None,
             };
-            let auto = t
-                .get("start")
-                .and_then(toml::Value::as_bool)
-                .unwrap_or(false);
+            let flag = |key: &str| t.get(key).and_then(toml::Value::as_bool) == Some(true);
+            let name = t
+                .get("name")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default();
+            let extras = flag("bind-all") || flag("on-start") || !name.is_empty();
+            if (extras && !kept) || !tunnels::name_ok(name) {
+                return None;
+            }
             let tunnel = Tunnel {
                 kind,
                 listen,
                 target,
+                bind_all: flag("bind-all"),
             };
-            tunnel.is_valid().then_some((tunnel, auto))
+            tunnel.is_valid().then(|| Saved {
+                name: name.to_owned(),
+                auto: flag("start"),
+                on_start: flag("on-start"),
+                ..Saved::new("", tunnel)
+            })
         });
         found.push(tunnel.ok_or_else(|| gettext("A tunnel of the session cannot be used."))?);
     }
