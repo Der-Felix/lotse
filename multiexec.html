@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiExec - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html" aria-current="page">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="multiexec">MultiExec</h1>
+<p>MultiExec sends what you type to several terminals at once: the same
+command on five servers, typed once. It is in the toolbar ("MultiExec") and
+in the "Tools" menu ("MultiExec: Send Input to Several Terminals…").</p>
+<h2 id="turning-it-on">Turning it on</h2>
+<p>The button asks which terminal tabs take part; at least two. Running SSH,
+telnet, serial and local terminals can take part; RDP, VNC, SFTP and FTP
+tabs and terminals whose session has ended cannot. From then
+on, what you type or paste in one of them goes to all of them, at once.
+While it is on,</p>
+<ul>
+<li>an orange band above the tabs says so, with the number and the names of
+  the terminals, and has the "Stop MultiExec" button;</li>
+<li>every terminal that takes part has an orange frame and a bar that says
+  so, and its tab is orange;</li>
+<li>the MultiExec button of the toolbar stays pressed.</li>
+</ul>
+<h2 id="turning-it-off">Turning it off</h2>
+<p>It ends with "Stop MultiExec" or the pressed button, when one of the
+terminals that take part is closed or its session ends, and with the
+window. It is never stored and never on after a start. A tab that is
+opened later does not take part. Typing in a terminal that does not take
+part stays there.</p>
+<h2 id="pasting">Pasting</h2>
+<p>Pasting text with a line break asks first and shows the first lines,
+because a shell runs every complete line at once. With MultiExec on, the
+question says to how many terminals the text goes.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Not passed on: what you do with the mouse in a program, and text that is
+  dragged into a terminal.</li>
+<li>Keys are passed on as the first terminal sends them. A program that has
+  switched its terminal to another keyboard mode (some full-screen programs
+  do, for the arrow keys) may read them differently.</li>
+<li>Text from an input method (dead keys such as <code>^</code> and the accents,
+  compose, Chinese, Japanese or Korean input) is passed on when it reaches
+  the terminal that has the keyboard. This was tested only with stand-ins;
+  compare the terminals once before you rely on it.</li>
+</ul>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

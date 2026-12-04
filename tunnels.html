@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tunnels and jump hosts - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html" aria-current="page">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="tunnels-and-jump-hosts">Tunnels and jump hosts</h1>
+<h2 id="tunnels">Tunnels</h2>
+<p>A tunnel leads a port through an SSH session: a port of this computer to a
+host behind the server, a port of the server to a host on this side, or a
+SOCKS proxy for the browser. Tunnels are kept for an SSH session and run
+without a terminal tab, over the shared connection of their session. They
+end with Lotse.</p>
+<p><strong>Tunneling</strong> in the toolbar opens the overview of all saved tunnels: one
+row each with a dot for its state (green running, blue starting, grey
+stopped, red failed, with the reason below), its name or else its way, and
+<strong>Start with Lotse</strong>, <strong>Start</strong> or <strong>Stop</strong>, <strong>Edit</strong> and <strong>Delete</strong>.
+<strong>New Tunnel…</strong> opens the editor. Deleting asks first.</p>
+<p><img alt="The overview of the tunnels" src="images/guide-tunnels.png"></p>
+<h3 id="the-three-kinds">The three kinds</h3>
+<p>The editor shows the way of a tunnel as a drawing, the same in the dark
+and the light color scheme:</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Way</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Local (-L)</strong>: reach a service behind the server as if it ran on this computer.</td>
+<td><img alt="Local: this computer, the SSH server, the target" src="images/tunnel-local-dark.png"> <img alt="The same in light" src="images/tunnel-local-light.png"></td>
+</tr>
+<tr>
+<td><strong>Remote (-R)</strong>: let the server reach a service on this side.</td>
+<td><img alt="Remote: the SSH server, this computer, the target" src="images/tunnel-remote-dark.png"> <img alt="The same in light" src="images/tunnel-remote-light.png"></td>
+</tr>
+<tr>
+<td><strong>Dynamic/SOCKS (-D)</strong>: use the server as a SOCKS proxy; the browser reaches every host that the server reaches.</td>
+<td><img alt="SOCKS: this computer, the SSH server, any host" src="images/tunnel-socks-dark.png"> <img alt="The same in light" src="images/tunnel-socks-light.png"></td>
+</tr>
+</tbody>
+</table>
+<h3 id="a-new-tunnel">A new tunnel</h3>
+<p>The editor asks, in the order of the drawing, for the port that listens
+(<strong>Local port</strong>, or <strong>Port on the server</strong> for a remote tunnel), the <strong>SSH
+session</strong>, and for local and remote tunnels the <strong>Target host</strong> and
+<strong>Target port</strong>: as the server reaches them for a local tunnel, as this
+computer reaches them for a remote one. A <strong>Name</strong> is optional; without
+it the way is its name. Then:</p>
+<ul>
+<li><strong>Listen on all addresses</strong>: off, the port listens on the loopback
+  address only, so only programs of that computer reach it. On, other
+  computers of the network reach it too; for a port on the server, its
+  sshd has to allow that (<code>GatewayPorts</code>).</li>
+<li><strong>Start with Lotse</strong>: started every time Lotse starts, one after the
+  other.</li>
+<li><strong>Start with every connection of the session</strong>: started when a tab of
+  the session connects, and ended with that connection.</li>
+</ul>
+<p>Below the fields the editor shows the option of ssh for the same tunnel
+(<strong>Copy</strong> puts it on the clipboard) and how to use it, for example "Open
+http://localhost:8080 in the browser". A port below 1024 gets a note, and
+so does a port of this computer that another program holds already, with
+the name of that program where the system tells it. A tunnel that is
+saved already is refused, and so is a port that is not a number from 1 to
+65535.</p>
+<h3 id="how-tunnels-run">How tunnels run</h3>
+<ul>
+<li>A tunnel uses the shared connection of a tab of its session if there is
+  one; else Lotse makes one for its tunnels and keeps it while one of them
+  runs, also after the last tab of the session closed.</li>
+<li>If ssh needs a password, a passphrase or the answer to a new host key,
+  Lotse asks for it in a dialog that names the session and the station,
+  one question at a time. The answer goes to ssh only. After "Cancel" no
+  password is sent.</li>
+<li>The tab <strong>Network</strong> of the session dialog lists the tunnels of that
+  session the same way, with <strong>Start when connecting</strong> as its check box.
+  Forwardings that are written in the ssh file of the session
+  (<code>LocalForward</code> and the like) are shown there with a note, and <strong>Turn
+  into a Tunnel of Lotse</strong> makes saved tunnels of them; new ones are always
+  made as tunnels of Lotse.</li>
+<li>Saved tunnels are in <code>~/.config/lotse/tunnels.toml</code> (see <a href="configuration.html">the
+  configuration files</a>). Lotse writes the file as a
+  whole; one that is not valid TOML is reported and never overwritten.</li>
+</ul>
+<h2 id="jump-hosts">Jump hosts</h2>
+<p>SSH sessions reach hosts behind a jump host the way OpenSSH does it, with
+<code>ProxyJump</code>:</p>
+<ul>
+<li>In <code>~/.ssh/config</code>, a <code>ProxyJump</code> line of a host applies to its tab, its
+  file browser and its tunnels, as for <code>ssh</code> on the command line. Lotse
+  reads it to show it and passes the same stations in the same order (see
+  below).</li>
+<li>In the "New session" dialog, the tab <strong>Network</strong> holds the jump hosts of
+  a session of Lotse as a list in the order they are passed. Each station
+  is a host with an optional port and user, or an SSH session chosen from
+  the tree; the buttons of a row move it up or down or remove it. What the
+  line to add one holds when you press OK counts as added. The list is
+  stored as <code>ProxyJump</code> with commas in the session's file (see <a href="configuration.html">the
+  configuration files</a>); a chain written by hand is read
+  into the list the same way.</li>
+<li>The import from MobaXterm takes the jump hosts of a session over, in the
+  same order (see <a href="import.html">Import from MobaXterm</a>).</li>
+<li>Before ssh starts, the notice in the terminal names the jump hosts in
+  their order as <code>ssh -G</code> reads them, and the status bar shows the way,
+  <code>bastion → inner → host</code>.</li>
+<li>When the way breaks, a line below what ssh said names the station:
+  "The way through SSH broke at station 2 of 3 (inner): it refused the
+  login." Lotse tells it from the messages of the stations, which it can
+  count only where the stations after the first log at INFO or more (the
+  default of ssh); otherwise it says that it cannot tell.</li>
+<li>The way stays when the tab that began the shared connection is closed:
+  Lotse passes the jump hosts as a <code>ProxyCommand</code> that ignores SIGHUP, so
+  that the other tabs, the file browser and the tunnels on that connection
+  go on. Not for a jump host that Lotse cannot take as a station (written as
+  an <code>ssh://</code> address, for example): such a way is left to ssh as it is
+  written, and ends with the first tab as before.</li>
+<li>A <code>ProxyCommand</code> that you wrote by hand is kept and shown, marked "set by
+  hand"; the dialog sets no jump host next to it.</li>
+</ul>
+<p>Ping and the port check of the "Tools" menu go straight to the host, not
+through the jump host.</p>
+<h2 id="desktops-behind-an-ssh-gateway">Desktops behind an SSH gateway</h2>
+<p>An RDP profile or a VNC session can go through an SSH gateway: the same
+kind of list as the jump hosts, set in the tab <strong>Network</strong> of the "New
+session" dialog (in the file <code>gateway = ["bastion", "inner"]</code>; see <a href="configuration.html">the
+configuration files</a>). The last station reaches the
+desktop, the ones before it lead to it. The tab logs in over the whole way
+first, in a small terminal of its own that shows the stations in order and
+asks for a password or a new host key where a station needs one, and keeps
+that shared connection. Lotse forwards a port that the system finds free on
+127.0.0.1 to the desktop and connects there; the status bar shows "Through
+bastion → inner". An SSH session as the only station brings its own jump
+hosts (ProxyJump) along.</p>
+<ul>
+<li>The certificate of an RDP server is checked and kept for the name of the
+  desktop, not for 127.0.0.1, so a stored fingerprint stays that of the
+  server. A server that sends the client on to another host is refused, as
+  that host would be reached past the gateway.</li>
+<li>What failed is said, with the station where the way broke as far as the
+  messages of ssh tell it: it cannot be reached, it refused the login, it
+  may not or cannot reach the next station or the desktop.</li>
+<li>Closing the tab ends the forwarding; the connection to the gateway ends
+  when no other tab uses it.</li>
+<li>Through a gateway the password of the desktop is asked for each time and
+  not kept in the password store: the same address behind two gateways can
+  be two different desktops.</li>
+</ul>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

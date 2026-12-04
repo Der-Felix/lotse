@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html" aria-current="page">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="security">Security</h1>
+<p>What Lotse keeps, where, and what it does not do.</p>
+<h2 id="passwords-and-keys">Passwords and keys</h2>
+<ul>
+<li>Passwords of RDP, VNC and FTP are kept only in the password store of the
+  system (the Secret Service, for example GNOME Keyring), and only if you
+  tick "Save in the keyring". No file of Lotse holds a password.</li>
+<li>SSH logins are done by the <code>ssh</code> of the system with your keys and your
+  agent. Lotse reads no private key. A passphrase or password that ssh asks
+  for in a terminal goes to ssh directly; for a tunnel, which has no
+  terminal, Lotse asks in a dialog and passes the answer to ssh over a
+  socket that only processes of yours started by Lotse can use. After
+  "Cancel" nothing is sent.</li>
+<li>A new SSH key (Tools, "Generate SSH Key…") gets its passphrase through a
+  pipe, never in an argument, a file or the environment.</li>
+<li>The import from MobaXterm and the export of sessions carry no passwords,
+  no keys and no host keys, not even the name of a key file.</li>
+</ul>
+<h2 id="servers-you-have-not-seen-before">Servers you have not seen before</h2>
+<ul>
+<li>Host keys of SSH servers are checked by ssh, with your <code>known_hosts</code>.</li>
+<li>The certificate of an RDP server, and that of an FTPS server that the
+  system does not trust, is shown with its fingerprint the first time and
+  kept only when you choose "Trust and Connect". A certificate that changed later is
+  shown with the old and the new fingerprint, and connecting is not the
+  default answer.</li>
+<li>An RDP server that sends the client on to another host behind an SSH
+  gateway is refused, as that host would be reached past the gateway.</li>
+</ul>
+<h2 id="your-files">Your files</h2>
+<ul>
+<li><code>~/.ssh/config</code>, and a file of yours below <code>~/.ssh</code> that it includes,
+  is changed only after a question that shows the lines: once to add the
+  <code>Include</code> line for the sessions of Lotse, and when you edit or delete a
+  simple host block yourself. Before the first change of a file in a run
+  of Lotse a copy of it is made beside it (when there is a file to copy).
+  Everything else in it stays byte for byte. Settings, "Edit Hosts of
+  ~/.ssh/config", switches the editing off.</li>
+<li>A file that you open from the server is downloaded into a folder below
+  <code>~/.cache/lotse/open/</code> that only you can read, never executable, and
+  removed when the tab closes. It is written back to the server only after
+  you answer "Upload".</li>
+<li>Every change on a server (upload, delete, rename, new folder) asks first
+  and goes through a temporary file where that is possible.</li>
+<li>A recording of a terminal (tab "Terminal" of a session, or "Record the
+  Output") is plain text with everything shown, passwords that a program
+  echoes included. Keep the folder where only you can read it.</li>
+</ul>
+<h2 id="connections">Connections</h2>
+<ul>
+<li>Telnet, FTP without TLS and VNC are not encrypted: everything typed,
+  passwords too, can be read on the network.</li>
+<li>Tunnels listen on the loopback address unless you tick "Listen on all
+  addresses"; then other computers of the network reach them as well.</li>
+<li>Forwarding the agent lets the server use your keys while you are
+  connected; only for servers that you trust.</li>
+<li>Each RDP and VNC connection runs in a process of its own, so that a
+  failing connection cannot take the window with it.</li>
+<li>MultiExec sends what you type to every chosen terminal at once, without
+  another question; the orange band shows while it is on.</li>
+</ul>
+<h2 id="the-documentation">The documentation</h2>
+<p>These pages load nothing from other servers: no fonts, scripts or
+counters. Installed with the package they are read from
+<code>/usr/share/doc/lotse/html</code>.</p>
+<h2 id="reporting-a-weakness">Reporting a weakness</h2>
+<p>Report a problem that touches security without details first, and ask in
+an <a href="https://github.com/Der-Felix/lotse/issues">issue</a> for a private way to
+send them (see <a href="contributing.html#reporting-a-bug">contributing</a>).</p>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

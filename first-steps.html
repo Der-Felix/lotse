@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First steps - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html" aria-current="page">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="first-steps">First steps</h1>
+<h2 id="starting-lotse">Starting Lotse</h2>
+<p>Lotse is a single instance: starting it again raises the existing window. It
+takes no host or file arguments; a session of the tree is opened with
+<code>lotse --connect NAME</code> (see <a href="#opening-a-session-from-the-command-line">below</a>).</p>
+<p>The window opens with one local terminal tab. The sidebar shows the session
+tree. Without any favorites or folders it is empty and offers the next
+steps: <strong>New session</strong>, <strong>Import from MobaXterm…</strong> and a button that lists
+the hosts of <code>~/.ssh/config</code>. The same switch is in "Settings": "Show
+hosts from ~/.ssh/config".</p>
+<p>At the start Lotse creates only its directory for control sockets,
+<code>$XDG_RUNTIME_DIR/lotse/</code>, with a lock file. It writes other files only when
+you change a setting, create a session, accept an RDP certificate, keep a
+tunnel, or drag files out of the SFTP browser.</p>
+<h2 id="the-window">The window</h2>
+<p>From top to bottom: the title bar with the window buttons, the toolbar, the
+sidebar next to the tabs, and a status bar.</p>
+<p>The toolbar has one button per function, each with a colored symbol and its
+text: <strong>Session</strong> (the dialog for a new session), <strong>Tools</strong>, <strong>View</strong>,
+<strong>Split</strong>, <strong>MultiExec</strong>, <strong>Tunneling</strong>, <strong>Settings</strong> and, at the right,
+<strong>Help</strong> (this documentation with F1, keyboard shortcuts, about Lotse).
+Split and MultiExec stay pressed while two tabs are shown or while input
+goes to several terminals; pressed again, they end it. "View" sets the
+sidebar, the size of the toolbar (large symbols above the text, or compact
+beside it; <code>toolbar</code> in settings.toml), how the view is split and the color
+scheme.</p>
+<p>Every dialog begins with a sentence about what it is for and has a <strong>?</strong> in
+its header that opens its page of this documentation; a question has the
+word <strong>Documentation</strong> below it instead. A setting whose meaning is not
+plain has an <strong>i</strong> after it: a click (or Enter) shows a sentence or two
+about it. The documentation opens in the browser, from the pages installed
+with the package (<code>/usr/share/doc/lotse/html</code>), else from the website.</p>
+<h3 id="sidebar-and-session-tree">Sidebar and session tree</h3>
+<p>At the left edge of the window is a rail of vertical tabs: <strong>Sessions</strong>,
+<strong>Tools</strong> and <strong>Sftp</strong>. The double arrow above them collapses and expands the
+sidebar (also Ctrl+Shift+B); a tab chosen while it is collapsed opens it.
+"Sftp" is there only while the selected tab is a connected SSH session (see
+"The SFTP browser"). "Tools" lists the tools of Lotse, each a row with its
+symbol: ping and port check of the selected session, opening all sessions of
+the selected folder, the symbol of a folder, tunnels, a new SSH key, find
+and record in the terminal, MultiExec, import and export.</p>
+<p>The session view has the quick-connect field on top (see <a href="#quick-connect">Quick connect</a>),
+then a filter field and these parts:</p>
+<ul>
+<li><strong>Favorites</strong>: the hosts named in <code>favorites</code> in
+  <code>~/.config/lotse/sessions.toml</code>, and sessions that are marked as favorite
+  themselves.</li>
+<li><strong>User sessions</strong>, the top node of the tree: the folders of
+  <code>sessions.toml</code>, nested to any depth, with the number of hosts in each. Sessions created in Lotse and RDP profiles name their
+  own folder. A session without any place is listed below the folders.</li>
+<li><strong>SSH configuration</strong>: all hosts of <code>~/.ssh/config</code>. This section is off by
+  default (Settings).</li>
+</ul>
+<p>Each row shows the symbol of its kind (SSH, SFTP, FTP, RDP, VNC, telnet or a
+serial line), the name, and a green dot while a tab to that host is connected.
+A session can have a symbol of its own instead (Linux, Windows, database,
+web, network, container, star: "Bookmark" in its dialog); folders are shown
+in the colors of the icon theme and can get one of these symbols too
+("Tools", "Symbol of the Selected Folder…"). The symbols are Lotse's own
+drawings; an overview is in <a href="https://github.com/Der-Felix/lotse/blob/main/docs/design/icons-sheet.png">the overview of the symbols</a>. A double click or
+Enter opens the host in a new tab. The filter matches names and host names.</p>
+<p>The tree is read when the window opens. "Refresh" in Settings or
+Ctrl+Shift+R reads the files again. Problems in the files are shown as one
+line below the tree, with a tooltip.</p>
+<p>A click with the right mouse button on a row, or the menu key, opens its menu:</p>
+<ul>
+<li>On a session: "Edit…", "Duplicate", "Move to Folder…" and "Delete…". Editing
+  opens the dialog with what the session file says; what you added to the file
+  by hand stays. Hosts that come from <code>~/.ssh/config</code> can be edited and deleted
+  where their block is simple (see
+  <a href="session-types.html#editing-hosts-of-sshconfig">editing hosts of ~/.ssh/config</a>);
+  moving lists them in <code>sessions.toml</code>.</li>
+<li>On a folder: "New Session Here…", "New Folder…", "Rename Folder…" and
+  "Delete Folder…". Deleting a folder deletes no session: they move one folder
+  up.</li>
+<li>On the free area: a new session or folder at the top.</li>
+</ul>
+<p>Deleting asks first. A stored RDP password is not removed with its profile: it
+belongs to host and user, and another profile may use it. Remove it with the
+password manager of your desktop.</p>
+<p><code>sessions.toml</code> holds folders and favorites. You can write it by hand; the
+menu of the tree changes it and keeps your comments:</p>
+<pre><code>favorites = ["web1", "rds1"]
+
+[[folder]]
+name = "Databases"
+hosts = ["db1", "db2"]
+
+[[folder.folder]]
+name = "Test"
+hosts = ["db-test"]
+</code></pre>
+<p>A name in it means an SSH alias first, then an RDP profile (by file name or
+by its <code>name</code>). <code>rdp:NAME</code> always means the profile.</p>
+<h3 id="quick-connect">Quick connect</h3>
+<p>The entry above the session tree (Ctrl+Shift+L, which opens the sidebar and
+its view Sessions if needed) accepts:</p>
+<ul>
+<li><code>host</code>, <code>user@host</code>, <code>user@host:port</code>, also with <code>ssh://</code> in front. An IPv6
+  address with a port needs brackets: <code>[2001:db8::1]:2222</code>. <code>host</code> may be an
+  alias from <code>~/.ssh/config</code>.</li>
+<li><code>rdp://host</code>, <code>rdp://user@host:port</code>, <code>rdp://DOMAIN\user@host</code>.</li>
+<li><code>rdp://NAME</code>, where NAME is an RDP profile (see <a href="session-types.html#rdp">RDP</a>).</li>
+<li><code>telnet://host</code> or <code>telnet://host:port</code> (see <a href="session-types.html#telnet-and-serial-lines">Telnet and serial lines</a>).</li>
+<li><code>serial:/dev/ttyUSB0</code> or <code>serial:/dev/ttyUSB0:115200</code>: 8 data bits, no
+  parity, one stop bit, no flow control. Other settings need a stored session.</li>
+<li><code>sftp://host</code>, <code>sftp://user@host:port</code>: a tab with the files only.</li>
+<li><code>ftps://user@host:port</code> and <code>ftp://user@host:port</code> (see <a href="session-types.html#ftp-and-ftps">FTP and FTPS</a>).</li>
+<li><code>vnc://host</code> or <code>vnc://host:port</code>, port 5900 by default (see <a href="session-types.html#vnc">VNC</a>).</li>
+</ul>
+<p>Input with a leading <code>-</code>, spaces, slashes or shell metacharacters is refused,
+because such values could reach a shell through a <code>ProxyCommand</code>. This also
+refuses <code>DOMAIN\user</code> for SSH; such a login needs a <code>Host</code> entry with <code>User</code>.</p>
+<p>While you type, a list suggests SSH aliases and RDP profiles. Up and Down
+select, Enter takes the suggestion, Escape closes the list.</p>
+<h3 id="opening-a-session-from-the-command-line">Opening a session from the command line</h3>
+<pre><code>lotse --connect NAME
+</code></pre>
+<p>opens the session NAME in a tab, as the session tree names it: an SSH alias,
+the name of an RDP profile or of another session, or its kind and file name,
+such as <code>rdp:office</code> or <code>telnet:switch</code> (the same names as in
+<code>sessions.toml</code>). If Lotse runs already, the session opens in its window. An
+unknown name is reported on standard error, and the exit status is 1.</p>
+<h3 id="tools">Tools</h3>
+<p>The "Tools" menu of the toolbar works on what is selected in the session tree.
+The same helpers are at the end of the menu of a row: "Ping" and "Check Port"
+for a session (greyed out for a serial line), "Open All Sessions" for a folder.</p>
+<ul>
+<li><strong>Ping the Selected Session</strong>: four pings to the host of the session, with
+  the number of answers and the average time. For SSH sessions the host is
+  what <code>ssh -G</code> says, so aliases and <code>HostName</code> apply; <code>ProxyJump</code> does not
+  (the ping goes straight to the host).</li>
+<li><strong>Check the Port of the Selected Session</strong>: opens a TCP connection to the
+  port of the session and closes it again at once; nothing is sent. Open,
+  closed (refused) or no answer within 5 seconds.</li>
+<li><strong>Open All Sessions of the Selected Folder</strong>: every session of the folder
+  and of its folders, each once, in the order of the tree. From 11 sessions
+  on, Lotse asks first.</li>
+<li><strong>Generate SSH Key…</strong>: makes a key pair with <code>ssh-keygen</code> (Ed25519, RSA
+  4096 or ECDSA 521), by default in the first free <code>~/.ssh/id_TYPE</code>,
+  <code>id_TYPE_2</code>, ... An existing file is never replaced. The passphrase goes to
+  <code>ssh-keygen</code> through a pipe (Lotse is its askpass program), never in an
+  argument, a file or the environment; a key that was to have a passphrase
+  but opens without one is deleted again. The dialog then shows the public
+  key to copy.</li>
+</ul>
+<h3 id="tabs">Tabs</h3>
+<p>Each tab has the symbol of its kind, a title and a close button. The "+" after
+the last tab opens a local terminal (the program in <code>$SHELL</code>).</p>
+<p>The first tab, with a house, is the start page: a quick connect field, the
+buttons "New session" and "Local terminal", and the sessions opened last from
+the tree or the start page as tiles (kept in
+<code>~/.local/state/lotse/recent.toml</code>). It is shown when the last tab closes; a
+tab that is chosen or opened leaves it.</p>
+<p>The title of a tab is the target for SSH, the profile name for RDP and "Local"
+for a local shell; a title set by the shell appears only as a tooltip.</p>
+<p>A local tab closes when its shell ends. SSH and RDP tabs stay open after the
+end and show why, so that the last output or the error can be read. Both then
+offer "Connect again", which starts the session again in the same tab.</p>
+<p>A terminal tab whose output changes while another tab is shown has its title
+in bold and in the accent color until it is selected.</p>
+<h3 id="terminal">Terminal</h3>
+<p>The "Tools" menu of the toolbar has entries for the terminal tab that is
+shown; the colors and the font are under "Settings".</p>
+<ul>
+<li><strong>Find…</strong> (Ctrl+Shift+F) opens a bar below the terminal. It looks for the
+  text as typed, upper and lower case counting as the same, in everything the
+  terminal still holds (10,000 lines). Enter and "Earlier" go towards older
+  output, "Later" towards newer; Escape closes the bar.</li>
+<li><strong>Record the Output / Stop</strong> writes what the terminal shows from then on
+  into a file that you choose, as plain text without colors, until you stop it,
+  close the tab or end Lotse. A bar above the terminal names the file while it
+  is written. An existing file is replaced, as the file chooser asks, and
+  keeps its permissions; a new one can be read by you alone. What the
+  recording does not do:</li>
+<li>Lines are written once they are complete, a moment after they appeared.
+    What you type at a password prompt does not appear unless the program
+    shows it.</li>
+<li>The screen of a full-screen program (an editor, <code>less</code>, <code>top</code>) is not
+    recorded; the recording goes on when the program ends. If you stop the
+    recording while such a program runs, its screen can be at the end of the
+    file.</li>
+<li>The terminal does not say whether a full-screen program is running. While
+    it holds less than one screen of output (a new tab, or after <code>clear</code>,
+    which erases the earlier output), Lotse can only tell by a line it
+    remembers. When that line is gone, it waits: the lines are written once
+    more than a screen of output is there, or when the recording stops. What
+    is erased or leaves the screen in a burst before that is not recorded:
+    the line of the <code>clear</code> command itself, lines between two <code>clear</code>
+    commands with little output in between, and all but the last screen of a
+    long output right after <code>clear</code>. The file then says "[Lotse: output may
+    be missing here]". A recording begun on an empty terminal starts writing
+    in the same way.</li>
+<li>A recording that is started inside a full-screen program goes on, when
+    the program ends, with the screen that comes back, which shows what was
+    there before; the file has the same note.</li>
+<li>A line that a program changes after it was complete (a progress display
+    that goes up again) is recorded as it first was.</li>
+<li>If more is written at once than the terminal keeps, the file says
+    "[Lotse: output is missing here]". Changing the width of the window while a lot is
+    written can lose the lines of that moment.</li>
+<li><strong>Terminal Colors and Font…</strong> (in "Settings") has four color sets (Dark,
+  Light, Solarized dark, Solarized light) and the font. Both apply to all
+  terminals at once.</li>
+<li><strong>MultiExec</strong> sends what you type to several terminals at once; see
+  <a href="multiexec.html">MultiExec</a>.</li>
+</ul>
+<p>Pasting text with a line break into a terminal asks first and shows the
+first lines, because a shell runs every complete line at once. This holds for
+Ctrl+Shift+V, Shift+Insert, Ctrl+Shift+Insert and the middle mouse button.
+The middle mouse button always pastes; programs that use the mouse themselves
+(tmux, mc) do not get that click. With MultiExec on, the question says to how
+many terminals the text goes.</p>
+<p>Tabs can be dragged onto another tab to take its place.</p>
+<h3 id="split-view">Split view</h3>
+<p>"Split" shows a second tab beside the selected one, and pressed again goes back
+to a single view. "View" chooses how: "Side by side", "One above the other",
+or "Single view"; the button then turns on the way chosen last. There are two
+panes, not more.</p>
+<ul>
+<li>The tab in the second pane stays a tab in the strip, where it is marked. Its
+  session is not touched.</li>
+<li>The selected tab is never in both panes. Selecting the tab of the second pane
+  swaps the two.</li>
+<li>With only one tab open, splitting opens a local terminal in the second pane.</li>
+<li>RDP tabs never go into the second pane, and RDP fullscreen ends the split.</li>
+<li>The status bar, copy, paste, SFTP, Tunnel and "close tab" follow the pane
+  that the keyboard was in last. Ctrl+Shift+O moves the keyboard to the other
+  pane.</li>
+<li>The split is not stored; a new window starts with a single view.</li>
+</ul>
+<h3 id="settings">Settings</h3>
+<p>The "Settings" menu has the window buttons ("As the system", or "Always
+minimize, maximize, close" for desktops such as GNOME that show "close"
+alone), "Show hosts from ~/.ssh/config", "Sidebar follows the tab" (see <a href="file-browser.html">the file browser</a>), the colors and the font of the terminals, and "Refresh". The
+color scheme of the window (Dark, Follow system, Light; dark is the default)
+and the size of the toolbar are in the "View" menu. All of them are stored in
+<code>~/.config/lotse/settings.toml</code>. A settings file that cannot be read is
+reported and never overwritten.</p>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

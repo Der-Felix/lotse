@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The file browser - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html" aria-current="page">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="the-file-browser">The file browser</h1>
+<p>The files of an SSH tab are in the tab <strong>Sftp</strong> of the rail, which is there
+only while the tab that is worked in is a connected SSH session; for every
+other tab and on the start page it is not shown at all. The sidebar follows
+the tab that is worked in:</p>
+<ul>
+<li>When an SSH tab is connected, the tab Sftp appears, is chosen by itself and
+  shows the files of that host. Every SSH tab has its own browser with its
+  own folder.</li>
+<li>When another tab is selected, the sidebar follows: the files of a connected
+  SSH tab, "Sessions" (or "Tools", if chosen last) for every other tab (local
+  terminal, RDP, VNC, telnet, serial, and SFTP or FTP tabs, which show their
+  files in the tab). An SSH tab that is not connected yet has no tab Sftp
+  until its connection stands.</li>
+<li>In a split view the sidebar follows the half that is worked in.</li>
+<li>If you choose "Sessions" or "Tools" by hand, this tab keeps away from its
+  files (showing the one of the two chosen last). Choosing "Sftp" by hand
+  lets it follow again.</li>
+<li>A hidden sidebar (Ctrl+Shift+B) is not shown by this.</li>
+<li>Switch it off with "Sidebar follows the tab" in the
+  settings menu, or <code>sftp_sidebar_auto = false</code> in <code>settings.toml</code>. Then the
+  tab Sftp still appears, but only a click on it shows the files.</li>
+</ul>
+<p>The browser speaks SFTP over the shared connection of the tab
+(<code>ssh -S socket -s sftp</code> in effect). It needs no second login, and it needs
+that shared connection.</p>
+<p>Its toolbar has small colored symbols, each with a tooltip: parent folder,
+download the selection, upload, read the folder again, new folder, new file,
+delete the selection, home folder (where the session started), and hidden
+files. Then a path field with a button
+that goes there, the list with name, size and date, and below it the "Follow
+terminal folder" check box. "New folder" asks for a name in a small popup; the
+new folder is made in the folder that is shown and selected; "New file" makes
+an empty file the same way. Neither overwrites anything that exists.</p>
+<p>A right click on a row selects it and opens a menu: Download, Rename…,
+Permissions…, Delete…, New File… and New Folder…. The Delete key deletes, F2
+renames. Every change on the server asks first:</p>
+<ul>
+<li>Delete names how many entries and which (the first five, then how many
+  more), and says that the server has no trash. A folder with content asks
+  a second time and says how many entries it holds.</li>
+<li>A symbolic link is deleted as a link; what it points to stays. Deleting a
+  folder never follows a link inside it.</li>
+<li>".." and the folder that is shown cannot be deleted.</li>
+<li>Rename refuses a name that exists.</li>
+<li>Permissions shows read, write and run for owner, group and others;
+  set-user-ID, set-group-ID and sticky bits stay as they are. Links have no
+  permissions of their own and are left out. Where the server does not
+  tell the permissions (FTP without them), they cannot be changed here.</li>
+</ul>
+<p>A click on a column header sorts; folders always come first. A double click enters a folder. A symbolic
+link is entered if the server says that it leads to a folder. In the sidebar
+the first row is "..", which goes up; it is never part of a selection.</p>
+<h2 id="opening-a-file">Opening a file</h2>
+<p>A double click on a file in the sidebar downloads it and opens it with the
+program of the desktop for its type:</p>
+<ul>
+<li>It goes into a folder of the tab below <code>~/.cache/lotse/open/</code> (mode 0700),
+  each file 0600 and never executable, also where it is executable on the
+  server. Text opens in its editor; for programs, installers, packages, shell
+  scripts and launchers, the desktop asks for the program: the file is
+  opened, never run. A link opens the file it leads to.</li>
+<li>When the program changes the file, Lotse asks whether to write it back to
+  the server, and says so if the file on the server changed since it was
+  opened. Without "Upload" nothing is uploaded. Writing back replaces the
+  file through a temporary file like every upload.</li>
+<li>The folder and its files are removed when the tab closes and when Lotse
+  ends; what a crash left is removed at the next start.</li>
+</ul>
+<h2 id="follow-the-terminal-folder">Follow the terminal folder</h2>
+<p>With the "Follow terminal folder" check box on, the browser shows the folder
+that the shell in the terminal is in. The check box works at once; for a
+session of Lotse it is stored in its file (<code># lotse-follow-folder: yes</code>), for
+other tabs it holds for the tab. The button next to it, "Go to the folder of the
+terminal", does that once.</p>
+<p>This works only if the remote shell reports its folder with the OSC 7 escape
+sequence. Many shells do not by default. If nothing is reported, the button
+shows a hint with one line for <code>~/.bashrc</code> on the server and a button that
+copies it:</p>
+<pre><code>PROMPT_COMMAND+=('printf "\033]7;file://%s%s\033\\" "$HOSTNAME" "$PWD"')
+</code></pre>
+<p>The line needs bash 5.1 or newer. Lotse never sends it to the terminal and
+never changes files on the server. There is no ready line for zsh or fish. A
+folder with <code>%</code> in its name is refused or misread with this line.</p>
+<p>The reported folder is a claim of whatever runs in the terminal. It only
+chooses which folder of the already open connection is shown.</p>
+<h2 id="upload-and-download">Upload and download</h2>
+<ul>
+<li><strong>Download</strong>: select entries, press the download button and choose a target
+  folder. Whole folders are copied with their content.</li>
+<li><strong>Upload</strong>: the upload button offers "Files…" and "Folder…"; they go into the
+  folder that is shown.</li>
+<li><strong>Drag and drop</strong>: files dropped from a file manager onto the list are
+  uploaded. Rows dragged out of the list are downloaded into
+  <code>~/.cache/lotse/drag/</code> first and offered to the target from there; such
+  folders are removed at a start of Lotse once they are a day old. Drag and
+  drop with a real pointer and a real file manager was not tested.</li>
+<li><strong>Transfer panel</strong>: below the list. One transfer runs at a time per tab;
+  others wait. The panel shows the name, progress, speed, the number waiting,
+  a cancel button, and how the last transfer ended.</li>
+<li>Before an existing file is replaced, Lotse asks: Keep, Replace or Cancel,
+  optionally for all other files. Existing folders are merged without a
+  question.</li>
+<li>The time of the last change is kept in both directions. Permissions are not
+  copied from this computer; a file that replaces one on the server takes
+  the permissions of the old one, and its owner where the server allows it
+  (otherwise the result says so).</li>
+<li>A download is written to a hidden file <code>.NAME.lotse-part-…</code> in the target
+  folder and renamed when it is complete. Cancelling removes it.</li>
+<li>An upload that replaces a file is written to a hidden file
+  <code>.NAME.lotse-…</code> in the same folder on the server, readable for its owner
+  only while it fills (where the old permissions are known), and renamed onto the file when it is complete: with
+  <code>posix-rename@openssh.com</code> where the server offers it, else by moving the
+  old file aside first; FTP uses RNFR/RNTO. If the transfer breaks off or is
+  cancelled before, the old file stays as it was and the hidden file is
+  removed; if that fails, the result names it. Once the rename has begun it
+  is finished even if the transfer is cancelled.</li>
+<li>Where the folder on the server takes no new file, it does not let the file
+  be replaced (a sticky folder), or the file there is a symbolic link, Lotse
+  asks once per transfer whether to overwrite the file in place, and says
+  that a broken-off transfer then leaves it incomplete. Without a yes nothing
+  is uploaded. An FTP server that follows links in its listing does not show
+  them as links.</li>
+</ul>
+<h2 id="limits-of-the-sftp-browser">Limits of the SFTP browser</h2>
+<ul>
+<li>No editing in place: a file is opened as a copy on this computer and
+  written back only after asking (see "Opening a file").</li>
+<li>Symbolic links, devices and sockets inside a folder are never followed or
+  copied; they are counted and reported. A link that you select by itself is
+  followed once.</li>
+<li>Names of the server that cannot be one plain file name here (such as <code>..</code> or
+  names with <code>/</code>) are left out and counted.</li>
+<li>A transfer is limited to 200 000 entries and a depth of 64 folders. A
+  directory with more than 500 000 entries is not listed.</li>
+<li>A running listing cannot be cancelled; a transfer can.</li>
+<li>Only OpenSSH's SFTP server was tested.</li>
+</ul>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

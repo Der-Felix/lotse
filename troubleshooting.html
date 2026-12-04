@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html" aria-current="page">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="troubleshooting">Troubleshooting</h1>
+<p>What to look at first when something does not work. Most messages of Lotse
+name the cause and, for a way over several hosts, the station where it
+broke, as far as the messages of ssh tell it.</p>
+<h2 id="an-ssh-tab-ends-at-once">An SSH tab ends at once</h2>
+<ul>
+<li>Read what ssh wrote in the terminal: Lotse starts the <code>ssh</code> of the
+  system, and its messages are the first source. Lotse adds a line below
+  them when it can tell more, for example "The way through SSH broke at
+  station 2 of 3 (inner): it refused the login."</li>
+<li>The same host in a terminal of its own, <code>ssh -v NAME</code>, shows the same
+  problem with more detail. <code>ssh -G NAME</code> prints the options that ssh uses
+  for it, after <code>Include</code>, <code>Match</code> and <code>Host *</code>.</li>
+<li>A session of Lotse is a host of ssh in <code>~/.ssh/lotse_config.d/</code>. If ssh
+  in a terminal does not know it, the line
+  <code>Include lotse_config.d/*.conf</code> is missing at the top of <code>~/.ssh/config</code>
+  (see <a href="session-types.html#the-one-change-to-sshconfig">the one change to ~/.ssh/config</a>).</li>
+<li>A changed host key is refused by ssh, not by Lotse. Check the new key
+  with the administrator of the server before you remove the old one with
+  the command that ssh names in its warning. ssh keeps the key under the
+  host name it connects to (<code>[HOST]:PORT</code> for a port other than 22), not
+  under the name of the session: <code>ssh -G NAME</code> shows <code>hostname</code> and
+  <code>port</code>, and <code>ssh-keygen -R HOST</code> or <code>ssh-keygen -R '[HOST]:PORT'</code>
+  removes it.</li>
+</ul>
+<h2 id="the-file-browser-stays-empty">The file browser stays empty</h2>
+<ul>
+<li>The file browser and the tunnels run over the shared connection of the
+  tab (ControlMaster of ssh). Where there is none, the browser says so
+  ("SFTP needs the shared connection of this tab.").</li>
+<li>The server needs SFTP (<code>Subsystem sftp</code> in its sshd_config).</li>
+<li>"Follow terminal folder" needs a shell on the server that reports its
+  folder (OSC 7). The button next to the check box shows a line for
+  <code>~/.bashrc</code> when nothing is reported; see <a href="file-browser.html#follow-the-terminal-folder">follow the terminal
+  folder</a>.</li>
+</ul>
+<h2 id="a-tunnel-does-not-start">A tunnel does not start</h2>
+<ul>
+<li>The reason is shown under the tunnel in the overview (<strong>Tunneling</strong>).</li>
+<li>A port that another program holds already cannot be used. For a port of
+  this computer the editor names that program where the system tells it;
+  a port on the server is not checked before the start. Below 1024 only
+  the administrator may listen on this computer, and only root on the
+  server.</li>
+<li>With <strong>Listen on all addresses</strong>, a port on the server listens on all
+  its addresses only if its sshd allows it (<code>GatewayPorts</code>); otherwise it
+  listens on the loopback address of the server.</li>
+<li>If ssh needs a password or a passphrase for the tunnel, Lotse asks in a
+  dialog. After "Cancel" no password is sent and the tunnel does not
+  start.</li>
+</ul>
+<h2 id="rdp">RDP</h2>
+<ul>
+<li><strong>The Certificate Has Changed</strong>: Lotse compares it with the fingerprint
+  you accepted before. Connect only if you know why it changed, for example
+  a renewed certificate of the server.</li>
+<li>A login that the server refuses is asked for again; Lotse never retries
+  by itself. A Windows account may need its domain: in the field for it, or
+  written as <code>DOMAIN\user</code>.</li>
+<li>Through an SSH gateway, the tab logs in to the gateway first, in a small
+  terminal of its own. If that fails, the message names the station, as
+  far as the messages of ssh tell it.</li>
+</ul>
+<h2 id="the-settings-or-a-session-file-are-not-read">The settings or a session file are not read</h2>
+<p>Lotse reads its files at the start and with "Refresh" (Ctrl+Shift+R); it
+does not watch them. Where a problem is shown depends on the file:</p>
+<ul>
+<li>the files of the sessions: in the session tree ("Configuration problems",
+  with the reason in its tooltip);</li>
+<li><code>settings.toml</code>: in a message at the bottom of the window for a few
+  seconds; a file that cannot be read at all is not changed by Lotse;</li>
+<li><code>tunnels.toml</code>: in the overview of the tunnels.</li>
+</ul>
+<p>The files and their formats are in <a href="configuration.html">the configuration files</a>.</p>
+<h2 id="the-documentation-does-not-open">The documentation does not open</h2>
+<p>F1 and the "?" of a dialog open these pages with the browser of the
+desktop: the pages installed with the package if they are there, else the
+website. If no program opens them, Lotse shows the address to copy.</p>
+<h2 id="reporting-a-problem">Reporting a problem</h2>
+<p>If none of this helps, see <a href="contributing.html#reporting-a-bug">reporting a bug</a>:
+the version from "About Lotse", the system, and what happened, without
+host names, addresses or passwords.</p>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

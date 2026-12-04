@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import from MobaXterm - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html" aria-current="page">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="import-from-mobaxterm">Import from MobaXterm</h1>
+<p><img alt="The import of MobaXterm sessions" src="images/5-import.png"></p>
+<h2 id="import-and-export">Import and export</h2>
+<ul>
+<li><strong>From MobaXterm:</strong> Tools, "Import from MobaXterm…" (or the start page)
+  reads a <code>.mxtsessions</code> file, <code>MobaXterm.ini</code> or a page of HTML with
+  links of MobaXterm. SSH and RDP sessions are
+  taken over with name, folder, host, port, user, command at the start,
+  comment, the jump hosts as ProxyJump in the same order, and the SSH
+  gateway of an RDP session. Other types and lines that cannot be read are
+  left out and named with their line. Passwords, keys and host keys are
+  never imported.</li>
+<li><strong>Between computers:</strong> Tools, "Export Sessions…" writes the chosen
+  sessions and folders, with their tunnels and settings, into one readable
+  file; "Import Sessions…" reads it again. No passwords and no keys are in
+  it, not even the name of a key file. Simple hosts of <code>~/.ssh/config</code> go
+  along while "Include hosts of ~/.ssh/config" is checked; on the other
+  computer they become sessions of Lotse.</li>
+<li><strong>As a page:</strong> choose "HTML" as the format. The page lists folders and
+  sessions for a browser, with links that start a session in MobaXterm
+  (switch them off with "Insert links for MobaXterm"); it also holds the
+  sessions of Lotse, which "Import Sessions…" reads again without loss.</li>
+<li><strong>To MobaXterm:</strong> choose "MobaXterm (.mxtsessions)" as the format in the
+  export dialog. SSH and RDP sessions are written with host, port, user,
+  command, jump hosts, gateway, symbol and comment. What MobaXterm cannot
+  take is left out or named in a report after the export.</li>
+<li>Before anything is written, a preview lists the sessions with check boxes;
+  a name that exists already is skipped unless you choose to rename or
+  replace it. See <a href="configuration.html#import-from-mobaxterm">the configuration files</a>.</li>
+</ul>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Known limits - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html" aria-current="page">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="known-limits">Known limits</h1>
+<h2 id="how-far-it-is-tested">How far it is tested</h2>
+<p>Nearly everything was tested under Xvfb against servers on 127.0.0.1: a private
+sshd, <code>freerdp-shadow-cli3</code> and an own RDP test server. Not tested: the full
+window test in a Wayland session (a test by hand under KDE Plasma on
+Wayland was done and found the faults that 1.2.1 corrects; GNOME on Wayland
+was not tried), real SSH servers, and a Windows RDP server beyond its certificate
+question.
+<a href="https://github.com/Der-Felix/lotse/blob/main/STATUS.md">STATUS.md</a> lists
+this per feature. The list below names the most important points.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li><strong>Linux only.</strong> There is no macOS or Windows build yet (see
+  <a href="https://github.com/Der-Felix/lotse/blob/main/docs/PORTING.md">the plan for them</a>).</li>
+<li><strong>Debian 13 (trixie) on amd64</strong> is the system Lotse is built and tested
+  on. Other distributions, other Debian releases and arm64 are not tested.</li>
+<li><strong>Test coverage.</strong> See "How far it is tested" above. In particular not tested: a
+  full window test in a Wayland session, installing the package from the
+  repository, real SSH servers with <code>ProxyJump</code> or <code>Match exec</code>, a Windows
+  RDP server (keyboard, clipboard, pictures, redirection), a slow or lossy
+  network, SFTP servers other than OpenSSH.</li>
+<li><strong>GPU decoding</strong> has never run (see <a href="session-types.html#rdp-decoding">RDP decoding</a>).</li>
+<li>Sessions and folders are managed from the menu of the session tree. Hosts
+  from <code>~/.ssh/config</code> can be edited only where their block is simple (one
+  name, no pattern, not in <code>Match</code>); renaming them is not possible.</li>
+<li>The files are not watched; use "Refresh" after changing them by hand. All
+  files and their formats are described in <a href="configuration.html">the configuration files</a>.</li>
+<li>The status bar shows no latency.</li>
+<li>In an RDP tab a finger can click but not drag.</li>
+<li>VNC is not encrypted and knows only password logins (see <a href="session-types.html#vnc">VNC</a>).</li>
+<li>Error texts from FreeRDP, libvncclient and the RDP and VNC workers are
+  English.</li>
+<li>The OSC 7 hint exists for bash only.</li>
+<li><code>tunnels.toml</code>: hand edits made while Lotse runs are lost with the next
+  change in the dialog.</li>
+<li>Downloads: someone who can write to the target folder at the same time can
+  swap a folder for a link between the check and the use. If Lotse is killed, a
+  <code>.lotse-part</code> file can stay behind.</li>
+<li>A shared connection whose login completes while the program ends is left to
+  <code>ControlPersist</code>.</li>
+<li>No X11 forwarding server, no Flatpak, no editing of remote files in place. These are
+  non-goals.</li>
+</ul>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

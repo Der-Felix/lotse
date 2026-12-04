@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html" aria-current="page">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="installation">Installation</h1>
+<h2 id="what-is-supported">What is supported</h2>
+<p><strong>Debian 13 (trixie) on amd64</strong> is the system Lotse is built for and tested
+on. The packages are built there, with the Rust, GTK 4, libadwaita, VTE and
+FreeRDP of Debian 13. The package depends on <code>openssh-client</code>; installing it
+from the repository has not been tested yet.</p>
+<p>The APT repository and the releases on GitHub start with the first public
+release; until it is out, build from source.</p>
+<p>Not tested: other Debian releases, Ubuntu and other distributions, arm64
+(the source builds there in principle; see
+<a href="https://github.com/Der-Felix/lotse/blob/main/docs/PACKAGING.md">the notes on packaging</a>).
+The automated tests run under Xvfb against servers on 127.0.0.1; see
+<a href="limits.html">Known limits</a> for what they do not cover.</p>
+<h2 id="from-the-apt-repository">From the APT repository</h2>
+<p>The repository gets every release and keeps the older ones. It is signed;
+apt checks the signature with the key that you put into
+<code>/etc/apt/keyrings/</code> and that is named for this repository only.</p>
+<ol>
+<li>
+<p>Fetch the key:</p>
+<pre><code>sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/lotse-archive-keyring.asc \
+    https://der-felix.github.io/lotse/apt/lotse-archive-keyring.asc
+</code></pre>
+<p>(<code>sudo apt install curl gpg</code> first if they are missing.) Show its
+fingerprint and compare it with the one in the release notes on GitHub:</p>
+<pre><code>gpg --show-keys /etc/apt/keyrings/lotse-archive-keyring.asc
+</code></pre>
+</li>
+<li>
+<p>Add the source, with <code>Signed-By</code> naming that key, as the file
+   <code>/etc/apt/sources.list.d/lotse.sources</code>:</p>
+<pre><code>printf '%s\n' 'Types: deb' \
+    'URIs: https://der-felix.github.io/lotse/apt' \
+    'Suites: trixie' 'Components: main' 'Architectures: amd64' \
+    'Signed-By: /etc/apt/keyrings/lotse-archive-keyring.asc' |
+    sudo tee /etc/apt/sources.list.d/lotse.sources
+</code></pre>
+<p>Or as one line in <code>/etc/apt/sources.list.d/lotse.list</code>:</p>
+<pre><code>deb [arch=amd64 signed-by=/etc/apt/keyrings/lotse-archive-keyring.asc] https://der-felix.github.io/lotse/apt trixie main
+</code></pre>
+</li>
+<li>
+<p>Install:</p>
+<pre><code>sudo apt update
+sudo apt install lotse
+</code></pre>
+</li>
+</ol>
+<p>Updates then come with the other updates of the system.</p>
+<h2 id="a-single-package-from-github">A single package from GitHub</h2>
+<p>Every <a href="https://github.com/Der-Felix/lotse/releases">release on GitHub</a> has
+the package <code>lotse_VERSION-1_amd64.deb</code>, its debug symbols
+(<code>lotse-dbgsym_VERSION-1_amd64.deb</code>), <code>SHA256SUMS</code> and its signature
+<code>SHA256SUMS.asc</code>, made with the key of the repository. Download the
+package, <code>SHA256SUMS</code> and <code>SHA256SUMS.asc</code> into one folder, fetch the key as
+in step 1 above, check and install:</p>
+<pre><code>gpg --dearmor &lt; /etc/apt/keyrings/lotse-archive-keyring.asc &gt; lotse-key.gpg
+gpgv --keyring ./lotse-key.gpg SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+sudo apt install ./lotse_1.4.0-1_amd64.deb
+</code></pre>
+<p>A package installed this way is not updated by apt; use the repository for
+that.</p>
+<h2 id="build-from-source">Build from source</h2>
+<p>Build dependencies (Debian 13):</p>
+<pre><code>sudo apt install rustc cargo meson ninja-build pkgconf gettext \
+    libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev \
+    libsecret-1-dev freerdp3-dev libwinpr3-dev libvncserver-dev \
+    libgio-2.0-dev-bin desktop-file-utils appstream python3-markdown
+</code></pre>
+<p>Lotse builds with the Rust of Debian 13 (rustc 1.85); rustup is not needed.
+To see Lotse's colored symbols, also when run from the tree, GTK needs the
+SVG loader of <code>librsvg2-common</code> (the package depends on it).</p>
+<p>Run it from the tree:</p>
+<pre><code>git clone https://github.com/Der-Felix/lotse.git
+cd lotse
+cargo run
+</code></pre>
+<p>Or build and install with Meson:</p>
+<pre><code>meson setup builddir
+meson compile -C builddir
+sudo meson install -C builddir
+</code></pre>
+<p>The Debian package is built with vendored crates: <code>scripts/vendor.sh</code>, then
+<code>dpkg-buildpackage -us -uc -b</code>.
+<a href="https://github.com/Der-Felix/lotse/blob/main/docs/PACKAGING.md">PACKAGING.md</a>
+has the details.</p>
+<h2 id="removing-it">Removing it</h2>
+<pre><code>sudo apt remove lotse
+</code></pre>
+<p>Your sessions and settings stay in <code>~/.config/lotse/</code> and
+<code>~/.ssh/lotse_config.d/</code>, the line that Lotse added to <code>~/.ssh/config</code> (after
+asking) stays there, and saved passwords stay in the password store of the
+desktop. Remove them by hand if you no longer want them; see
+<a href="configuration.html">the configuration files</a>.</p>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

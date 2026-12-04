@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contributing - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html" aria-current="page">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="contributing">Contributing</h1>
+<h2 id="reporting-a-bug">Reporting a bug</h2>
+<p>Open an <a href="https://github.com/Der-Felix/lotse/issues">issue on GitHub</a> and
+say:</p>
+<ul>
+<li>the version of Lotse (Help, About Lotse) and how it was installed;</li>
+<li>the system and the desktop (for example Debian 13, GNOME on Wayland);</li>
+<li>what you did, what you expected, and what happened instead; a screenshot
+  helps for anything you see;</li>
+<li>for a connection, the kind of server (OpenSSH version, Windows version
+  for RDP, the VNC or FTP server).</li>
+</ul>
+<p>Leave out host names, addresses, user names and anything from your
+configuration files that you would not publish; <code>example.org</code> and
+<code>192.0.2.1</code> are fine stand-ins. Never post a password, a private key or the
+content of the password store.</p>
+<p>A problem that touches security (a password reaching a file or a log, a
+server being able to read what it should not) is better reported without
+details first; ask in an issue for a private way to send them.</p>
+<h2 id="building-and-testing">Building and testing</h2>
+<p>See <a href="installation.html#build-from-source">Installation</a> for the build
+dependencies. Before a change is sent, these must pass:</p>
+<pre><code>cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo build
+cargo test --workspace
+</code></pre>
+<p>The core uses no function of one system, so it must also build for
+WebAssembly (needs <code>libstd-rust-dev-wasm32</code>):</p>
+<pre><code>cargo check -p lotse-core --target wasm32-unknown-unknown
+</code></pre>
+<p>The tests of the window run under Xvfb against a private sshd on 127.0.0.1
+with throwaway keys; they never touch <code>~/.ssh</code> or connect to another host:</p>
+<pre><code>scripts/smoke-test.sh
+scripts/ui-test.sh
+</code></pre>
+<p>They need <code>xvfb</code>, <code>dbus</code>, <code>openssh-server</code>, <code>openssh-sftp-server</code>,
+<code>procps</code> and <code>breeze-icon-theme</code> (the symbols are checked with Adwaita,
+Breeze and without any icon theme). Each test may open 1024 files, as a
+program of a desktop session. Each test gets a folder of its own in <code>/tmp</code>
+(<code>/tmp/lotse-ui.*</code>) as <code>TMPDIR</code>; the script removes it when the test
+passed, and everything else when it ends, also after Ctrl+C. After a
+failure only the folder of the failed test stays, with its HOME and its
+output, and the message names it.</p>
+<p>The unit tests (<code>cargo test</code>) do the same with their folders,
+<code>/tmp/lotse-unit-PID-N-NAME</code> (<code>lotse_core::testdir::TestDir</code>): a test
+that passes removes its folder; one that fails keeps it, with a file
+<code>KEPT</code> in it, and names it in its output. Folders that a run broken off
+left behind (Ctrl+C) are removed by the next run: those of this user
+whose process is gone and that have no <code>KEPT</code>. A new unit test that needs
+a folder takes a <code>TestDir</code>.</p>
+<p>The pictures of these pages are taken the same way, with example names:
+<code>scripts/screenshots.sh guides</code> writes those of the guides and the
+drawings of the tunnels into <code>docs/site/pictures/</code>. A change of the program
+that one of them shows takes them again. The names in bold in the guides
+must be texts of the program; a unit test checks them against
+<code>po/lotse.pot</code>.</p>
+<h2 id="rules-for-changes">Rules for changes</h2>
+<ul>
+<li>Code, comments, commit messages and the texts of the interface are in
+  English; texts of the interface go through gettext.</li>
+<li>Only crates that build with the Rust of Debian 13 (1.85), preferably ones
+  that Debian packages. A new dependency is named and argued for in the
+  pull request.</li>
+<li>The main thread of GTK never waits for the network or the disk.</li>
+<li>Secrets only in the password store of the system, never in a file, a log
+  or a command line.</li>
+<li><code>~/.ssh/config</code> is not changed, apart from the one Include line after a
+  question and the edit or delete of a simple host block that the user does
+  in the session dialog (only the changed options, after a question, with a
+  copy first).</li>
+<li>Every change on a server asks first.</li>
+<li>Small commits; say in the pull request what you could not test.</li>
+</ul>
+<p><a href="https://github.com/Der-Felix/lotse/blob/main/DECISIONS.md">DECISIONS.md</a>
+explains why things are as they are,
+<a href="https://github.com/Der-Felix/lotse/blob/main/docs/ARCHITECTURE.md">ARCHITECTURE.md</a>
+how the program is built.</p>
+<h2 id="translations">Translations</h2>
+<p>The interface is English with a German translation (<code>po/de.po</code>).
+<code>po/update-po.sh</code> refreshes <code>po/lotse.pot</code> and all translations. A new
+language is a new <code>po/LANG.po</code> and a line in <code>po/LINGUAS</code>. <code>cargo run</code> finds
+no installed catalog; set <code>LOTSE_LOCALEDIR</code> to a directory with compiled
+catalogs to see a translation.</p>
+<h2 id="license">License</h2>
+<p>Lotse is free software under the GNU General Public License, version 3 or
+later, <code>GPL-3.0-or-later</code>
+(<a href="https://github.com/Der-Felix/lotse/blob/main/LICENSE">LICENSE</a>).
+Contributions are accepted under the same license.</p>
+<p>Every file of Lotse names its license in its first lines, as a comment:
+<code>SPDX-License-Identifier: GPL-3.0-or-later</code>. Files that cannot carry a
+comment (pictures, test data) are named in
+<a href="https://github.com/Der-Felix/lotse/blob/main/REUSE.toml">REUSE.toml</a>
+instead. <code>scripts/check-public.sh</code> stops on a file that has neither.</p>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

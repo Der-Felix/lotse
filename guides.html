@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guides - Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html" aria-current="page">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="guides">Guides</h1>
+<p>Ten tasks from start to end. The names in bold are those of the program;
+the reference pages say more about each part.</p>
+<h2 id="the-first-ssh-session">The first SSH session</h2>
+<ol>
+<li>Click <strong>Session</strong> in the toolbar. The dialog for a new session opens
+   with the kind <strong>SSH</strong> chosen.</li>
+<li>Type the <strong>Host</strong>, for example <code>web1.example.com</code>. Tick <strong>Specify user</strong>
+   and type the user if it is not the one of this computer. Leave <strong>Port</strong>
+   empty for 22.</li>
+<li>In the tab <strong>Bookmark</strong>, give the session a <strong>Name</strong> (one word, it is
+   the alias of ssh) and, if you like, a <strong>Folder</strong> of the tree.</li>
+<li>Click <strong>OK</strong>.</li>
+</ol>
+<p><img alt="The dialog for a new SSH session, filled in" src="images/guide-session.png"></p>
+<p>The first time, Lotse asks to add one line to <code>~/.ssh/config</code> so that ssh
+reads the sessions of Lotse (<strong>Change the SSH Configuration?</strong>). It shows
+the line and where a copy of the file goes (if there is a file yet);
+nothing is written before <strong>Add Line</strong>. The session is stored as a host of
+ssh in <code>~/.ssh/lotse_config.d/</code>, so <code>ssh web1</code> in any terminal works too.</p>
+<p>A double click on the session in the tree opens it in a tab. A host key
+that ssh does not know yet is asked about in the terminal, by ssh itself.
+Once the connection stands, the sidebar shows the files of the server in
+the tab <strong>Sftp</strong>, over the same connection.</p>
+<p>More: <a href="session-types.html#the-new-session-dialog">the session dialog</a>,
+<a href="session-types.html#the-one-change-to-sshconfig">the one change to ~/.ssh/config</a>.</p>
+<h2 id="a-server-behind-jump-hosts">A server behind jump hosts</h2>
+<p>The server is reached only through one or more hosts in between.</p>
+<ol>
+<li>Open the session (<strong>Session</strong>, or <strong>Edit…</strong> in the menu of a session in
+   the tree) and go to the tab <strong>Network</strong>.</li>
+<li>Under <strong>Jump hosts, in order</strong>, type the first host, with port and user
+   if they differ, and click <strong>Add</strong>. Instead of a host you can choose an
+   SSH session of the tree in the list in front of the fields.</li>
+<li>Add the next ones in the order ssh goes through them. <strong>Move up</strong>,
+   <strong>Move down</strong> and <strong>Remove</strong> change the list.</li>
+<li>Click <strong>OK</strong>.</li>
+</ol>
+<p><img alt="The tab Network with two jump hosts" src="images/guide-jump-hosts.png"></p>
+<p>The list is stored as <code>ProxyJump</code> with commas, as ssh reads it. The notice
+in the terminal and the status bar show the way in order; if it breaks,
+the message names the station where it broke, as far as the messages of
+ssh tell it. The file browser and the tunnels of the session take the same
+way.</p>
+<p>More: <a href="tunnels.html#jump-hosts">jump hosts</a>.</p>
+<h2 id="rdp-behind-an-ssh-gateway">RDP behind an SSH gateway</h2>
+<p>A Windows desktop that is reached only through an SSH host.</p>
+<ol>
+<li>Click <strong>Session</strong> and choose the kind <strong>RDP</strong>. Type the <strong>Host</strong> of the
+   desktop as the gateway reaches it, and the user.</li>
+<li>In the tab <strong>Network</strong>, add the gateway under <strong>SSH gateway, in
+   order</strong>: a host, or an SSH session of the tree. Several stations are
+   gone through in order.</li>
+<li>Click <strong>OK</strong> and open the session.</li>
+</ol>
+<p><img alt="An RDP session with an SSH gateway" src="images/guide-rdp-gateway.png"></p>
+<p>The tab first logs in to the gateway in a small terminal of its own, which
+asks for a password or a new host key where a station needs one. Then Lotse
+forwards a free port of this computer to the desktop and connects there;
+the status bar says "Through" and the way. The password of the desktop is
+asked each time and not stored, and the certificate of the desktop is kept
+under its own name.</p>
+<p>More: <a href="tunnels.html#desktops-behind-an-ssh-gateway">desktops behind an SSH gateway</a>.</p>
+<h2 id="a-database-over-a-local-tunnel">A database over a local tunnel</h2>
+<p>The database <code>db-01:5432</code> is reached only from the server <code>reports</code>; a
+program on this computer should reach it as if it ran here.</p>
+<ol>
+<li>Click <strong>Tunneling</strong> in the toolbar, then <strong>New Tunnel…</strong>. (The picture
+   shows the same editor for a saved tunnel.)</li>
+<li>Choose <strong>Local (-L)</strong>. Type <strong>Local port</strong> <code>5432</code>, choose the <strong>SSH
+   session</strong> <code>reports</code>, and type <strong>Target host</strong> <code>db-01</code> and <strong>Target
+   port</strong> <code>5432</code>. The target is named as the server reaches it.</li>
+<li>Give it a <strong>Name</strong>, for example <code>Database</code>, and click <strong>Save</strong>.</li>
+<li>In the list, click <strong>Start</strong>. The dot turns green once the tunnel runs.</li>
+</ol>
+<p><img alt="The tunnel editor with a local tunnel" src="images/guide-tunnel-database.png"></p>
+<p>The drawing at the top shows the way: this computer, the server, the
+target. Below the fields the editor shows the option of ssh, which <strong>Copy</strong>
+puts on the clipboard, and how the tunnel is used: here, connect the
+program to <code>localhost:5432</code>. The tunnel runs without a terminal tab, over
+the shared connection of the session, and ends with Lotse. If ssh needs a
+password or a passphrase, Lotse asks for it.</p>
+<p><img alt="The overview of the tunnels" src="images/guide-tunnels.png"></p>
+<p><strong>Start with Lotse</strong> in the list starts it every time Lotse starts. The
+editor notes a port below 1024, and a port of this computer that another
+program holds already, with that program where the system tells it.</p>
+<p>More: <a href="tunnels.html#tunnels">tunnels</a>.</p>
+<h2 id="a-socks-proxy-for-the-browser">A SOCKS proxy for the browser</h2>
+<p>The pages of an internal network should open in the browser of this
+computer, through a server that reaches them.</p>
+<ol>
+<li><strong>Tunneling</strong>, <strong>New Tunnel…</strong>, then <strong>Dynamic/SOCKS (-D)</strong>.</li>
+<li><strong>Local port</strong> <code>1080</code>, the <strong>SSH session</strong> of the server, a <strong>Name</strong>,
+   <strong>Save</strong>, and <strong>Start</strong> in the list.</li>
+</ol>
+<p><img alt="The tunnel editor with a SOCKS proxy" src="images/guide-tunnel-socks.png"></p>
+<p>In Firefox: Settings, "Network Settings", "Manual proxy configuration",
+"SOCKS Host" <code>localhost</code>, port <code>1080</code>, "SOCKS v5", and tick "Proxy DNS when
+using SOCKS v5" so that the names are looked up by the server as well. On
+the command line: <code>curl --socks5-hostname localhost:1080 http://intranet/</code>.</p>
+<p>The proxy listens only on this computer. <strong>Listen on all addresses</strong> lets
+other computers of the network use it too; only do that in a network you
+trust.</p>
+<h2 id="editing-a-file-of-the-server">Editing a file of the server</h2>
+<ol>
+<li>Open an SSH session. The tab <strong>Sftp</strong> of the sidebar shows the files of
+   the server.</li>
+<li>Double-click a file. Lotse downloads it into a private folder and opens
+   it with the program of the desktop for its type (a text file in the
+   editor).</li>
+<li>Change it and save it in that program. Lotse asks <strong>Upload the changed
+   file?</strong>.</li>
+<li><strong>Upload</strong> writes it back to the server, through a temporary file;
+   <strong>Not Now</strong> leaves the server as it is.</li>
+</ol>
+<p><img alt="The question before a changed file is written back" src="images/guide-write-back.png"></p>
+<p>Nothing is written back without that answer. If the file on the server
+changed since it was opened, the question says so. The local copies are
+removed when the tab closes and when Lotse ends.</p>
+<p>More: <a href="file-browser.html#opening-a-file">opening a file</a>.</p>
+<h2 id="the-same-command-on-several-servers">The same command on several servers</h2>
+<ol>
+<li>Open a terminal tab for each server.</li>
+<li>Click <strong>MultiExec</strong> in the toolbar. Tick the terminals that take part,
+   at least two, and click <strong>Start MultiExec</strong>.</li>
+<li>Type in one of them: it goes to all of them at once. An orange band
+   above the tabs and an orange frame show which ones take part.</li>
+<li><strong>Stop MultiExec</strong> in the band, or the button in the toolbar, ends it.</li>
+</ol>
+<p><img alt="The choice of terminals for MultiExec" src="images/guide-multiexec.png"></p>
+<p>Pasting several lines asks first and says to how many terminals the text
+goes. MultiExec also ends when one of the terminals closes.</p>
+<p>More: <a href="multiexec.html">MultiExec</a>.</p>
+<h2 id="moving-from-mobaxterm">Moving from MobaXterm</h2>
+<ol>
+<li>Take the sessions of MobaXterm along: a <code>.mxtsessions</code> file that
+   MobaXterm exported, or its <code>MobaXterm.ini</code>.</li>
+<li>In Lotse, click <strong>Import from MobaXterm…</strong> on the start page (or in the
+   menu <strong>Tools</strong>) and choose the file.</li>
+<li>The preview lists the sessions with check boxes. Untick what you do not
+   want; a name that exists already is skipped unless you choose to rename
+   or replace it.</li>
+<li>Click <strong>Import</strong>.</li>
+</ol>
+<p><img alt="The preview of an import" src="images/5-import.png"></p>
+<p>SSH and RDP sessions come over with folder, host, port, user, command,
+comment, jump hosts and the SSH gateway of RDP. Passwords, keys and host
+keys never do; ssh asks for a new host key once. Lines that cannot be read
+are named in the report.</p>
+<p>More: <a href="import.html">import from MobaXterm</a>.</p>
+<h2 id="passing-sessions-on">Passing sessions on</h2>
+<ol>
+<li>In the menu <strong>Tools</strong>, click <strong>Export Sessions…</strong>.</li>
+<li>Choose the <strong>Format</strong>: <strong>Lotse (TOML)</strong> for another Lotse, <strong>HTML</strong> for
+   a page that a browser shows (with links that start the sessions in
+   MobaXterm), or <strong>MobaXterm (.mxtsessions)</strong>.</li>
+<li>Tick the folders and sessions. <strong>Include hosts of ~/.ssh/config</strong> takes
+   simple hosts of your ssh configuration along.</li>
+<li>Click <strong>Export…</strong> and choose where the file goes.</li>
+</ol>
+<p><img alt="The export of sessions" src="images/guide-export.png"></p>
+<p>The file has no passwords and no keys, not even the name of a key file. On
+the other computer, <strong>Import Sessions…</strong> reads the TOML file and the HTML
+page again; the same preview as for an import from MobaXterm comes first.</p>
+<p>More: <a href="import.html#import-and-export">import and export</a>.</p>
+<h2 id="editing-a-host-of-sshconfig">Editing a host of ~/.ssh/config</h2>
+<p>Hosts that you wrote into <code>~/.ssh/config</code> yourself can be changed in Lotse
+without the rest of the file moving.</p>
+<ol>
+<li>Show them in the tree: <strong>Show hosts from ~/.ssh/config</strong> (in the
+   settings, or the button of an empty tree).</li>
+<li><strong>Edit…</strong> in the menu of the host opens the session dialog with what
+   its block says.</li>
+<li>Change what you want, for example the <strong>Port</strong>, and click <strong>OK</strong>.</li>
+<li>Lotse shows the lines before and after (<strong>Change the SSH
+   Configuration?</strong>). <strong>Write</strong> writes them; <strong>Cancel</strong> writes nothing.</li>
+</ol>
+<p><img alt="The question before a host of ~/.ssh/config is changed" src="images/guide-ssh-config.png"></p>
+<p>Only the lines of the options you changed are written; indents, comments
+and every other line stay as they are. The first change of a file in a
+run of Lotse makes a copy of it beside it (<code>.config.lotse-backup-DATE</code> for
+<code>~/.ssh/config</code>, <code>.NAME.lotse-backup-DATE</code> for an included file of yours
+below <code>~/.ssh</code> named NAME); the last five copies are kept. If the file was changed by
+something else meanwhile, Lotse reads it again and asks again. Some blocks
+are shown but not changed, for example one with a pattern or several
+names, or one inside <code>Match</code>; so is an option that is set twice.
+Symbol, comment and folder of such a host are kept in Lotse's own files,
+never in <code>~/.ssh/config</code>. <strong>Edit Hosts of ~/.ssh/config</strong> in the settings
+switches the editing off.</p>
+<p>More: <a href="session-types.html#editing-hosts-of-sshconfig">editing hosts of ~/.ssh/config</a>.</p>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>

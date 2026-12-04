@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lotse</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
+  <span class="version">1.4.0</span>
+  <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
+</header>
+<div class="frame">
+<nav class="side" aria-label="Pages">
+<ul>
+<li><a href="index.html" aria-current="page">Lotse</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="guides.html">Guides</a></li>
+<li><a href="session-types.html">Session types</a></li>
+<li><a href="file-browser.html">The file browser</a></li>
+<li><a href="tunnels.html">Tunnels and jump hosts</a></li>
+<li><a href="multiexec.html">MultiExec</a></li>
+<li><a href="import.html">Import from MobaXterm</a></li>
+<li><a href="configuration.html">Configuration files</a></li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="security.html">Security</a></li>
+<li><a href="limits.html">Known limits</a></li>
+<li><a href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="lotse">Lotse</h1>
+<p>Lotse is a remote client for Linux administrators: SSH terminals, a file
+browser on the same connection, tunnels, and remote desktops over RDP and
+VNC, in one window with tabs and a tree of sessions. Its way of working
+follows MobaXterm; it is a native GTK 4 program, free software under the
+GPL (GPL-3.0-or-later).</p>
+<p><img alt="Lotse with the session tree and the start page" src="images/1-start.png"></p>
+<p><img alt="An SSH tab with the file browser in the sidebar" src="images/2-ssh-sftp.png"></p>
+<h2 id="what-it-does">What it does</h2>
+<ul>
+<li><strong>SSH</strong> with the system's OpenSSH: <code>~/.ssh/config</code>, keys, agents and jump
+  hosts work as on the command line. Several jump hosts in order, shown on
+  the way and named when one fails. Further tabs, the file browser and the
+  tunnels of a host share one login (ControlMaster).</li>
+<li><strong>Hosts of <code>~/.ssh/config</code></strong> edited and deleted in the session dialog
+  where their block is simple: only the changed options are written, after
+  a question with the lines before and after, and a copy is made first.</li>
+<li><strong>A file browser</strong> beside the terminal, over SFTP on the same connection,
+  that can follow the folder of the shell. Upload, download, drag and drop,
+  rename, delete and permissions, each change on the server after a
+  question; uploads replace files through a temporary file.</li>
+<li><strong>SFTP and FTP/FTPS tabs</strong> with this computer and the server in two
+  columns and a list of transfers.</li>
+<li><strong>Tunnels</strong>: local and remote port forwardings and SOCKS proxies on the
+  shared connection, kept per session and started with it if you like.</li>
+<li><strong>RDP</strong> through FreeRDP 3 with NLA, a size that follows the tab, text and
+  pictures in the clipboard, and certificates checked on first use. Each
+  connection runs in a worker process of its own.</li>
+<li><strong>VNC, telnet and serial lines</strong>, and local terminals.</li>
+<li><strong>MultiExec</strong>: typing into several terminals at once.</li>
+<li><strong>A session tree</strong> with folders and favorites, quick connect with
+  suggestions, and a start page with the sessions opened last.</li>
+<li><strong>MobaXterm in both directions</strong>: import from its session file or its
+  page of HTML, export into a <code>.mxtsessions</code> file or a page of HTML with
+  links for MobaXterm; see <a href="import.html">Import and export</a>.</li>
+<li><strong>Plain text configuration</strong>: TOML files and ssh configuration that you
+  can read and change by hand. Passwords only in the system's password
+  store, never in a file.</li>
+</ul>
+<h2 id="where-to-go-from-here">Where to go from here</h2>
+<ul>
+<li><a href="installation.html">Installation</a>: the APT repository, a single package,
+  or a build from source.</li>
+<li><a href="first-steps.html">First steps</a>: the window, quick connect, tabs and the
+  terminal.</li>
+<li><a href="guides.html">Guides</a>: ten tasks from start to end, from the first SSH
+  session to a database over a tunnel and moving from MobaXterm.</li>
+<li><a href="session-types.html">Session types</a>: SSH, SFTP, FTP, RDP, VNC, telnet and
+  serial lines.</li>
+<li><a href="troubleshooting.html">Troubleshooting</a> and <a href="security.html">Security</a>: what
+  to look at when something fails, and what Lotse keeps where.</li>
+<li><a href="limits.html">Known limits</a>: what Lotse does not do, and what is not tested.</li>
+</ul>
+<p>Lotse runs on Linux; it is built and tested on Debian 13 (trixie) on
+amd64. macOS and Windows are planned, not ported. The source is at
+<a href="https://github.com/Der-Felix/lotse">github.com/Der-Felix/lotse</a>; bugs go
+to its <a href="https://github.com/Der-Felix/lotse/issues">issues</a>.</p>
+</main>
+</div>
+<footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>
+</body>
+</html>
