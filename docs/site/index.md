@@ -47,8 +47,12 @@ GPL 3 or later.
   or a build from source.
 - [First steps](first-steps.md): the window, quick connect, tabs and the
   terminal.
+- [Guides](guides.md): ten tasks from start to end, from the first SSH
+  session to a database over a tunnel and moving from MobaXterm.
 - [Session types](session-types.md): SSH, SFTP, FTP, RDP, VNC, telnet and
   serial lines.
+- [Troubleshooting](troubleshooting.md) and [Security](security.md): what
+  to look at when something fails, and what Lotse keeps where.
 - [Known limits](limits.md): what Lotse does not do, and what is not tested.
 
 Lotse runs on Linux; it is built and tested on Debian 13 (trixie) on

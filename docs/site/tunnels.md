@@ -2,50 +2,75 @@
 
 ## Tunnels
 
-"Tunneling" opens the port forwardings of the SSH tab that is worked in. They run
-on the shared connection (`ssh -O forward`, `ssh -O cancel`) and belong to the
-connection, not to the tab: they end with its last tab.
+A tunnel leads a port through an SSH session: a port of this computer to a
+host behind the server, a port of the server to a host on this side, or a
+SOCKS proxy for the browser. Tunnels are kept for an SSH session and run
+without a terminal tab, over the shared connection of their session. They
+end with Lotse.
 
-The dialog has a form for a new tunnel and a list of the tunnels of this
-connection. Three kinds:
+**Tunneling** in the toolbar opens the overview of all saved tunnels: one
+row each with a dot for its state (green running, blue starting, grey
+stopped, red failed, with the reason below), its name or else its way, and
+**Start with Lotse**, **Start** or **Stop**, **Edit** and **Delete**.
+**New Tunnel…** opens the editor. Deleting asks first.
 
-| Kind | Meaning |
+![The overview of the tunnels](pictures/guide-tunnels.png)
+
+### The three kinds
+
+The editor shows the way of a tunnel as a drawing, the same in the dark
+and the light color scheme:
+
+| Kind | Way |
 |---|---|
-| Local port to a host behind the server | a port of this computer leads to `host:port` as seen from the server (`ssh -L`) |
-| Port of the server to a host on this side | a port of the server leads to `host:port` as seen from this computer (`ssh -R`) |
-| SOCKS proxy through the server | a port of this computer is a SOCKS proxy (`ssh -D`) |
+| **Local (-L)**: reach a service behind the server as if it ran on this computer. | ![Local: this computer, the SSH server, the target](pictures/tunnel-local-dark.png) ![The same in light](pictures/tunnel-local-light.png) |
+| **Remote (-R)**: let the server reach a service on this side. | ![Remote: the SSH server, this computer, the target](pictures/tunnel-remote-dark.png) ![The same in light](pictures/tunnel-remote-light.png) |
+| **Dynamic/SOCKS (-D)**: use the server as a SOCKS proxy; the browser reaches every host that the server reaches. | ![SOCKS: this computer, the SSH server, any host](pictures/tunnel-socks-dark.png) ![The same in light](pictures/tunnel-socks-light.png) |
 
-- **Loopback only.** There is no field for a bind address. Local ports and
-  SOCKS proxies listen on the loopback address of this computer. For a port on
-  the server, Lotse asks for the loopback address as well, but the server
-  decides: with `GatewayPorts yes` in its configuration it listens on all
-  addresses.
-- The port is 1 to 65535. The target is `host:port` with a plain host name, an
-  IPv4 address, or an IPv6 address in brackets.
-- Each tunnel in the list has a Start or Stop button and two switches:
-  - **Keep for this session** stores the tunnel for the session's alias.
-  - **Start with every connection of this session** is off by default and has
-    to be turned on per tunnel. Such a tunnel is started once when the
-    connection first answers. A failure is shown as a message and not repeated.
-    A connection that was silent for some seconds and answers again counts as
-    a new one: its automatic tunnels are started again.
-    A tunnel that you stopped by hand stays stopped.
-- The list shows what this Lotse process started. Forwardings from your own ssh
-  configuration are not shown.
+### A new tunnel
 
-Kept tunnels are in `~/.config/lotse/tunnels.toml`:
+The editor asks, in the order of the drawing, for the port that listens
+(**Local port**, or **Port on the server** for a remote tunnel), the **SSH
+session**, and for local and remote tunnels the **Target host** and
+**Target port**: as the server reaches them for a local tunnel, as this
+computer reaches them for a remote one. A **Name** is optional; without
+it the way is its name. Then:
 
-    [[tunnel]]
-    session = "web1"
-    kind = "local"        # "local", "remote" or "dynamic"
-    listen = 8080
-    host = "localhost"    # not for "dynamic"
-    port = 80
-    auto = true           # only if it starts by itself
+- **Listen on all addresses**: off, the port listens on the loopback
+  address only, so only programs of that computer reach it. On, other
+  computers of the network reach it too; for a port on the server, its
+  sshd has to allow that (`GatewayPorts`).
+- **Start with Lotse**: started every time Lotse starts, one after the
+  other.
+- **Start with every connection of the session**: started when a tab of
+  the session connects, and ended with that connection.
 
-Lotse rewrites this file as a whole when you change something in the dialog:
-comments and invalid entries in it are lost then. A file that is no valid TOML
-is reported in the dialog and never overwritten.
+Below the fields the editor shows the option of ssh for the same tunnel
+(**Copy** puts it on the clipboard) and how to use it, for example "Open
+http://localhost:8080 in the browser". A port below 1024 gets a note, and
+so does a port of this computer that another program holds already, with
+the name of that program where the system tells it. A tunnel that is
+saved already is refused, and so is a port that is not a number from 1 to
+65535.
+
+### How tunnels run
+
+- A tunnel uses the shared connection of a tab of its session if there is
+  one; else Lotse makes one for its tunnels and keeps it while one of them
+  runs, also after the last tab of the session closed.
+- If ssh needs a password, a passphrase or the answer to a new host key,
+  Lotse asks for it in a dialog that names the session and the station,
+  one question at a time. The answer goes to ssh only. After "Cancel" no
+  password is sent.
+- The tab **Network** of the session dialog lists the tunnels of that
+  session the same way, with **Start when connecting** as its check box.
+  Forwardings that are written in the ssh file of the session
+  (`LocalForward` and the like) are shown there with a note, and **Turn
+  into a Tunnel of Lotse** makes saved tunnels of them; new ones are always
+  made as tunnels of Lotse.
+- Saved tunnels are in `~/.config/lotse/tunnels.toml` (see [the
+  configuration files](configuration.md)). Lotse writes the file as a
+  whole; one that is not valid TOML is reported and never overwritten.
 
 ## Jump hosts
 
@@ -104,9 +129,9 @@ hosts (ProxyJump) along.
   desktop, not for 127.0.0.1, so a stored fingerprint stays that of the
   server. A server that sends the client on to another host is refused, as
   that host would be reached past the gateway.
-- What failed is said, with the station where the way broke: it cannot be
-  reached, it refused the login, it may not or cannot reach the next
-  station or the desktop.
+- What failed is said, with the station where the way broke as far as the
+  messages of ssh tell it: it cannot be reached, it refused the login, it
+  may not or cannot reach the next station or the desktop.
 - Closing the tab ends the forwarding; the connection to the gateway ends
   when no other tab uses it.
 - Through a gateway the password of the desktop is asked for each time and

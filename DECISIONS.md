@@ -3732,3 +3732,59 @@ Each entry: decision, alternatives, reason.
       servers. Not checked: a real browser opening a page, the question
       when none does, the package build (with the closing of the round).
 
+298. **Step 53: guides, troubleshooting, security.**
+    - One page "Guides" (docs/site/guides.md) with the ten guides of the
+      plan as sections, not ten pages: the navigation stays short, and each
+      guide is reached with its anchor. Each guide: the steps, a picture,
+      what happens, and a link to the reference page. "Troubleshooting" and
+      "Security" are pages of their own; they only say what the program and
+      the reference pages say (claims that could not be checked here were
+      left out, for example which settings of a server prevent a shared
+      connection, and the menu of MobaXterm for its export).
+    - The page "Tunnels" (open after step 51) describes the tunnels as they
+      are now: overview, editor, the three kinds with their drawings, how
+      they run. The tab "Network" in "Session types" names jump hosts,
+      tunnels and the gateway; "Record Output" there was a wrong name
+      ("Record the Output").
+    - Pictures: a new UI test `sshd_screenshots_for_guides`, run by
+      `scripts/screenshots.sh guides` under Xvfb, writes ten pictures and
+      the drawings of the three kinds of tunnel in the dark and the light
+      scheme (only the drawing, with its own ground) into
+      docs/site/pictures/. It uses the throwaway HOME of the run, adds a host
+      `app1` to its ~/.ssh/config and two saved tunnels, and writes the
+      notice of the terminal again with example data, as the pictures of
+      the design do; the first try showed the real user and address in the
+      terminal and was taken again. Each picture was looked at. The site has
+      no dark mode, so the page "Tunnels" shows both drawings side by side.
+    - A unit test (`help::tests::bold_names_of_the_guides_are_those_of_the_program`)
+      reads every name in bold in guides.md, troubleshooting.md and
+      tunnels.md and requires it to be a msgid of po/lotse.pot, without the
+      underscore of the key and with "..." as "…". Exceptions, which must
+      each be used: the format names of the export ("Lotse (TOML)", "HTML",
+      "MobaXterm (.mxtsessions)") and the kind "RDP", which are not
+      translated. The test found "RDP" at once; mutation probe: "Start
+      Multiexec" fails it.
+    - README: shorter; the installation details are on the page
+      "Installation", the long feature list in docs/FEATURES.md.
+    - From the review: `ssh-keygen -R NAME` was wrong advice (ssh keeps the
+      key under the host name it connects to, `[HOST]:PORT` for another
+      port); docs/FEATURES.md, where the README points, still said the
+      import from MobaXterm was "Later" and editing, renaming and
+      permissions on the server were "Not planned": brought to 1.4, with
+      rows for editing hosts of ~/.ssh/config, the gateway and the export.
+      Made exact: certificates (every RDP certificate is asked once; for
+      FTPS only one the system does not trust), the copy of ~/.ssh/config
+      (once per file and run, none without a file, included files below
+      ~/.ssh too), the port notes (only for ports of this computer is the
+      program named), the station of a broken way (as far as ssh tells
+      it), the blocks that cannot be edited ("for example"), "HTTP and
+      SOCKS proxies for reaching the server are not offered". "First
+      steps" said that Lotse takes no host arguments and showed
+      `lotse --connect NAME` further down; both now in one sentence. The
+      bold-name test no longer accepts a "…" that the program does not
+      have; the picture test checks the throwaway HOME before it makes a
+      folder.
+    - Not checked: the pages in a browser other than as built by
+      build-site.py (links and anchors are checked there); the guides were
+      not followed by hand against a real server.
+

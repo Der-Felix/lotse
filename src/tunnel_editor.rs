@@ -1008,6 +1008,11 @@ pub mod tests {
             self.usage.label().into()
         }
 
+        /// The drawing of the way, for the pictures of the documentation.
+        pub fn drawing(&self) -> gtk::Widget {
+            self.picture.clone().upcast()
+        }
+
         pub fn purpose_text(&self) -> String {
             self.purpose.label().into()
         }

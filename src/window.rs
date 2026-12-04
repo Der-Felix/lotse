@@ -6759,6 +6759,282 @@ mod tests {
         assert!(done.get());
     }
 
+    /// One widget as it is drawn, with its own ground, into a PNG file: the
+    /// drawings of the tunnel editor.
+    async fn capture_widget(widget: &gtk::Widget, dir: &std::path::Path, name: &str) {
+        sample_names(widget);
+        glib::timeout_future(Duration::from_millis(150)).await;
+        let (width, height) = (widget.width(), widget.height());
+        let scale = widget.scale_factor() as f32;
+        let mut node = None;
+        for _ in 0..50 {
+            let paintable = gtk::WidgetPaintable::new(Some(widget)).current_image();
+            let snapshot = gtk::Snapshot::new();
+            snapshot.scale(scale, scale);
+            paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+            node = snapshot.to_node();
+            if node.is_some() {
+                break;
+            }
+            glib::timeout_future(Duration::from_millis(100)).await;
+        }
+        let node = node.unwrap_or_else(|| panic!("{name}: nothing drawn"));
+        let renderer = widget
+            .native()
+            .and_then(|n| n.renderer())
+            .expect("renderer");
+        let area = gtk::graphene::Rect::new(0.0, 0.0, width as f32 * scale, height as f32 * scale);
+        let texture = renderer.render_texture(&node, Some(&area));
+        let file = dir.join(format!("{name}.png"));
+        texture.save_to_png(&file).expect("png");
+        let size = std::fs::metadata(&file).expect("file").len();
+        assert!(size > 2_000, "{name}: only {size} bytes");
+    }
+
+    /// Run with: scripts/screenshots.sh guides. The pictures of the guides
+    /// (docs/site/guides.md) and the drawings of the three kinds of tunnel
+    /// in the dark and the light color scheme (docs/site/tunnels.md), with
+    /// example names; HOME is the throwaway one of the run.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_screenshots_for_guides() {
+        use crate::store::{Kind, NewSession, SshOptions};
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        let dir = match std::env::var_os("LOTSE_SCREENSHOTS") {
+            Some(dir) => std::path::PathBuf::from(dir),
+            None => glib::home_dir().join("screenshots"),
+        };
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        std::fs::create_dir_all(&dir).expect("dir");
+        // A host of ~/.ssh/config in a folder, and two saved tunnels.
+        let config = home.join(".ssh/config");
+        let old = std::fs::read_to_string(&config).unwrap_or_default();
+        let host = "\nHost app1\n    HostName 192.0.2.10\n    User admin\n    Port 2222\n";
+        std::fs::write(&config, format!("{old}{host}")).expect("config");
+        let sessions = home.join(".config/lotse/sessions.toml");
+        let listed = std::fs::read_to_string(&sessions).unwrap_or_default();
+        let folder = "\n[[folder]]\nname = \"Servers\"\nhosts = [\"app1\"]\n";
+        std::fs::create_dir_all(sessions.parent().expect("dir")).expect("dir");
+        std::fs::write(&sessions, format!("{listed}{folder}")).expect("sessions");
+        let tunnels = home.join(".config/lotse/tunnels.toml");
+        let saved = "[[tunnel]]\nsession = \"reports\"\nname = \"Database\"\nkind = \"local\"\nlisten = 5432\nhost = \"db-01\"\nport = 5432\n\n[[tunnel]]\nsession = \"reports\"\nname = \"Internal pages\"\nkind = \"dynamic\"\nlisten = 1080\n";
+        std::fs::write(&tunnels, saved).expect("tunnels");
+        run_with_ssh(move |window| {
+            let (flag, dir) = (flag.clone(), dir.clone());
+            glib::spawn_future_local(async move {
+                let pause = || glib::timeout_future(Duration::from_millis(400));
+                let capture = |window: Rc<MainWindow>, name: &str| {
+                    let (dir, name) = (dir.clone(), name.to_owned());
+                    async move { super::tests::capture(&window, &dir, &name).await }
+                };
+                let activate = |name: &str, value: Option<glib::Variant>| {
+                    WidgetExt::activate_action(
+                        &window.window,
+                        &format!("win.{name}"),
+                        value.as_ref(),
+                    )
+                    .expect("action");
+                };
+                let close_dialogs = || {
+                    while let Some(dialog) = window.window.visible_dialog() {
+                        dialog.force_close();
+                    }
+                };
+                activate("reload-sessions", None);
+                pause().await;
+
+                // A first session.
+                let web = NewSession {
+                    kind: Kind::Ssh,
+                    name: "web1".into(),
+                    host: "web1.example.com".into(),
+                    user: "admin".into(),
+                    ..NewSession::default()
+                };
+                let dialog = window.new_session();
+                dialog.click_tile(0);
+                dialog.fill(&web);
+                pause().await;
+                capture(window.clone(), "guide-session").await;
+                // Jump hosts.
+                dialog.fill(&NewSession {
+                    ssh: SshOptions {
+                        jump: "bastion.example.com,admin@inner.example.com:2222".into(),
+                        ..SshOptions::default()
+                    },
+                    ..web.clone()
+                });
+                dialog.open_tab("network");
+                pause().await;
+                capture(window.clone(), "guide-jump-hosts").await;
+                dialog.close();
+                pause().await;
+
+                // RDP behind an SSH gateway.
+                let dialog = window.new_session();
+                dialog.click_tile(3);
+                dialog.fill(&NewSession {
+                    kind: Kind::Rdp,
+                    name: "desk".into(),
+                    host: "desk.example.com".into(),
+                    user: "admin".into(),
+                    gateway: vec!["bastion.example.com".into()],
+                    ..NewSession::default()
+                });
+                dialog.open_tab("network");
+                pause().await;
+                capture(window.clone(), "guide-rdp-gateway").await;
+                dialog.close();
+                pause().await;
+
+                // The tunnels: the overview, a database, a SOCKS proxy.
+                let overview = window.show_tunnels().expect("tunnels");
+                pause().await;
+                capture(window.clone(), "guide-tunnels").await;
+                let editor = overview.list().press_edit("Database");
+                pause().await;
+                capture(window.clone(), "guide-tunnel-database").await;
+                editor.close();
+                pause().await;
+                let editor = overview.list().press_edit("Internal pages");
+                pause().await;
+                capture(window.clone(), "guide-tunnel-socks").await;
+                editor.close();
+                pause().await;
+                // The drawings of the three kinds, dark and light.
+                use lotse_core::tunnels::{Kind as Way, Saved, Tunnel};
+                let ways = [
+                    (
+                        "local",
+                        Tunnel {
+                            kind: Way::Local,
+                            listen: 5432,
+                            target: Some(("db-01".into(), 5432)),
+                            bind_all: false,
+                        },
+                    ),
+                    (
+                        "remote",
+                        Tunnel {
+                            kind: Way::Remote,
+                            listen: 8080,
+                            target: Some(("localhost".into(), 3000)),
+                            bind_all: false,
+                        },
+                    ),
+                    (
+                        "socks",
+                        Tunnel {
+                            kind: Way::Dynamic,
+                            listen: 1080,
+                            target: None,
+                            bind_all: false,
+                        },
+                    ),
+                ];
+                for scheme in ["dark", "light"] {
+                    activate("color-scheme", Some(scheme.to_variant()));
+                    pause().await;
+                    for (name, tunnel) in &ways {
+                        let editor = overview
+                            .list()
+                            .edit(Some(Saved::new("reports", tunnel.clone())));
+                        pause().await;
+                        let file = format!("tunnel-{name}-{scheme}");
+                        capture_widget(&editor.drawing(), &dir, &file).await;
+                        editor.close();
+                        pause().await;
+                    }
+                }
+                activate("color-scheme", Some("dark".to_variant()));
+                overview.close();
+                pause().await;
+
+                // A file of the server, changed here: the question.
+                let page = open_shared(&window, "reports").await;
+                platform::unselect(&shown(&page));
+                until("files", || window.shows_sftp()).await;
+                // The notice in the terminal with example data (see
+                // `screenshots`): no label that `capture` reaches.
+                let sample = lotse_core::ssh::Endpoint {
+                    host: "server01.example.com".into(),
+                    user: "admin".into(),
+                    port: 22,
+                };
+                let notice = lotse_core::ssh::connection_notice(&sample, true, Some(&[]));
+                let term = window.selected_terminal().expect("terminal");
+                term.feed(format!("\x1b[H\x1b[2J\x1b[3J{notice}ready\r\n").as_bytes());
+                let browser = window.open.borrow()[1]
+                    .browser
+                    .borrow()
+                    .clone()
+                    .expect("browser");
+                until("listing", || browser.names() == ["sub", "one.txt"]).await;
+                browser.activate_row("one.txt");
+                until("opened", || browser.opened_files().len() == 1).await;
+                glib::timeout_future(Duration::from_millis(800)).await;
+                let copy = browser.opened_files()[0].clone();
+                std::fs::write(&copy, "one, changed\n").expect("write");
+                until("question", || browser.write_back_question().is_some()).await;
+                pause().await;
+                capture(window.clone(), "guide-write-back").await;
+                if let Some(question) = browser.write_back_question() {
+                    question.emit_by_name::<()>("response", &[&"keep"]);
+                }
+                close_dialogs();
+                pause().await;
+
+                // MultiExec: the choice of the terminals.
+                window.open_local_terminal();
+                pause().await;
+                activate("multi-exec", None);
+                pause().await;
+                capture(window.clone(), "guide-multiexec").await;
+                close_dialogs();
+                pause().await;
+
+                // Passing sessions on.
+                window.export_sessions();
+                pause().await;
+                capture(window.clone(), "guide-export").await;
+                close_dialogs();
+                pause().await;
+
+                // A host of ~/.ssh/config, changed: the question before.
+                window.sessions.menu_of(Some("app1"));
+                window.sessions.pick("edit");
+                until("dialog", || {
+                    let dialog = window.session_dialog.borrow().upgrade();
+                    dialog.is_some_and(|d| d.shown().name == "app1")
+                })
+                .await;
+                let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
+                let mut changed = dialog.shown();
+                changed.port = "2200".into();
+                dialog.fill(&changed);
+                dialog.press_save();
+                until("question", || dialog.question().is_some()).await;
+                pause().await;
+                capture(window.clone(), "guide-ssh-config").await;
+                if let Some(question) = dialog.question() {
+                    question.emit_by_name::<()>("response", &[&"cancel"]);
+                    question.force_close();
+                }
+                dialog.close();
+                pause().await;
+
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
     /// The icon themes the symbols are tried with.
     #[derive(Clone, Copy, Debug)]
     enum IconSet {

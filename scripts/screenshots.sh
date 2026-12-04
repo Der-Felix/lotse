@@ -10,16 +10,30 @@
 #   scripts/screenshots.sh gnome     in a GNOME session under Wayland
 #   scripts/screenshots.sh plasma    in a KDE Plasma session under Wayland
 #   scripts/screenshots.sh xvfb      anywhere, under Xvfb, without a desktop
+#   scripts/screenshots.sh guides    the pictures of the guides and the
+#                                    drawings of the tunnels, under Xvfb,
+#                                    into docs/site/pictures/
 #
 # A second argument names the folder instead, for a set to compare:
 #   scripts/screenshots.sh xvfb before   writes docs/design/before/
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = guides ]; then
+    dir=$PWD/docs/site/pictures
+    mkdir -p "$dir"
+    LOTSE_UI_DISPLAY=xvfb LOTSE_SCREENSHOTS=$dir \
+        scripts/ui-test.sh '^window::tests::sshd_screenshots_for_guides$'
+    echo "######"
+    echo "# Pictures in $dir"
+    echo "######"
+    ls "$dir"
+    exit 0
+fi
 case ${1:-} in
     gnome) want=GNOME ;;
     plasma) want=KDE ;;
     xvfb) want= ;;
-    *) echo "Usage: $0 gnome|plasma|xvfb [folder]"; exit 1 ;;
+    *) echo "Usage: $0 gnome|plasma|xvfb [folder], or $0 guides"; exit 1 ;;
 esac
 mode=xvfb
 if [ -n "$want" ]; then

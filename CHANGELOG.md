@@ -29,6 +29,13 @@ published; none of them was uploaded.
   lists say what to do next.
 - The package installs the documentation pages in
   `/usr/share/doc/lotse/html`; building it needs `python3-markdown`.
+- Documentation: ten guides with pictures (the first SSH session, jump
+  hosts, RDP behind an SSH gateway, a database over a local tunnel, a SOCKS
+  proxy for the browser, editing a file of the server, MultiExec, moving
+  from MobaXterm, passing sessions on, editing hosts of `~/.ssh/config`),
+  and the pages "Troubleshooting" and "Security". The page about tunnels
+  describes the new tunnels, with the drawing of each kind. A shorter
+  README.
 
 ### Changed
 - Forwardings in the ssh file of a session are shown in the tab "Network"

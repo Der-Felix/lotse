@@ -60,6 +60,14 @@ keeps F1 (VTE takes the key; not sent in the tests), the package build (at
 the end of the round). Open for step 53: the page "Tunnels" still describes
 the tunnels before step 51 (the "?" of the tunnel dialogs leads there).
 
+Step 53: decision 298. One page with ten guides and pictures, the pages
+"Troubleshooting" and "Security", the page "Tunnels" as the tunnels are
+now, a shorter README. The pictures come from a UI test under Xvfb
+(`scripts/screenshots.sh guides`); a unit test checks the names in bold
+against the texts of the program. Checked: the site builds with every link
+and anchor, the pictures were looked at, the unit test with a mutation.
+Not checked: the guides followed by hand against real servers.
+
 ## Round 1.3.0 (steps 47 to 50)
 
 Step 47: decision 290. Several jump hosts as an ordered list in the tab

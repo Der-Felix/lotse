@@ -46,6 +46,13 @@ They need `xvfb`, `dbus`, `openssh-server`, `openssh-sftp-server` and
 `breeze-icon-theme` (the symbols are checked with Adwaita, Breeze and
 without any icon theme).
 
+The pictures of these pages are taken the same way, with example names:
+`scripts/screenshots.sh guides` writes those of the guides and the
+drawings of the tunnels into `docs/site/pictures/`. A change of the program
+that one of them shows takes them again. The names in bold in the guides
+must be texts of the program; a unit test checks them against
+`po/lotse.pot`.
+
 ## Rules for changes
 
 - Code, comments, commit messages and the texts of the interface are in

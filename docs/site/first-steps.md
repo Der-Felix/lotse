@@ -3,7 +3,8 @@
 ## Starting Lotse
 
 Lotse is a single instance: starting it again raises the existing window. It
-takes no host or file arguments.
+takes no host or file arguments; a session of the tree is opened with
+`lotse --connect NAME` (see [below](#opening-a-session-from-the-command-line)).
 
 The window opens with one local terminal tab. The sidebar shows the session
 tree. Without any favorites or folders it is empty and offers the next

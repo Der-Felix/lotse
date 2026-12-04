@@ -317,6 +317,65 @@ pub mod tests {
         used
     }
 
+    /// The names in bold in the guides are those of the program: each is a
+    /// text of po/lotse.pot, without the underscore of its key and with
+    /// "..." as "…". The names of file formats and of the kind RDP are not
+    /// translated.
+    #[test]
+    fn bold_names_of_the_guides_are_those_of_the_program() {
+        const NOT_TRANSLATED: &[&str] =
+            &["Lotse (TOML)", "HTML", "MobaXterm (.mxtsessions)", "RDP"];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let pot = std::fs::read_to_string(root.join("po/lotse.pot")).expect("lotse.pot");
+        let plain = |text: &str| text.replace('_', "").replace("...", "\u{2026}");
+        let mut texts = HashSet::new();
+        let mut current: Option<String> = None;
+        for line in pot.lines() {
+            let quoted = |line: &str| {
+                let inner = line.trim().trim_start_matches('"').trim_end_matches('"');
+                inner.replace("\\\"", "\"").replace("\\n", "\n")
+            };
+            if let Some(rest) = line.strip_prefix("msgid ") {
+                current = Some(quoted(rest));
+            } else if line.starts_with('"') {
+                if let Some(text) = current.as_mut() {
+                    text.push_str(&quoted(line));
+                }
+            } else if let Some(text) = current.take() {
+                texts.insert(plain(&text));
+            }
+        }
+        assert!(
+            texts.contains("Start MultiExec"),
+            "the catalog was not read"
+        );
+        let mut used = HashSet::new();
+        let mut wrong = Vec::new();
+        for page in ["guides.md", "troubleshooting.md", "tunnels.md"] {
+            let text = std::fs::read_to_string(root.join("docs/site").join(page)).expect(page);
+            let mut parts = text.split("**");
+            parts.next();
+            while let (Some(bold), Some(_)) = (parts.next(), parts.next()) {
+                let name = plain(&bold.split_whitespace().collect::<Vec<_>>().join(" "));
+                if NOT_TRANSLATED.contains(&name.as_str()) {
+                    used.insert(name);
+                    continue;
+                }
+                // A name may leave out the "…" of the program, not add one.
+                let known = texts.contains(&name) || texts.contains(&format!("{name}\u{2026}"));
+                if !known {
+                    wrong.push(format!("{page}: {name}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "not a text of the program: {wrong:?}");
+        assert_eq!(
+            used.len(),
+            NOT_TRANSLATED.len(),
+            "an exception that is not used"
+        );
+    }
+
     #[test]
     fn slugs_are_those_of_python_markdown() {
         let mut used = HashSet::new();

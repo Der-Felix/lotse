@@ -47,12 +47,14 @@ kinds that need them:
 - **Terminal** (SSH, telnet, serial): a font and colors for this session
   instead of those of the settings, and a folder: every tab of the session is
   then recorded into a new file there (`lotse-SESSION-DATE-TIME.log`), as
-  "Record Output" does by hand. Empty, the default, means no recording. A
+  "Record the Output" does by hand. Empty, the default, means no recording. A
   recording holds what is typed and shown as plain text.
-- **Network** (SSH): jump host and port forwardings. A `ProxyCommand` that
-  you wrote into the file by hand is shown there, marked "set by hand", and
-  kept as it is; the dialog sets no jump host next to it. HTTP and SOCKS
-  proxies are planned for later.
+- **Network**: for SSH the jump hosts in order and the tunnels of the
+  session (see [tunnels and jump hosts](tunnels.md)); for RDP and VNC the
+  SSH gateway in order. A `ProxyCommand` that you wrote into the file by
+  hand is shown there, marked "set by hand", and kept as it is; the dialog
+  sets no jump host next to it. HTTP and SOCKS proxies for reaching the
+  server are not offered.
 - **Bookmark**: name, folder in the tree, a symbol and favorite.
 
 "OK" saves, "Cancel" closes. Editing a session opens the same dialog; the kind

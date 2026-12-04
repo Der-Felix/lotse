@@ -4,6 +4,7 @@
 index
 installation
 first-steps
+guides
 session-types
 file-browser
 tunnels
@@ -11,5 +12,7 @@ multiexec
 import
 configuration ../FORMATS.md
 shortcuts
+troubleshooting
+security
 limits
 contributing

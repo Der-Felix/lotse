@@ -2320,6 +2320,11 @@ pub mod tests {
             out
         }
 
+        /// The question whether to write a changed copy back, while shown.
+        pub fn write_back_question(&self) -> Option<adw::AlertDialog> {
+            self.0.opened.question.borrow().clone()
+        }
+
         /// The names of the entries, without the row "..".
         pub fn names(&self) -> Vec<String> {
             let rows = self.rows();
