@@ -8,7 +8,7 @@ use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::{gio, glib};
 use lotse_core::gateway::{self, Gateway};
@@ -61,6 +61,20 @@ pub struct Login {
     pub term: Rc<dyn Terminal>,
     /// Its ssh has ended.
     pub ended: Rc<Cell<bool>>,
+    /// When the terminal last showed something new.
+    changed: Rc<Cell<Option<Instant>>>,
+}
+
+impl Login {
+    /// Waits until the terminal has shown something since `since`, at most
+    /// `most`. VTE shows what it is fed a little later, and later still when
+    /// the computer is busy.
+    pub async fn shown_since(&self, since: Instant, most: Duration) {
+        let end = Instant::now() + most;
+        while self.changed.get().is_none_or(|at| at < since) && Instant::now() < end {
+            glib::timeout_future(Duration::from_millis(20)).await;
+        }
+    }
 }
 
 impl Link {
@@ -135,17 +149,27 @@ impl Link {
     }
 
     pub fn set_login(&self, widget: &gtk::Widget, term: Rc<dyn Terminal>) -> Rc<Login> {
+        let changed: Rc<Cell<Option<Instant>>> = Rc::default();
+        let at = changed.clone();
+        term.connect_activity(Box::new(move || at.set(Some(Instant::now()))));
         let login = Rc::new(Login {
             widget: widget.clone(),
             term,
             ended: Rc::default(),
+            changed,
         });
         self.login.replace(Some(login.clone()));
         login
     }
 
     pub fn forget_login(&self) {
-        self.login.take();
+        // Its ssh ignores the hangup of the terminal (`keep_on_hangup`): a
+        // login that still runs is ended here, with its ProxyCommand.
+        if let Some(login) = self.login.take() {
+            if !login.ended.get() {
+                login.term.end_process();
+            }
+        }
     }
 
     /// The local port of the forwarding, while it stands.
@@ -264,5 +288,5 @@ pub fn login_command(
     let mut command = platform::ssh().command(target, Some(control_dir));
     command.argv.insert(1, "-N".to_owned());
     command.title = gateway.label();
-    command
+    platform::ssh().keep_on_hangup(command)
 }

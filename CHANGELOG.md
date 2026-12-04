@@ -28,6 +28,11 @@ published; none of them was uploaded.
   tunnels of Lotse only.
 - The tunnel dialog of an SSH tab is replaced by the overview.
 
+### Fixed
+- A login to an SSH gateway that worked could be reported as failed, with
+  an empty reason, when the computer was busy: the hangup of its terminal
+  ended the connection that ssh had just put into the background.
+
 ## [1.3.0] - 2026-12-03
 
 Jump hosts in order, hosts of `~/.ssh/config` edited in place, and

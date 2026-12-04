@@ -38,6 +38,16 @@ opened; a question while Lotse has no window; Lotse killed with SIGKILL
 (the holder ends when its input closes, as tried by hand, so the connection
 ends after ControlPersist); the dialogs in the Wayland session (Xvfb only).
 
+After step 51: decision 296. A login to an SSH gateway that worked was
+taken for a failed one when the computer was busy (the hangup of the login
+terminal ended the connection that ssh had just put into the background).
+Closing the tab ends a login that still runs, with its ProxyCommand; the
+proxies of a connection that went into the background stay.
+Checked: the gateway test beside a fresh build, 6 of 6 (before: 17 of 24
+failed), the tests of gateways and ways of jump hosts, no process of a
+login left after its tab closed. Not checked: a password asked while the
+tab closes; macOS and Windows, where the command stays as it is.
+
 ## Round 1.3.0 (steps 47 to 50)
 
 Step 47: decision 290. Several jump hosts as an ordered list in the tab

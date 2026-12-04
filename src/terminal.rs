@@ -99,4 +99,9 @@ pub trait Terminal {
 
     /// Called when the process has ended, but not if it could not be started.
     fn connect_ended(&self, f: Box<dyn Fn()>);
+
+    /// Ends the process that was started, with the processes of its group,
+    /// while it runs. Once it has ended, nothing is sent: what is left of
+    /// its group stays.
+    fn end_process(&self);
 }

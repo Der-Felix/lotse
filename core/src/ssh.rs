@@ -299,6 +299,14 @@ pub trait Launcher: Sync {
         self.command(target, control_dir)
     }
 
+    /// A login in a terminal whose ssh ends as soon as its connection went
+    /// into the background (`-N` with ControlPersist): the connection must
+    /// not die of the hangup of that terminal, which can reach it before it
+    /// has left the terminal's session.
+    fn keep_on_hangup(&self, command: Command) -> Command {
+        command
+    }
+
     /// Once, before anything else: ends and removes what a previous run left
     /// behind, unless another instance is running. Blocking.
     fn start_up(&self) {}

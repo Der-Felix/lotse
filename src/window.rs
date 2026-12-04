@@ -265,6 +265,8 @@ const CHECK_TIME: Duration = Duration::from_secs(3);
 const LOAD_INTERVAL: Duration = Duration::from_secs(5);
 /// How long that may take.
 const LOAD_TIME: Duration = Duration::from_secs(4);
+/// How long the notice of a way through SSH may take to be shown, at most.
+const NOTICE_TIME: Duration = Duration::from_secs(2);
 
 type SettingsChange = Box<dyn Fn(&mut Settings)>;
 
@@ -2086,7 +2088,13 @@ impl MainWindow {
                     // The way, before ssh asks anything; not part of what
                     // ssh says.
                     let notice = lotse_core::chain::notice(link.gateway.stations(), &link.target());
+                    let fed = Instant::now();
                     term.feed(notice.as_bytes());
+                    // Recorded from below the notice, once it is shown.
+                    login.shown_since(fed, NOTICE_TIME).await;
+                    if link.is_closed() {
+                        return;
+                    }
                     term.start_output();
                     let ended = login.ended.clone();
                     term.connect_ended(Box::new(move || ended.set(true)));
@@ -2106,6 +2114,11 @@ impl MainWindow {
             let check = platform::ssh().check_command(&path);
             let mut asked = 0;
             loop {
+                // Read before the check: with ControlPersist, ssh ends once
+                // its connection went into the background, which may happen
+                // while the check runs. Ended before the check and still no
+                // connection: the login failed.
+                let ended = login.ended.get();
                 let alive = match check.clone() {
                     Some(argv) => io::run(io::succeeds(argv, CHECK_TIME))
                         .await
@@ -2118,7 +2131,7 @@ impl MainWindow {
                 if link.is_closed() {
                     return;
                 }
-                if login.ended.get() {
+                if ended {
                     let said = login.term.take_output(true).unwrap_or_default();
                     link.forget_login();
                     let later = link.gateway.stations()[1..].to_vec();
@@ -6951,10 +6964,26 @@ mod tests {
                 })
                 .await;
                 assert!(link.login().is_some(), "{:?}", tab.message_text());
+                // The processes of that login: its ssh, which ignores the
+                // hangup of the terminal, and the ProxyCommand of "waiting".
+                let sshd = std::env::var("LOTSE_TEST_SSHD").expect("sshd");
+                let left = || {
+                    let all = std::fs::read_dir("/proc").expect("proc");
+                    all.flatten().any(|p| {
+                        let line = std::fs::read(p.path().join("cmdline")).unwrap_or_default();
+                        let env = std::fs::read(p.path().join("environ")).unwrap_or_default();
+                        let ours = String::from_utf8_lossy(&env).contains(&sshd);
+                        let line = String::from_utf8_lossy(&line);
+                        ours && (line.contains("\0waiting\0") || line == "sleep\x0030\0")
+                    })
+                };
+                until("login runs", left).await;
                 let page = window.tabs.selected_page().expect("page");
                 window.tabs.close_page(&page);
                 assert!(link.is_closed());
                 assert!(link.login().is_none());
+                // None of them is left.
+                until("login ended", || !left()).await;
                 glib::timeout_future(Duration::from_secs(2)).await;
                 assert!(link.local_port().is_none());
                 assert!(!link.is_busy(), "the attempt still runs");

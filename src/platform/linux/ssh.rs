@@ -54,6 +54,15 @@ impl Launcher for OpenSsh {
         outliving(ssh::command(target, control_dir), Errors::File(errors))
     }
 
+    fn keep_on_hangup(&self, mut command: Command) -> Command {
+        // A SIGHUP that is ignored stays ignored in ssh and in the
+        // connection that it forks, as for the proxy of a way (`proxy_command`).
+        let mut argv = vec!["env".to_owned(), "--ignore-signal=HUP".to_owned()];
+        argv.append(&mut command.argv);
+        command.argv = argv;
+        command
+    }
+
     fn start_up(&self) {
         let Ok(dir) = prepare_control_dir(LinuxPaths.runtime()) else {
             return;
@@ -500,6 +509,15 @@ fn shell_quote(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_that_goes_into_the_background_ignores_the_hangup() {
+        let command = OpenSsh.command(&Target::alias("t"), None);
+        let kept = OpenSsh.keep_on_hangup(command.clone());
+        assert_eq!(kept.argv[..2], ["env", "--ignore-signal=HUP"]);
+        assert_eq!(kept.argv[2..], command.argv[..]);
+        assert_eq!((kept.title, kept.env), (command.title, command.env));
+    }
 
     #[test]
     fn jump_hosts_become_a_proxy_that_outlives_the_terminal() {

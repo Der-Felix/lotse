@@ -3551,5 +3551,84 @@ Each entry: decision, alternatives, reason.
       CPU load): the tab said "The login to the SSH gateway nowhere failed:"
       with Lotse's own frame of the way instead of ssh's words. The code of
       that login is the one of 1.3.0, unchanged in this step: VTE reports
-      the end of ssh before the terminal has shown what ssh wrote last. Mended
-      in a commit of its own after this step (decision 296).
+      the end of ssh before the terminal has shown what ssh wrote last.
+      (That guess was wrong; the cause that was found, and the mend, are in
+      decision 296.)
+
+296. **A gateway login that succeeded was taken for a failed one.**
+    - Found by the acceptance run of step 51 (decision 295):
+      `sshd_gateway_failures_are_told_apart` failed while a build ran beside
+      it. With a fresh build of the workspace beside it, 17 of 24 runs of
+      the code without the mend failed (some of them with probes); without
+      a build beside it, 11 of 11 passed (one of them with all cores busy
+      with loops of the shell).
+    - The way to the cause, with probes in a copy that was put back each
+      time: the text that Lotse read from the login terminal was empty (once
+      only Lotse's own frame of the way); the terminal had not been resized;
+      `ssh -O check` took 10 to 20 ms, not the 3 s it may take. In the
+      failing case the socket of the connection was there, but `ssh -O
+      check` was refused and no ssh process held it; the log of the test
+      sshd said "Accepted publickey" and right after it "Connection reset
+      by peer".
+    - Cause: the login to a gateway runs `ssh -N` with ControlPersist in a
+      terminal. ssh forks the connection into the background and then
+      ends; the connection leaves the session of the terminal only a moment
+      after the fork (daemon). When the computer is busy, the end of the
+      first ssh, the leader of that session, hangs up the terminal before
+      that, and the hangup kills the new connection. Its socket stays
+      behind; Lotse saw ssh end without a connection and said the login had
+      failed, with what ssh had not written.
+    - Mended: the login runs as `env --ignore-signal=HUP ssh -N ...`
+      (`Launcher::keep_on_hangup`, on Linux; the default leaves the command
+      as it is). A SIGHUP that is ignored stays ignored in ssh and in what
+      it forks, as for the proxy of a way of jump hosts (decision 290).
+      With a build beside it, 6 of 6 runs passed; mutation probe: without
+      it (and with the two changes below), 2 of 4 failed again; these 4 are
+      part of the 24 above.
+    - Two more changes on that code, found on the way and kept because
+      each one closes a gap of its own:
+      - Whether ssh has ended is read before the check of the connection,
+        not after it: the first ssh also ends normally once the connection
+        went into the background, and if that happened while the check ran,
+        a login that worked was taken for a failed one. Reasoned from the
+        code, not seen in a run.
+      - The recording of what ssh writes begins once the terminal shows the
+        frame of the way (at most 2 seconds): VTE showed it about 100 ms
+        after it was fed (measured in six logins of two tests), so the
+        recording began above the frame and held it as well; with nothing
+        from ssh, the frame was read as what ssh said. A tab closed during
+        that wait starts no login.
+    - Review: with the hangup ignored, closing the tab no longer ended a
+      login that still ran (VTE hangs up its terminal when it goes): ssh
+      and its ProxyCommand ran on, a login with a key would have left a
+      connection behind, and ssh asking for a password would have read
+      from a terminal that is gone. Now the terminal keeps the number of
+      the process it started (`Terminal::end_process`), and `forget_login`
+      ends it with its group (SIGTERM) while that process itself still runs
+      (`waitid` with WNOWAIT, which only looks and leaves the waiting to
+      VTE). Once it has ended, its group is left alone: the second look of
+      the review found that the proxies of a way of several stations, which
+      a connection put into the background still uses, stay in that group.
+      The connection itself has a session of its own. A process whose start
+      is reported after `end_process` is ended then. Unit test
+      `a_child_runs_until_it_has_ended`; the case of the proxies itself (a
+      tab closed in the moment after its connection of several stations
+      went into the background) has no UI test.
+    - New unit test `a_login_that_goes_into_the_background_ignores_the_hangup`
+      in src/platform/linux/ssh.rs. New in
+      `sshd_gateway_closed_while_logging_in`: the processes of the login
+      (ssh for "waiting" and its ProxyCommand `sleep 30`, found in /proc by
+      the environment of the run) are seen before the tab closes and are
+      gone after it. A first version without the check before closing
+      passed with `end_process` left out as well, probably because it
+      looked before ssh had started. With it, the mutation probe fails at
+      "login ended". No test assertion was changed.
+    - The full acceptance run (138 UI tests) failed once at
+      `sshd_symbols_without_icon_theme` ("VNC tab: ... draws nothing", the
+      symbols of a VNC tab not drawn yet); alone it passed, as did the 13
+      after it. Not of this change (no terminal, no gateway there); kept
+      as open.
+    - Not mended here, not of this kind: `sshd_tunnels_of_each_kind_carry_
+      data_without_a_tab` failed 3 times in 23 runs (decision 295). Its
+      connection is started without a terminal, so no hangup reaches it.
+

@@ -26,6 +26,11 @@ struct VteTerminal {
     quiet: Rc<Cell<bool>>,
     /// The row of the cursor when the last process was started.
     started: Cell<c_long>,
+    /// The process that was started, until it has ended.
+    child: Rc<Cell<Option<i32>>>,
+    /// `end_process` was called: a process whose start is reported later is
+    /// ended then.
+    ending: Rc<Cell<bool>>,
 }
 
 /// Where the recording of the output stands. The terminal counts the rows of
@@ -250,12 +255,17 @@ pub fn create_terminal(look: &Look) -> (gtk::Widget, Rc<dyn Terminal>) {
     terminal.set_vexpand(true);
     terminal.search_set_wrap_around(true);
     let scroller = gtk::ScrolledWindow::builder().child(&terminal).build();
+    let child: Rc<Cell<Option<i32>>> = Rc::default();
+    let ended = child.clone();
+    terminal.connect_child_exited(move |_, _| ended.set(None));
     let this = Rc::new(VteTerminal {
         widget: terminal.downgrade(),
         pattern: RefCell::default(),
         recording: RefCell::default(),
         quiet: Rc::default(),
         started: Cell::default(),
+        child,
+        ending: Rc::default(),
     });
     this.set_look(look);
     (scroller.upcast(), this)
@@ -301,6 +311,35 @@ fn reap(pid: glib::Pid) {
     }
 }
 
+/// Ends a process that this terminal started, with its group, while that
+/// process itself runs. VTE starts it as the leader of a session and group
+/// of its own. Once it has ended, the rest of its group is left alone: the
+/// proxies of a connection that ssh put into the background stay in it.
+fn end_group(pid: i32) {
+    if pid > 1 && runs(pid) {
+        // SAFETY: kill(2) on the group of a child of this program.
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+        }
+    }
+}
+
+/// Whether a child of this program runs: it has not ended, and was not
+/// waited for (then its number may be another process's). Only looks; the
+/// one who waits for it (VTE) still does.
+fn runs(pid: i32) -> bool {
+    let Ok(id) = libc::id_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: a zeroed siginfo_t is valid; waitid(2) with WNOWAIT and
+    // WNOHANG neither waits nor reaps.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        libc::waitid(libc::P_PID, id, &mut info, flags) == 0 && info.si_pid() == 0
+    }
+}
+
 fn directory(terminal: &vte4::Terminal) -> Option<Directory> {
     Directory::parse_claim(&terminal.current_directory_uri()?)
 }
@@ -316,6 +355,8 @@ impl Terminal for VteTerminal {
             .collect();
         let env: Vec<&str> = env.iter().map(String::as_str).collect();
         let weak = self.widget.clone();
+        let (child, ending) = (self.child.clone(), self.ending.clone());
+        ending.set(false);
         if let Some((_, row)) = self.with(|terminal| terminal.cursor_position()) {
             self.started.set(row);
         }
@@ -331,8 +372,13 @@ impl Terminal for VteTerminal {
                 gtk::gio::Cancellable::NONE,
                 move |result| {
                     if let Ok(pid) = result {
+                        if ending.get() {
+                            end_group(pid.0);
+                        }
                         if weak.upgrade().is_none() {
                             reap(pid);
+                        } else if !ending.get() {
+                            child.set(Some(pid.0));
                         }
                     }
                     on_result(result.map(|_| ()).map_err(|err| err.to_string()));
@@ -531,6 +577,13 @@ impl Terminal for VteTerminal {
     fn connect_ended(&self, f: Box<dyn Fn()>) {
         self.with(|terminal| terminal.connect_child_exited(move |_, _status| f()));
     }
+
+    fn end_process(&self) {
+        self.ending.set(true);
+        if let Some(pid) = self.child.take() {
+            end_group(pid);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -538,6 +591,29 @@ pub mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::*;
+
+    #[test]
+    fn a_child_runs_until_it_has_ended() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("sleep");
+        let pid = i32::try_from(child.id()).expect("pid");
+        assert!(runs(pid));
+        // Ended, not yet waited for: no longer running, and still there.
+        // SAFETY: kill(2) on a child of this test.
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while runs(pid) {
+            assert!(std::time::Instant::now() < end, "still runs");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        // Only looked at: the one who waits still gets it.
+        assert!(child.wait().is_ok());
+        assert!(!runs(pid));
+    }
 
     fn wait_until(what: &str, done: impl Fn() -> bool) {
         let context = glib::MainContext::default();
