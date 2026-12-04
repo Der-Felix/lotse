@@ -176,6 +176,11 @@ for pair in "Cargo.toml:$cargo_version" "meson.build:$meson_version" \
         die "version mismatch: debian/changelog has $upstream, ${pair%%:*} has '${pair#*:}'"
 done
 grep -q "^## \[$upstream\]" CHANGELOG.md || die "CHANGELOG.md has no section [$upstream]"
+# The translations name the version too (po/update-po.sh writes it).
+for po in po/lotse.pot po/*.po; do
+    grep -qx "\"Project-Id-Version: lotse $upstream\\\\n\"" "$po" ||
+        die "$po does not say Project-Id-Version: lotse $upstream; run po/update-po.sh"
+done
 echo "Version $version ($distribution), tag $tag"
 
 if [ -n "$(git status --porcelain)" ]; then

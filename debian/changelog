@@ -16,6 +16,10 @@ lotse (1.4.0-1) trixie; urgency=medium
       computer is busy.
     - A tunnel started right after its port was typed no longer fails with
       "Port ... is in use already.".
+    - The note for VNC in the session dialog recommends the SSH gateway.
+  * debian/copyright: the licence written as GPL-3.0-or-later (was
+    GPL-3.0+); the MobaXterm test data, Cargo.lock and the public key of
+    the APT repository are CC0-1.0.
   * Build-Depends: python3:any, python3-markdown (the documentation pages).
 
  -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Fri, 04 Dec 2026 14:10:00 +0100

@@ -1692,9 +1692,9 @@ impl NewSessionDialog {
             self.pages.set_visible_child_name(BOOKMARK);
         }
         let hint = match kind {
-            Kind::Vnc => {
-                gettext("VNC is usually not encrypted. Use it through an SSH tunnel where you can.")
-            }
+            Kind::Vnc => gettext(
+                "VNC is usually not encrypted. Use it through an SSH gateway (tab \"Network\") where you can.",
+            ),
             Kind::Ftp => gettext("Without encryption, FTP sends the password as plain text."),
             Kind::Telnet => gettext("Telnet is not encrypted."),
             _ => String::new(),

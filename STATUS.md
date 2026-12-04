@@ -84,7 +84,12 @@ the part about VNC on the page of the session types, which still described
 the tunnel dialog of 1.3; the pictures of docs/design/after taken anew
 under Xvfb (scripts/screenshots.sh xvfb after) and those of the guides
 (scripts/screenshots.sh guides, unchanged), looked at for example data
-only; scripts/check-public.sh found nothing.
+only; scripts/check-public.sh found nothing. Package 1.4.0-1 built on the
+Dev-VM from a fresh clone of b7c9333 (`~/src/lotse_1.4.0-1_amd64.deb` with
+dbgsym, lintian without a message), not installed (no sudo here), not
+tagged, not pushed. It has the same version as the release but not the
+later commits of the release preparation (SPDX lines, VNC note); the
+package that is published is built by scripts/release.sh from the tag.
 
 ## Round 1.3.0 (steps 47 to 50)
 

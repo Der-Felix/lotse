@@ -46,6 +46,10 @@ Tunnels without a terminal tab, help in the program, and guides.
   with a note, and can be turned into tunnels of Lotse; new ones are made as
   tunnels of Lotse only.
 - The tunnel dialog of an SSH tab is replaced by the overview.
+- The note in the session dialog for VNC recommends the SSH gateway (tab
+  "Network") instead of an SSH tunnel.
+- Every file of the source names its license (`GPL-3.0-or-later`) in an
+  SPDX line, or in `REUSE.toml` where it cannot carry one.
 
 ### Fixed
 - A tunnel started right after its port was typed in the editor could fail

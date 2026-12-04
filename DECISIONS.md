@@ -4073,3 +4073,33 @@ Each entry: decision, alternatives, reason.
       of `-d`. Not taken as the main path: the dry run of the same commit
       did that already, and the workflow does the same split (-B, then
       -d -T -P).
+
+305. **The rest of round 1.4.0.** (point 4 of the release preparation)
+    - Project-Id-Version: po/update-po.sh reads the version of Cargo.toml
+      (`[workspace.package]`, the same sed as release.sh) and gives it to
+      xgettext (`--package-name`, `--package-version`) for lotse.pot and,
+      as msgmerge keeps the header of a translation, writes it into each
+      po file. release.sh stops when lotse.pot or a po file names another
+      version, as it does for Cargo.toml, meson, metainfo and changelogs.
+      Alternative: set it in the build only. Not taken: the files in git
+      would still say 1.2.1. Probe: the check of release.sh on the tree
+      (1.4.0 found in both files) and with 1.4.1 (refused).
+    - Running update-po.sh showed six strings without translation: the
+      notes of release 1.4.0 in the metainfo, added in the commit of the
+      version without update-po.sh. Translated now, with the new VNC note:
+      975 of 975, msgfmt --check clean. Most lines of the diff of the po
+      files are the line numbers of the sources, which moved with the SPDX
+      lines.
+    - The note of the session dialog for VNC said "Use it through an SSH
+      tunnel where you can."; the documentation recommends the gateway
+      since 1.4.0. Now: "VNC is usually not encrypted. Use it through an
+      SSH gateway (tab "Network") where you can." German: "VNC ist meist
+      unverschlüsselt. Nutzen Sie es nach Möglichkeit über ein SSH-Gateway
+      (Tab „Netzwerk“)." No test reads that note; the picture
+      docs/design/after/4-dialog-vnc.png, taken anew under Xvfb
+      (scripts/screenshots.sh xvfb after), shows it. The other pictures of
+      that run differ only in what moves (the time in the status bar, the
+      text cursor of the start page) and were kept as taken.
+    - STATUS.md names the package 1.4.0-1 of b7c9333 in ~/src; CHANGELOG
+      and debian/changelog of 1.4.0 name the VNC note and the licence
+      lines (the version stays 1.4.0, nothing was published).

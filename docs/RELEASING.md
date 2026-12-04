@@ -104,9 +104,10 @@ Nothing reaches GitHub before step 9. First, in that shell:
 
 3. **The check of the version and of the tree.** The version in
    Cargo.toml (`[workspace.package]`), meson.build, the newest `<release>`
-   of the metainfo, debian/changelog (not UNRELEASED) and a section
-   `## [VERSION]` in CHANGELOG.md must agree; scripts/release.sh stops if
-   they do not. Then:
+   of the metainfo, debian/changelog (not UNRELEASED), a section
+   `## [VERSION]` in CHANGELOG.md and `Project-Id-Version` of po/lotse.pot
+   and the po files (written by `po/update-po.sh` from Cargo.toml) must
+   agree; scripts/release.sh stops if they do not. Then:
 
         scripts/check-public.sh -r -p "$patterns"
         git status --short
