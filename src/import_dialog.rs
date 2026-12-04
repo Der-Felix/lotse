@@ -86,8 +86,13 @@ pub fn read(path: &std::path::Path, source: Source) -> Result<Parsed, String> {
     if bytes.len() as u64 > MAX_FILE {
         return Err(gettext("The file is too large."));
     }
+    // A page of HTML is told by what it holds, whichever import was chosen
+    // (decision 294).
+    if lotse_core::mobaxterm::is_html(&bytes) {
+        return lotse_core::exchange::parse_page(&bytes);
+    }
     match source {
-        Source::MobaXterm => Ok(lotse_core::mobaxterm::parse_any(&bytes)),
+        Source::MobaXterm => Ok(lotse_core::mobaxterm::parse(&bytes)),
         Source::Lotse => {
             let text = String::from_utf8(bytes).map_err(|_| gettext("The file is not UTF-8."))?;
             lotse_core::exchange::parse(&text)

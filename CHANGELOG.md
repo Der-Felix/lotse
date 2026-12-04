@@ -39,6 +39,10 @@ published; none of them was uploaded.
 - The import from MobaXterm also reads a page of HTML with `mobaxterm:`
   links, such as the one MobaXterm exports, without running its script.
 - The symbol number of MobaXterm is kept from an import for an export back.
+- Export as a page of HTML: folders and sessions for a browser, links that
+  start SSH and RDP sessions in MobaXterm (check box "Insert links for
+  MobaXterm"), and the sessions of Lotse in it, which both imports read
+  again without loss.
 - Simple hosts of `~/.ssh/config` go into the export (check box "Include
   hosts of ~/.ssh/config", on by default) and become sessions of Lotse when
   imported.

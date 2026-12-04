@@ -269,9 +269,59 @@ pub fn export(
     targets: &[Target],
     folders: &[Vec<String>],
 ) -> Exported {
+    let (chosen, left_out, changed) = gather(home, config_dir, targets);
+    file_of(home, config_dir, &chosen, folders, left_out, changed)
+}
+
+/// What the export as a page of HTML wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportedPage {
+    pub text: String,
+    pub left_out: Named,
+    pub changed: Named,
+    /// The number of links for MobaXterm on the page.
+    pub links: usize,
+}
+
+/// The page of HTML for these sessions and folders, with the file of Lotse
+/// in it, and links for MobaXterm where `links` (decision 294). Blocking.
+pub fn export_page(
+    home: &Path,
+    config_dir: &Path,
+    targets: &[Target],
+    folders: &[Vec<String>],
+    links: bool,
+) -> ExportedPage {
+    let (chosen, left_out, changed) = gather(home, config_dir, targets);
+    let file = file_of(home, config_dir, &chosen, folders, left_out, changed);
+    let sessions: Vec<NewSession> = chosen.into_iter().map(|c| c.session).collect();
+    let page = crate::page::write(&file.text, &sessions, folders, links);
+    let mut changed = file.changed;
+    for (name, what) in page.link_notes {
+        let text = gettext("its link for MobaXterm {what}").replace("{what}", &what);
+        changed.push((name, text));
+    }
+    for (name, reason) in page.without_link {
+        let text = gettext("no link for MobaXterm: {reason}").replace("{reason}", &reason);
+        changed.push((name, text));
+    }
+    ExportedPage {
+        text: page.text,
+        left_out: file.left_out,
+        changed,
+        links: page.links,
+    }
+}
+
+fn file_of(
+    home: &Path,
+    config_dir: &Path,
+    chosen: &[Chosen],
+    folders: &[Vec<String>],
+    left_out: Named,
+    mut changed: Named,
+) -> Exported {
     let tree = sessions::load(home, config_dir);
-    let mut left_out = Vec::new();
-    let mut changed = Vec::new();
     let mut document = DocumentMut::new();
     document.insert(MARK, value(VERSION));
     let mut folder_tables = ArrayOfTables::new();
@@ -287,10 +337,7 @@ pub fn export(
         document.insert("folder", Item::ArrayOfTables(folder_tables));
     }
     let mut session_tables = ArrayOfTables::new();
-    let (chosen, gathered_left_out, gathered_changed) = gather(home, config_dir, targets);
-    left_out.extend(gathered_left_out);
-    changed.extend(gathered_changed);
-    for Chosen { session, tunnels } in &chosen {
+    for Chosen { session, tunnels } in chosen {
         let name = session.name.clone();
         if !session.ssh.key_file.is_empty() {
             changed.push((name.clone(), gettext("without its key file")));
@@ -442,6 +489,32 @@ pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&temporary);
     }
     written
+}
+
+/// Reads a page of HTML: the file of Lotse on it where it holds one (its
+/// links are then not read, decision 294), else the forms of MobaXterm.
+pub fn parse_page(bytes: &[u8]) -> Result<Parsed, String> {
+    let text = String::from_utf8_lossy(bytes);
+    match crate::page::data(&text) {
+        Some(found) => {
+            let found = std::str::from_utf8(bytes)
+                .map_err(|_| gettext("The file is not UTF-8."))
+                .and(found)?;
+            // The lines named are those of the page, also in an error: the
+            // file is read as if it stood where it stands.
+            let before = text[..found.start].matches('\n').count();
+            let mut parsed = parse(&("\n".repeat(before) + &found.file))?;
+            let outside = format!("{}{}", &text[..found.from], &text[found.to..]);
+            if outside.contains("mobaxterm:") {
+                let note = gettext(
+                    "The page holds sessions of Lotse; its links for MobaXterm are not read in addition.",
+                );
+                parsed.note(1, note);
+            }
+            Ok(parsed)
+        }
+        None => Ok(crate::mobaxterm::parse_html(bytes)),
+    }
 }
 
 /// Reads an exported file. A session that cannot be used is left out and

@@ -5,6 +5,7 @@ core/src/gateway.rs
 core/src/import.rs
 core/src/manage.rs
 core/src/mobaxterm.rs
+core/src/page.rs
 core/src/plain.rs
 core/src/remote.rs
 core/src/server_load.rs

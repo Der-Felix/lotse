@@ -80,6 +80,26 @@ beyond the sample, in particular one with umlauts in names (the sample is
 ASCII; which encoding MobaXterm writes its page in is not known, see
 decision 293); the dialog in the Wayland session (Xvfb only).
 
+Steps 49 and 50, the page: decision 294. Export as a page of HTML with
+links for MobaXterm (check box) and the file of Lotse in it; both imports
+read such a page, the file of Lotse first.
+
+Checked on the Dev-VM: unit tests (escaping of all five characters, the
+links equal to those of MobaXterm's own page, the file on the page equal
+to the export of Lotse, three sessions read and not six, lines of the
+page); under Xvfb: the format and the box for links, the report, the page
+read through "Import from MobaXterm". Mutation probes as in decision 294.
+
+Not checked (page): a click on a link in a browser with MobaXterm (no
+Windows here); the look of the page in a browser (only its text is
+tested).
+
+Open point: **a link scheme "lotse:"** (step 50, not built, as asked). A
+link that starts a session of Lotse from a page would carry the same risk
+as the links of MobaXterm: a click starts a connection, with its command at
+the start, from any page that holds one. Wanted later, and if so, with a
+question before it connects?
+
 ## Publication (branch main, without history)
 
 Step 44: decision 287. The tree is searched and cleaned for publication;

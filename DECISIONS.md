@@ -3151,3 +3151,74 @@ Each entry: decision, alternatives, reason.
       `ssh_config_hosts_are_edited_and_deleted`, not by a full run.
     - Mutation probes: `.` and then `-` left unencoded in a link both fail
       `the_links_are_those_of_the_page_of_mobaxterm`.
+294. **Steps 49 and 50: one page of HTML as the third format of the export.**
+    - The maintainer's approval of step 49, point 1: no export in the dtree
+      form of MobaXterm; steps 49 and 50 get one export of HTML together.
+      Step 50 as planned: `<meta name="generator" content="Lotse VERSION">`
+      and the file of Lotse, escaped, in a hidden `<pre id="lotse-sessions">`;
+      no link scheme "lotse:".
+    - The page (core/src/page.rs): no script, no file besides it, UTF-8, the
+      look of DESIGN.md in an inline style (window ground, text, secondary
+      text, the colors of the kinds). A nested list of folders (in the order
+      of the dialog, with those above them) and sessions: kind, name, `user@
+      host:port`, comment. Per SSH and RDP session a plain link
+      `<a href="mobaxterm:...">` with the line of decision 293, every byte
+      but letters and digits as `%XX`, while "Insert links for MobaXterm" is
+      checked (on at first; the box can be used only with the format
+      "HTML"). A session that has no line for MobaXterm gets no link and is
+      named ("no link for MobaXterm: ..."). Then the file that the export of
+      Lotse writes for the same sessions, character for character, escaped.
+    - Every value on the page is escaped: `&`, `<`, `>`, `"` and `'` as
+      `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`. Test
+      `every_value_is_escaped_and_read_back` with all five in a name, a
+      folder and a comment, and `</pre>` in the file. Mutation probes: the
+      file not escaped, and `'` not escaped, each fail it.
+    - The format choice is "Lotse (TOML)", "HTML", "MobaXterm
+      (.mxtsessions)", as asked. Hosts of ~/.ssh/config go along as in the
+      other formats (decision 293).
+    - The report after a page with links names their number and the risk:
+      a click starts the session in MobaXterm with its command at the start,
+      so the page should go only to people who may start them.
+    - Import: a file that is a page of HTML is told by what it holds,
+      whichever import was chosen (both file filters take `.html` and
+      `.htm`): the file of Lotse where the page holds one, else the forms of
+      MobaXterm (decision 293). Where it holds the file of Lotse, its links
+      are not read in addition, which a note in the preview says. The lines
+      named are those of the page. A file cut off before `</pre>` is not
+      read. Test `the_page_holds_the_links_of_mobaxterm_and_the_file_of_lotse`:
+      the three sample sessions imported, then exported as a page, give the
+      very links of MobaXterm's own page (tests/fixtures/mobaxterm/
+      sample.html); the file on the page is the file of Lotse; read again,
+      three sessions, not six. UI test `sessions_are_exported_and_imported_
+      again`, extended: the box for links only with "HTML", the report
+      naming the links, the generator, the link of GiteaPublic as in
+      MobaXterm's page, a page with the box unchecked without any link and
+      without the note in the report, the page read through "Import from
+      MobaXterm" with the sessions of Lotse.
+    - core/src/page.rs is entered in po/POTFILES.in.
+    - From the review (ACCEPT with findings), mended before the commit: the
+      file is found by `id="lotse-sessions"` in any quotes and case, so
+      that a page saved again by a browser (`hidden=""`) is still read; a
+      page with the generator of Lotse but without the file is refused
+      instead of read through its links. A file with an error names the
+      line of the page (it is read with as many empty lines before it as
+      stand before it on the page), tested with an error in the line of
+      `lotse-sessions`. What a link lacks (key file, forwardings, X11 and
+      so on) is named in the report as for the file of MobaXterm ("its
+      link for MobaXterm without its key file"). The note about links not
+      read looks only outside the file. Left as it is: no `lang` on the
+      page, whose texts follow the language of the program. The follow-up
+      review found the first version of the search by id taking a value
+      that reads like it (a comment "see id=lotse-sessions") and refusing
+      Lotse's own page; now only start tags `<pre ...>` are looked at,
+      whose `<` no value on the page can hold, and the first with the id
+      counts. Tests: such a comment and name in `page.rs` and through
+      `parse_page`; probe: the search of before fails the test. A `<pre`
+      inside a tag already read is skipped, so that a crafted page of many
+      `<pre ` before one `>` is read in linear time (third review; test
+      with 400 000 of them under two seconds). These last two changes were
+      checked by fmt, clippy, build, the unit tests, the wasm check,
+      msgfmt and `sessions_are_exported_and_imported_again`, not by a full
+      run.
+    - No test assertion of before was changed.
+

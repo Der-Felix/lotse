@@ -250,8 +250,15 @@ MobaXterm.
   the list. Header: "Cancel" left, "Import" right (suggested). The end is a
   report in an alert.
 - Export: the same kind of dialog with folders and sessions as check boxes,
-  indented by depth; a folder checks what lies below it. Sessions of
-  ~/.ssh/config are dimmed and cannot be checked. "Export…" asks for the file.
+  indented by depth; a folder checks what lies below it. Above the list:
+  the format ("Lotse (TOML)", "HTML", "MobaXterm (.mxtsessions)"), "Include
+  hosts of ~/.ssh/config" and "Insert links for MobaXterm" (usable for HTML
+  only). Hosts of ~/.ssh/config that are not a simple block are dimmed and
+  cannot be checked. "Export…" asks for the file; where something was left
+  out or changed, a report in an alert follows, the number left out first.
+- The exported page of HTML has the colors of the window (ground, text,
+  secondary text, accent for links) and the colors of the kinds as small
+  labels; no script, the style inline.
 - Start page: a heading "Bring sessions along" with "Import from MobaXterm…"
   and "Import Sessions…" below the recent sessions.
 

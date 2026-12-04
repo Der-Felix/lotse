@@ -18,6 +18,10 @@
   it, not even the name of a key file. Simple hosts of `~/.ssh/config` go
   along while "Include hosts of ~/.ssh/config" is checked; on the other
   computer they become sessions of Lotse.
+- **As a page:** choose "HTML" as the format. The page lists folders and
+  sessions for a browser, with links that start a session in MobaXterm
+  (switch them off with "Insert links for MobaXterm"); it also holds the
+  sessions of Lotse, which "Import Sessions…" reads again without loss.
 - **To MobaXterm:** choose "MobaXterm (.mxtsessions)" as the format in the
   export dialog. SSH and RDP sessions are written with host, port, user,
   command, jump hosts, gateway, symbol and comment. What MobaXterm cannot

@@ -570,6 +570,83 @@ mod tests {
         }
     }
 
+    /// The page of HTML: its links are those of MobaXterm's own page, the
+    /// file of Lotse on it gives the sessions without loss and wins over
+    /// the links (decision 294).
+    #[test]
+    fn the_page_holds_the_links_of_mobaxterm_and_the_file_of_lotse() {
+        let profile = Profile::new("page");
+        let parsed = crate::mobaxterm::parse(SAMPLE);
+        profile.import(&parsed, Choice::Skip);
+        let (entries, _) = exchange::entries(&profile.0, &profile.config());
+        let targets: Vec<Target> = entries.into_iter().map(|e| e.target).collect();
+        assert_eq!(targets.len(), 3);
+        let folders = vec![vec!["DMZ".to_owned()]];
+        let page = exchange::export_page(&profile.0, &profile.config(), &targets, &folders, true);
+        assert!(page.left_out.is_empty(), "{:?}", page.left_out);
+        assert_eq!(page.links, 3);
+        let theirs = String::from_utf8(
+            include_bytes!("../../tests/fixtures/mobaxterm/sample.html").to_vec(),
+        )
+        .expect("ascii");
+        let links = |text: &str| -> Vec<String> {
+            let mut found: Vec<String> = text
+                .split(['\'', '"'])
+                .filter(|part| part.starts_with("mobaxterm:"))
+                .map(str::to_owned)
+                .collect();
+            found.sort();
+            found
+        };
+        assert_eq!(links(&page.text), links(&theirs));
+        // The file on the page is the file of Lotse for the same sessions.
+        let file = exchange::export(&profile.0, &profile.config(), &targets, &folders);
+        let data = crate::page::data(&page.text).expect("data").expect("whole");
+        assert_eq!(data.file, file.text);
+        let from_page = exchange::parse_page(page.text.as_bytes()).expect("page");
+        let from_file = exchange::parse(&file.text).expect("file");
+        let sessions = |parsed: &Parsed| -> Vec<NewSession> {
+            parsed.sessions.iter().map(|c| c.session.clone()).collect()
+        };
+        // Three sessions, not three more from the links.
+        assert_eq!(sessions(&from_page), sessions(&from_file));
+        assert_eq!(from_page.folders, from_file.folders);
+        assert_eq!(from_page.notes.len(), 1, "{:?}", from_page.notes);
+        // The lines named are those of the page.
+        let line = from_page.sessions[0].line.expect("line");
+        let at = page.text.lines().nth(line - 1).expect("line of the page");
+        assert_eq!(at, "[[session]]", "{line}");
+        // A comment that reads like the id of the file is read back whole.
+        let mut odd = profile.read(&targets[0]);
+        odd.extras.comment = "see id=lotse-sessions".into();
+        manage::update(&profile.0, &profile.config(), &targets[0], &odd).expect("update");
+        let odd_page =
+            exchange::export_page(&profile.0, &profile.config(), &targets, &folders, true);
+        let read = exchange::parse_page(odd_page.text.as_bytes()).expect("page");
+        assert_eq!(read.sessions.len(), 3);
+        assert!(
+            read.sessions
+                .iter()
+                .any(|c| c.session.extras.comment == "see id=lotse-sessions")
+        );
+        // A broken file names its line on the page.
+        let broken = page
+            .text
+            .replace("lotse-sessions = 1", "lotse-sessions = 1 1");
+        let at = broken
+            .lines()
+            .position(|l| l.contains("lotse-sessions = 1 1"))
+            .expect("line")
+            + 1;
+        let error = exchange::parse_page(broken.as_bytes()).expect_err("broken");
+        assert!(error.contains(&format!("line {at}")), "{at}: {error}");
+        // Without links, none; MobaXterm's page itself is read as before.
+        let plain = exchange::export_page(&profile.0, &profile.config(), &targets, &folders, false);
+        assert!(!plain.text.contains("mobaxterm:") && plain.links == 0);
+        let read = exchange::parse_page(theirs.as_bytes()).expect("theirs");
+        assert_eq!(read.sessions.len(), 3);
+    }
+
     #[test]
     fn the_sample_of_mobaxterm_is_imported_into_an_empty_profile() {
         let profile = Profile::new("sample");

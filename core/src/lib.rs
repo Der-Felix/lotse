@@ -17,6 +17,7 @@ pub mod import;
 pub mod manage;
 pub mod masters;
 pub mod mobaxterm;
+pub mod page;
 pub mod pattern;
 pub mod plain;
 pub mod platform;

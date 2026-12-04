@@ -2304,6 +2304,8 @@ impl MainWindow {
             ImportSource::Lotse => {
                 filter.set_name(Some(&gettext("Sessions exported by Lotse")));
                 filter.add_suffix("toml");
+                filter.add_suffix("html");
+                filter.add_suffix("htm");
             }
         }
         let filters = gio::ListStore::new::<gtk::FileFilter>();
@@ -10373,6 +10375,63 @@ mod tests {
         );
         assert!(!String::from_utf8_lossy(&bytes).contains("web1="));
         export.close_report();
+        settle(200);
+
+        // As a page of HTML with links (decision 294); the box for links
+        // only for the page. Read again, the file of Lotse on it counts.
+        *window.export_dialog.borrow_mut() = std::rc::Weak::new();
+        window.export_sessions();
+        wait_until("export", || {
+            window.export_dialog.borrow().upgrade().is_some()
+        });
+        let export = window.export_dialog.borrow().upgrade().expect("export");
+        assert!(!export.links_offered());
+        export.set_format(crate::export_dialog::Format::Html);
+        assert!(export.links_offered());
+        let file = home.join("exported.html");
+        export.write_to(file.clone());
+        wait_until("report", || export.report().is_some());
+        let report = export.report().expect("report");
+        assert!(report.contains("Links for MobaXterm: "), "{report}");
+        let page = std::fs::read_to_string(&file).expect("page");
+        assert!(page.contains("<meta name=\"generator\" content=\"Lotse "));
+        assert!(page.contains("<pre id=\"lotse-sessions\" hidden>"));
+        let theirs = include_str!("../tests/fixtures/mobaxterm/sample.html");
+        let link = theirs
+            .split('\'')
+            .find(|part| part.starts_with("mobaxterm:GiteaPublic"))
+            .expect("link");
+        assert!(page.contains(&format!("href=\"{link}\"")), "{page}");
+        export.close_report();
+        settle(200);
+        // Without links, none, and the report does not name them.
+        *window.export_dialog.borrow_mut() = std::rc::Weak::new();
+        window.export_sessions();
+        wait_until("export", || {
+            window.export_dialog.borrow().upgrade().is_some()
+        });
+        let plain = window.export_dialog.borrow().upgrade().expect("export");
+        plain.set_format(crate::export_dialog::Format::Html);
+        plain.set_links(false);
+        let without = home.join("without-links.html");
+        plain.write_to(without.clone());
+        wait_until("report", || plain.report().is_some());
+        let report = plain.report().expect("report");
+        assert!(!report.contains("Links for MobaXterm"), "{report}");
+        let text = std::fs::read_to_string(&without).expect("page");
+        assert!(!text.contains("mobaxterm:") && text.contains("GiteaPublic"));
+        plain.close_report();
+        settle(200);
+        window.import_file(file, ImportSource::MobaXterm);
+        let third = import_dialog_of(&window, Some(&again));
+        let names: Vec<String> = third.shown().into_iter().map(|(n, _, _)| n).collect();
+        assert!(names.contains(&"web1".to_owned()), "{names:?}");
+        assert_eq!(
+            names.iter().filter(|n| *n == "GiteaPublic").count(),
+            1,
+            "{names:?}"
+        );
+        third.close();
         settle(200);
         window.window.close();
         settle(200);

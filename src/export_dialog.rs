@@ -27,16 +27,18 @@ type Done = Box<dyn Fn(Result<usize, String>, Vec<(String, String)>, Vec<(String
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Lotse,
+    Html,
     MobaXterm,
 }
 
 impl Format {
-    pub const ALL: [Self; 2] = [Self::Lotse, Self::MobaXterm];
+    pub const ALL: [Self; 3] = [Self::Lotse, Self::Html, Self::MobaXterm];
 
     fn label(self) -> String {
         match self {
             // Names of formats, not translated.
             Self::Lotse => "Lotse (TOML)".to_owned(),
+            Self::Html => "HTML".to_owned(),
             Self::MobaXterm => "MobaXterm (.mxtsessions)".to_owned(),
         }
     }
@@ -45,6 +47,7 @@ impl Format {
     pub fn file_name(self) -> &'static str {
         match self {
             Self::Lotse => "lotse-sessions.toml",
+            Self::Html => "lotse-sessions.html",
             Self::MobaXterm => "lotse-sessions.mxtsessions",
         }
     }
@@ -58,6 +61,8 @@ pub struct Outcome {
     /// MobaXterm: a session without comment was written in a form that is
     /// assumed, not tested.
     pub assumed_comment: bool,
+    /// HTML: the number of links for MobaXterm on the page.
+    pub links: usize,
 }
 
 /// The report after an export: the number of sessions left out first.
@@ -76,6 +81,11 @@ pub fn report_text(written: usize, outcome: &Outcome) -> String {
             text += &format!("\n- {name}: {what}");
         }
     }
+    if outcome.links > 0 {
+        text += "\n\n";
+        text += &gettext("Links for MobaXterm: {count}. A click on one starts the session in MobaXterm, with its command at the start; share the page only with people who may start them.")
+            .replace("{count}", &outcome.links.to_string());
+    }
     if outcome.assumed_comment {
         text += "\n\n";
         text += &gettext(
@@ -92,6 +102,8 @@ pub struct ExportDialog {
     format: gtk::DropDown,
     /// Hosts of ~/.ssh/config go along.
     include_config: gtk::CheckButton,
+    /// HTML: links for MobaXterm on the page.
+    links: gtk::CheckButton,
     report: RefCell<Option<adw::AlertDialog>>,
     export: gtk::Button,
     /// Everything but the header bar.
@@ -174,12 +186,22 @@ impl ExportDialog {
             .build();
         config_row.add_prefix(&include_config);
         config_row.set_activatable_widget(Some(&include_config));
+        let links = gtk::CheckButton::builder()
+            .active(true)
+            .valign(gtk::Align::Center)
+            .build();
+        let links_row = adw::ActionRow::builder()
+            .title(gettext("Insert links for MobaXterm"))
+            .build();
+        links_row.add_prefix(&links);
+        links_row.set_activatable_widget(Some(&links));
         let options = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["boxed-list"])
             .build();
         options.append(&format_row);
         options.append(&config_row);
+        options.append(&links_row);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.add_css_class("export");
         content.append(&note);
@@ -226,6 +248,7 @@ impl ExportDialog {
             folders: folder_checks,
             format,
             include_config,
+            links,
             report: RefCell::default(),
             export,
             content: scrolled.clone().upcast(),
@@ -252,6 +275,13 @@ impl ExportDialog {
                 }
             });
         }
+        // The links belong to the page only.
+        let shown = links_row.clone();
+        let set_links = move |format: &gtk::DropDown| {
+            shown.set_sensitive(Format::ALL.get(format.selected() as usize) == Some(&Format::Html));
+        };
+        set_links(&this.format);
+        this.format.connect_selected_notify(set_links);
         let weak = Rc::downgrade(&this);
         this.include_config.connect_toggled(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -369,6 +399,7 @@ impl ExportDialog {
     pub fn write_to(self: &Rc<Self>, path: PathBuf) {
         let (targets, folders) = self.chosen();
         let format = self.chosen_format();
+        let links = self.links.is_active();
         // Nothing changes while it is written.
         self.dialog.set_can_close(false);
         self.content.set_sensitive(false);
@@ -383,7 +414,18 @@ impl ExportDialog {
                         let outcome = Outcome {
                             left_out: exported.left_out,
                             changed: exported.changed,
-                            assumed_comment: false,
+                            ..Outcome::default()
+                        };
+                        (exported.text.into_bytes(), outcome)
+                    }
+                    Format::Html => {
+                        let exported =
+                            exchange::export_page(&home, &config_dir, &targets, &folders, links);
+                        let outcome = Outcome {
+                            left_out: exported.left_out,
+                            changed: exported.changed,
+                            links: exported.links,
+                            ..Outcome::default()
                         };
                         (exported.text.into_bytes(), outcome)
                     }
@@ -394,6 +436,7 @@ impl ExportDialog {
                             left_out: exported.left_out,
                             changed: exported.changed,
                             assumed_comment: exported.empty_comment,
+                            ..Outcome::default()
                         };
                         if let Some(reason) = exported.error {
                             return (Err(reason), outcome);
@@ -416,7 +459,8 @@ impl ExportDialog {
             this.dialog.set_can_close(true);
             let worth = !outcome.left_out.is_empty()
                 || !outcome.changed.is_empty()
-                || outcome.assumed_comment;
+                || outcome.assumed_comment
+                || outcome.links > 0;
             match written {
                 Ok(count) if worth => this.show_report(&report_text(count, &outcome)),
                 _ => {
@@ -518,6 +562,16 @@ impl ExportDialog {
         self.format.set_selected(index as u32);
     }
 
+    pub fn set_links(&self, on: bool) {
+        self.links.set_active(on);
+    }
+
+    /// Whether the check box for links can be used: for a page only.
+    pub fn links_offered(&self) -> bool {
+        let row = self.links.ancestor(adw::ActionRow::static_type());
+        row.is_some_and(|row| row.is_sensitive())
+    }
+
     pub fn set_include_config(&self, on: bool) {
         self.include_config.set_active(on);
     }
@@ -554,12 +608,14 @@ mod tests {
             ],
             changed: vec![("keyed".into(), "without its key file".into())],
             assumed_comment: true,
+            links: 2,
         };
         let text = report_text(3, &outcome);
         assert!(text.starts_with("Left out: 2\n- switch: "), "{text}");
         assert!(text.contains("Sessions exported: 3"), "{text}");
         assert!(text.contains("- keyed: without its key file"), "{text}");
         assert!(text.contains("Not tested"), "{text}");
+        assert!(text.contains("Links for MobaXterm: 2."), "{text}");
         let none = report_text(1, &Outcome::default());
         assert!(none.starts_with("Left out: 0\n"), "{none}");
         assert!(!none.contains("Not tested"));

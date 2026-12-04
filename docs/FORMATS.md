@@ -554,6 +554,20 @@ file, ProxyCommand, forwardings, X11, agent, compression, keepalive,
 terminal look and recording. A session without comment is written as
 `#0# #-1`; that MobaXterm reads this is assumed, not tested.
 
+## Exported page of HTML
+
+The format "HTML" of the export writes one page, by default
+`lotse-sessions.html`, without script and without any file besides it: a
+nested list of the folders and sessions (kind, name, where it goes,
+comment). While "Insert links for MobaXterm" is checked, every SSH and RDP
+session is a link to `mobaxterm:` and its line, as on MobaXterm's own page;
+a click starts the session in MobaXterm, with its command at the start.
+The page carries `<meta name="generator" content="Lotse VERSION">` and the
+exported file of Lotse (below) for the same sessions, escaped, in
+`<pre id="lotse-sessions" hidden>`. Both imports read such a page: the file
+of Lotse on it, not its links. A page without it is read as a page of
+MobaXterm.
+
 ## Exported sessions
 
 Tools, "Export Sessions…" writes the chosen sessions and folders into one
