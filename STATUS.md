@@ -7,6 +7,18 @@ Step 44: decision 287. The tree is searched and cleaned for publication;
 maintainer's address is a placeholder until set in `packaging/identity`.
 Commit hashes below name commits of the archive in the private Gitea.
 
+Step 45: decision 288. A short README and the documentation site in
+docs/site/, built by scripts/build-site.py (python3-markdown). Checked here:
+the build of all 12 pages, the probes (raw HTML inline and as a block, a
+word in angle brackets, a heading that does not exist, a picture from
+another server: each stops the build), and three pages looked at in Firefox
+without a display (--headless --screenshot). Not checked: the site on
+GitHub Pages itself, other browsers, the links to GitHub (they lead into a
+repository that is still empty). The installation pages describe the APT
+repository and the releases as step 46 builds them (older versions kept,
+the key in /etc/apt/keyrings/, debug symbols and a signed SHA256SUMS in
+each release); until the first release neither exists, and the pages say so.
+
 ## Correction round 1.2.1 (branch m6-layout)
 
 Findings of the user's window test under KDE Plasma (Wayland, Breeze);

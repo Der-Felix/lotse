@@ -8,7 +8,7 @@ version; details may differ between its editions.
 
 Four classes for Lotse:
 
-- **There**: in Lotse 1.0, with the limits named in README.md.
+- **There**: in Lotse 1.0, with the limits named in docs/site/limits.md.
 - **Later**: worth having and possible within the rules of the project
   (CLAUDE.md); not built yet.
 - **Not needed on Linux**: MobaXterm brings it because Windows lacks it, or

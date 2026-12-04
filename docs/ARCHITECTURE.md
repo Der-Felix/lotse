@@ -411,8 +411,9 @@ certificate by trust on first use in Lotse's own store; no password reuse on
 redirection; clipboard only with the focus and by profile mode. CF_DIB data is
 parsed with every size checked.
 
-**Clipboard data.** See above. The README warns that a server in use can read
-the local clipboard while its image has the focus.
+**Clipboard data.** See above. The user documentation
+(docs/site/session-types.md) warns that a server in use can read the local
+clipboard while its image has the focus.
 
 **Command lines.** Targets with a leading `-`, whitespace or shell
 metacharacters are refused (`core/src/ssh.rs`, `Target::parse_plain`), and the

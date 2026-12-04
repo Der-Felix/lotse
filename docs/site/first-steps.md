@@ -1,0 +1,263 @@
+# First steps
+
+## Starting Lotse
+
+Lotse is a single instance: starting it again raises the existing window. It
+takes no host or file arguments.
+
+The window opens with one local terminal tab. The sidebar shows the session
+tree. Without any favorites or folders it is empty and offers a button that
+lists the hosts of `~/.ssh/config`. The same switch is in "Settings": "Show
+hosts from ~/.ssh/config".
+
+At the start Lotse creates only its directory for control sockets,
+`$XDG_RUNTIME_DIR/lotse/`, with a lock file. It writes other files only when
+you change a setting, create a session, accept an RDP certificate, keep a
+tunnel, or drag files out of the SFTP browser.
+
+## The window
+
+From top to bottom: the title bar with the window buttons, the toolbar, the
+sidebar next to the tabs, and a status bar.
+
+The toolbar has one button per function, each with a colored symbol and its
+text: **Session** (the dialog for a new session), **Tools**, **View**,
+**Split**, **MultiExec**, **Tunneling**, **Settings** and, at the right,
+**Help** (keyboard shortcuts, about Lotse). Split and MultiExec stay pressed
+while two tabs are shown or while input goes to several terminals; pressed
+again, they end it. "View" sets the sidebar, the size of the toolbar (large
+symbols above the text, or compact beside it; `toolbar` in settings.toml),
+how the view is split and the color scheme.
+
+### Sidebar and session tree
+
+At the left edge of the window is a rail of vertical tabs: **Sessions**,
+**Tools** and **Sftp**. The double arrow above them collapses and expands the
+sidebar (also Ctrl+Shift+B); a tab chosen while it is collapsed opens it.
+"Sftp" is there only while the selected tab is a connected SSH session (see
+"The SFTP browser"). "Tools" lists the tools of Lotse, each a row with its
+symbol: ping and port check of the selected session, opening all sessions of
+the selected folder, the symbol of a folder, tunnels, a new SSH key, find
+and record in the terminal, MultiExec, import and export.
+
+The session view has the quick-connect field on top (see [Quick connect](#quick-connect)),
+then a filter field and these parts:
+
+- **Favorites**: the hosts named in `favorites` in
+  `~/.config/lotse/sessions.toml`, and sessions that are marked as favorite
+  themselves.
+- **User sessions**, the top node of the tree: the folders of
+  `sessions.toml`, nested to any depth, with the number of hosts in each. Sessions created in Lotse and RDP profiles name their
+  own folder. A session without any place is listed below the folders.
+- **SSH configuration**: all hosts of `~/.ssh/config`, read-only. This section
+  is off by default (Settings).
+
+Each row shows the symbol of its kind (SSH, SFTP, FTP, RDP, VNC, telnet or a
+serial line), the name, and a green dot while a tab to that host is connected.
+A session can have a symbol of its own instead (Linux, Windows, database,
+web, network, container, star: "Bookmark" in its dialog); folders are shown
+in the colors of the icon theme and can get one of these symbols too
+("Tools", "Symbol of the Selected Folder…"). The symbols are Lotse's own
+drawings; an overview is in [the overview of the symbols](https://github.com/Der-Felix/lotse/blob/main/docs/design/icons-sheet.png). A double click or
+Enter opens the host in a new tab. The filter matches names and host names.
+
+The tree is read when the window opens. "Refresh" in Settings or
+Ctrl+Shift+R reads the files again. Problems in the files are shown as one
+line below the tree, with a tooltip.
+
+A click with the right mouse button on a row, or the menu key, opens its menu:
+
+- On a session: "Edit…", "Duplicate", "Move to Folder…" and "Delete…". Editing
+  opens the dialog with what the session file says; what you added to the file
+  by hand stays. Hosts that come from `~/.ssh/config` can only be moved, since
+  Lotse never changes that file; moving lists them in `sessions.toml`.
+- On a folder: "New Session Here…", "New Folder…", "Rename Folder…" and
+  "Delete Folder…". Deleting a folder deletes no session: they move one folder
+  up.
+- On the free area: a new session or folder at the top.
+
+Deleting asks first. A stored RDP password is not removed with its profile: it
+belongs to host and user, and another profile may use it. Remove it with the
+password manager of your desktop.
+
+`sessions.toml` holds folders and favorites. You can write it by hand; the
+menu of the tree changes it and keeps your comments:
+
+    favorites = ["web1", "rds1"]
+
+    [[folder]]
+    name = "Databases"
+    hosts = ["db1", "db2"]
+
+    [[folder.folder]]
+    name = "Test"
+    hosts = ["db-test"]
+
+A name in it means an SSH alias first, then an RDP profile (by file name or
+by its `name`). `rdp:NAME` always means the profile.
+
+### Quick connect
+
+The entry above the session tree (Ctrl+Shift+L, which opens the sidebar and
+its view Sessions if needed) accepts:
+
+- `host`, `user@host`, `user@host:port`, also with `ssh://` in front. An IPv6
+  address with a port needs brackets: `[2001:db8::1]:2222`. `host` may be an
+  alias from `~/.ssh/config`.
+- `rdp://host`, `rdp://user@host:port`, `rdp://DOMAIN\user@host`.
+- `rdp://NAME`, where NAME is an RDP profile (see [RDP](session-types.md#rdp)).
+- `telnet://host` or `telnet://host:port` (see [Telnet and serial lines](session-types.md#telnet-and-serial-lines)).
+- `serial:/dev/ttyUSB0` or `serial:/dev/ttyUSB0:115200`: 8 data bits, no
+  parity, one stop bit, no flow control. Other settings need a stored session.
+- `sftp://host`, `sftp://user@host:port`: a tab with the files only.
+- `ftps://user@host:port` and `ftp://user@host:port` (see [FTP and FTPS](session-types.md#ftp-and-ftps)).
+- `vnc://host` or `vnc://host:port`, port 5900 by default (see [VNC](session-types.md#vnc)).
+
+Input with a leading `-`, spaces, slashes or shell metacharacters is refused,
+because such values could reach a shell through a `ProxyCommand`. This also
+refuses `DOMAIN\user` for SSH; such a login needs a `Host` entry with `User`.
+
+While you type, a list suggests SSH aliases and RDP profiles. Up and Down
+select, Enter takes the suggestion, Escape closes the list.
+
+### Opening a session from the command line
+
+    lotse --connect NAME
+
+opens the session NAME in a tab, as the session tree names it: an SSH alias,
+the name of an RDP profile or of another session, or its kind and file name,
+such as `rdp:office` or `telnet:switch` (the same names as in
+`sessions.toml`). If Lotse runs already, the session opens in its window. An
+unknown name is reported on standard error, and the exit status is 1.
+
+### Tools
+
+The "Tools" menu of the toolbar works on what is selected in the session tree.
+The same helpers are at the end of the menu of a row: "Ping" and "Check Port"
+for a session (greyed out for a serial line), "Open All Sessions" for a folder.
+
+- **Ping the Selected Session**: four pings to the host of the session, with
+  the number of answers and the average time. For SSH sessions the host is
+  what `ssh -G` says, so aliases and `HostName` apply; `ProxyJump` does not
+  (the ping goes straight to the host).
+- **Check the Port of the Selected Session**: opens a TCP connection to the
+  port of the session and closes it again at once; nothing is sent. Open,
+  closed (refused) or no answer within 5 seconds.
+- **Open All Sessions of the Selected Folder**: every session of the folder
+  and of its folders, each once, in the order of the tree. From 11 sessions
+  on, Lotse asks first.
+- **Generate SSH Key…**: makes a key pair with `ssh-keygen` (Ed25519, RSA
+  4096 or ECDSA 521), by default in the first free `~/.ssh/id_TYPE`,
+  `id_TYPE_2`, ... An existing file is never replaced. The passphrase goes to
+  `ssh-keygen` through a pipe (Lotse is its askpass program), never in an
+  argument, a file or the environment; a key that was to have a passphrase
+  but opens without one is deleted again. The dialog then shows the public
+  key to copy.
+
+### Tabs
+
+Each tab has the symbol of its kind, a title and a close button. The "+" after
+the last tab opens a local terminal (the program in `$SHELL`).
+
+The first tab, with a house, is the start page: a quick connect field, the
+buttons "New session" and "Local terminal", and the sessions opened last from
+the tree or the start page as tiles (kept in
+`~/.local/state/lotse/recent.toml`). It is shown when the last tab closes; a
+tab that is chosen or opened leaves it.
+
+The title of a tab is the target for SSH, the profile name for RDP and "Local"
+for a local shell; a title set by the shell appears only as a tooltip.
+
+A local tab closes when its shell ends. SSH and RDP tabs stay open after the
+end and show why, so that the last output or the error can be read. Both then
+offer "Connect again", which starts the session again in the same tab.
+
+A terminal tab whose output changes while another tab is shown has its title
+in bold and in the accent color until it is selected.
+
+### Terminal
+
+The "Tools" menu of the toolbar has entries for the terminal tab that is
+shown; the colors and the font are under "Settings".
+
+- **Find…** (Ctrl+Shift+F) opens a bar below the terminal. It looks for the
+  text as typed, upper and lower case counting as the same, in everything the
+  terminal still holds (10,000 lines). Enter and "Earlier" go towards older
+  output, "Later" towards newer; Escape closes the bar.
+- **Record the Output / Stop** writes what the terminal shows from then on
+  into a file that you choose, as plain text without colors, until you stop it,
+  close the tab or end Lotse. A bar above the terminal names the file while it
+  is written. An existing file is replaced, as the file chooser asks, and
+  keeps its permissions; a new one can be read by you alone. What the
+  recording does not do:
+  - Lines are written once they are complete, a moment after they appeared.
+    What you type at a password prompt does not appear unless the program
+    shows it.
+  - The screen of a full-screen program (an editor, `less`, `top`) is not
+    recorded; the recording goes on when the program ends. If you stop the
+    recording while such a program runs, its screen can be at the end of the
+    file.
+  - The terminal does not say whether a full-screen program is running. While
+    it holds less than one screen of output (a new tab, or after `clear`,
+    which erases the earlier output), Lotse can only tell by a line it
+    remembers. When that line is gone, it waits: the lines are written once
+    more than a screen of output is there, or when the recording stops. What
+    is erased or leaves the screen in a burst before that is not recorded:
+    the line of the `clear` command itself, lines between two `clear`
+    commands with little output in between, and all but the last screen of a
+    long output right after `clear`. The file then says "[Lotse: output may
+    be missing here]". A recording begun on an empty terminal starts writing
+    in the same way.
+  - A recording that is started inside a full-screen program goes on, when
+    the program ends, with the screen that comes back, which shows what was
+    there before; the file has the same note.
+  - A line that a program changes after it was complete (a progress display
+    that goes up again) is recorded as it first was.
+  - If more is written at once than the terminal keeps, the file says
+    "[Lotse: output is missing here]". Changing the width of the window while a lot is
+    written can lose the lines of that moment.
+- **Terminal Colors and Font…** (in "Settings") has four color sets (Dark,
+  Light, Solarized dark, Solarized light) and the font. Both apply to all
+  terminals at once.
+- **MultiExec** sends what you type to several terminals at once; see
+  [MultiExec](multiexec.md).
+
+
+Pasting text with a line break into a terminal asks first and shows the
+first lines, because a shell runs every complete line at once. This holds for
+Ctrl+Shift+V, Shift+Insert, Ctrl+Shift+Insert and the middle mouse button.
+The middle mouse button always pastes; programs that use the mouse themselves
+(tmux, mc) do not get that click. With MultiExec on, the question says to how
+many terminals the text goes.
+
+Tabs can be dragged onto another tab to take its place.
+
+### Split view
+
+"Split" shows a second tab beside the selected one, and pressed again goes back
+to a single view. "View" chooses how: "Side by side", "One above the other",
+or "Single view"; the button then turns on the way chosen last. There are two
+panes, not more.
+
+- The tab in the second pane stays a tab in the strip, where it is marked. Its
+  session is not touched.
+- The selected tab is never in both panes. Selecting the tab of the second pane
+  swaps the two.
+- With only one tab open, splitting opens a local terminal in the second pane.
+- RDP tabs never go into the second pane, and RDP fullscreen ends the split.
+- The status bar, copy, paste, SFTP, Tunnel and "close tab" follow the pane
+  that the keyboard was in last. Ctrl+Shift+O moves the keyboard to the other
+  pane.
+- The split is not stored; a new window starts with a single view.
+
+
+### Settings
+
+The "Settings" menu has the window buttons ("As the system", or "Always
+minimize, maximize, close" for desktops such as GNOME that show "close"
+alone), "Show hosts from ~/.ssh/config", "Sidebar follows the tab" (see [the file browser](file-browser.md)), the colors and the font of the terminals, and "Refresh". The
+color scheme of the window (Dark, Follow system, Light; dark is the default)
+and the size of the toolbar are in the "View" menu. All of them are stored in
+`~/.config/lotse/settings.toml`. A settings file that cannot be read is
+reported and never overwritten.
+

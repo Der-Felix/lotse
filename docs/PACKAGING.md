@@ -172,6 +172,20 @@ reprepro, the stop when the key is missing. To check on first real use: that
 with its .buildinfo and the -dbgsym package (trixie has reprepro 5.3.2), and that
 `apt update` accepts the result.
 
+## Documentation site
+
+The site on GitHub Pages (https://der-felix.github.io/lotse/) is built from
+the Markdown pages in `docs/site/` (their order in `docs/site/pages.txt`;
+the page of the configuration files is `docs/FORMATS.md`):
+
+    scripts/build-site.py OUT_DIR
+
+Build tool: `python3-markdown` of Debian trixie (3.7), nothing else; it is
+not a dependency of the package and not in `debian/control`. The script
+stops on raw HTML in a page, on a link to a page, heading or file that does
+not exist, and on a picture that is not a file of the repository. The site
+loads no fonts, scripts or files from other servers.
+
 ## CI
 
 `.github/workflows/ci.yml`: Linux in a `debian:trixie` container with the rustc of

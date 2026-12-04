@@ -1,4 +1,4 @@
-# The files of Lotse
+# Configuration files
 
 Lotse keeps its configuration in plain text files that you can read and change
 by hand. This page describes each of them. The rules are the same for all:
@@ -26,6 +26,36 @@ by hand. This page describes each of them. The rules are the same for all:
 All files are TOML (https://toml.io), except the ssh configuration files.
 Unknown keys are ignored and kept. Lotse reads files of up to 1 MiB; names,
 hosts and the like may have up to 511 bytes.
+
+## Overview
+
+`~/.config`, `~/.cache` and `~/.local/state` stand for `XDG_CONFIG_HOME`,
+`XDG_CACHE_HOME` and `XDG_STATE_HOME`.
+All configuration is plain text (TOML or ssh configuration); there is no
+database.
+
+| Path | Read | Written | Content |
+|---|---|---|---|
+| `~/.ssh/config` and its includes | yes | once | SSH hosts for the tree. One Include line is added after your consent. |
+| `~/.ssh/.config.lotse-backup-N` | no | once | Copy of `~/.ssh/config` before that change. |
+| `~/.ssh/lotse_config.d/*.conf` | through the Include | yes | SSH sessions created in Lotse. Editing changes the lines of the dialog's options only. |
+| `~/.config/lotse/sessions.toml` | yes | yes | Favorites and folders of the tree. |
+| `~/.config/lotse/settings.toml` | yes | yes | Settings of the window and of the terminals. |
+| `~/.config/lotse/rdp.d/*.toml` | yes | yes | RDP profiles. No passwords. |
+| `~/.config/lotse/rdp_known_hosts.toml` | yes | yes | Fingerprints of accepted RDP certificates. |
+| `~/.config/lotse/tunnels.toml` | yes | yes, as a whole | Tunnels kept for sessions. |
+| `~/.cache/lotse/drag/` | yes | yes | Files dragged out of the SFTP browser, removed after a day. |
+| `~/.cache/lotse/open/` | yes | yes | Files opened from the file browser, removed with their tab. |
+| `~/.local/state/lotse/recent.toml` | yes | yes | The sessions opened last, for the start page. |
+| `$XDG_RUNTIME_DIR/lotse/` | yes | yes | Control sockets of shared SSH connections and a lock file. |
+| `~/.config/lotse/sessions.d/*.toml` | yes | yes | Telnet, serial, SFTP, FTP, FTPS and VNC sessions. No passwords. |
+| `~/.config/lotse/ftp_known_hosts.toml` | yes | yes | Fingerprints of accepted FTPS certificates. |
+| Secret Service | yes | yes | RDP, FTP and VNC passwords, if you chose to save them. |
+
+Environment variables: `LOTSE_LOCALEDIR` (translation catalogs), `SHELL` (the
+program of a local tab), `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`,
+`XDG_CACHE_HOME`, `XDG_STATE_HOME`. FreeRDP's `WLOG_*` variables are removed for the worker on
+purpose, because they could make it log secrets.
 
 ## ~/.config/lotse/settings.toml
 

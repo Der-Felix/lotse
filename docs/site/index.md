@@ -1,0 +1,51 @@
+# Lotse
+
+Lotse is a remote client for Linux administrators: SSH terminals, a file
+browser on the same connection, tunnels, and remote desktops over RDP and
+VNC, in one window with tabs and a tree of sessions. Its way of working
+follows MobaXterm; it is a native GTK 4 program, free software under the
+GPL 3 or later.
+
+![Lotse with the session tree and the start page](../design/after/1-start.png)
+
+![An SSH tab with the file browser in the sidebar](../design/after/2-ssh-sftp.png)
+
+## What it does
+
+- **SSH** with the system's OpenSSH: `~/.ssh/config`, keys, agents and jump
+  hosts work as on the command line. Further tabs, the file browser and the
+  tunnels of a host share one login (ControlMaster).
+- **A file browser** beside the terminal, over SFTP on the same connection,
+  that can follow the folder of the shell. Upload, download, drag and drop,
+  rename, delete and permissions, each change on the server after a
+  question; uploads replace files through a temporary file.
+- **SFTP and FTP/FTPS tabs** with this computer and the server in two
+  columns and a list of transfers.
+- **Tunnels**: local and remote port forwardings and SOCKS proxies on the
+  shared connection, kept per session and started with it if you like.
+- **RDP** through FreeRDP 3 with NLA, a size that follows the tab, text and
+  pictures in the clipboard, and certificates checked on first use. Each
+  connection runs in a worker process of its own.
+- **VNC, telnet and serial lines**, and local terminals.
+- **MultiExec**: typing into several terminals at once.
+- **A session tree** with folders and favorites, quick connect with
+  suggestions, a start page with the sessions opened last, and the import
+  of MobaXterm sessions.
+- **Plain text configuration**: TOML files and ssh configuration that you
+  can read and change by hand. Passwords only in the system's password
+  store, never in a file.
+
+## Where to go from here
+
+- [Installation](installation.md): the APT repository, a single package,
+  or a build from source.
+- [First steps](first-steps.md): the window, quick connect, tabs and the
+  terminal.
+- [Session types](session-types.md): SSH, SFTP, FTP, RDP, VNC, telnet and
+  serial lines.
+- [Known limits](limits.md): what Lotse does not do, and what is not tested.
+
+Lotse runs on Linux; it is built and tested on Debian 13 (trixie) on
+amd64. macOS and Windows are planned, not ported. The source is at
+[github.com/Der-Felix/lotse](https://github.com/Der-Felix/lotse); bugs go
+to its [issues](https://github.com/Der-Felix/lotse/issues).

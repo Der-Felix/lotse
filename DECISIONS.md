@@ -2609,3 +2609,38 @@ Each entry: decision, alternatives, reason.
     - Commit hashes in STATUS.md and DECISIONS.md name commits of the
       archive in the private Gitea; on `main` they are references, not
       links.
+
+288. **Step 45: README and documentation site.**
+    - The README was the whole manual. It is now short (what Lotse is, two
+      pictures, features, installation from the APT repository, as a single
+      package and from source, platforms, bugs, license); the manual moved
+      into the pages of `docs/site/`, almost word for word, split by
+      subject: installation, first steps, session types, file browser,
+      tunnels and jump hosts, MultiExec, import from MobaXterm,
+      configuration files (docs/FORMATS.md itself, with the table of files
+      that was in the README), keyboard shortcuts, known limits,
+      contributing. New text: the overview, installation, the jump hosts,
+      MultiExec as a page of its own, contributing. Corrected on the way:
+      the limits of the file browser still said that it cannot rename or
+      delete (it can since 1.2.0).
+    - Supported is said plainly: Debian 13 (trixie) on amd64; other
+      releases, distributions and arm64 are named as not tested, and so is
+      what the automated tests do not cover.
+    - `scripts/build-site.py` uses python3-markdown of trixie (the
+      maintainer's choice, no converter of our own), with the extensions
+      tables, toc and sane_lists. Raw HTML is not allowed in the pages:
+      Python-Markdown keeps raw HTML and character references in its stash,
+      and every entry that is not a character reference stops the build.
+      Fenced code is not used (the pages indent code), because that
+      extension keeps code in the same stash. Links are checked: to pages
+      and their headings, to files of the repository (they go to GitHub);
+      pictures must be files of the repository and are copied. The look is
+      that of DESIGN.md (dark, its colors, the system fonts), with larger
+      text for reading; no script, font or file from another server.
+      Links may only be https: or mailto:, and a page named twice in
+      pages.txt stops the build.
+    - The installation pages describe the APT repository and the releases
+      as step 46 makes them and say that both start with the first public
+      release. A single package is checked with the signature of
+      SHA256SUMS (gpgv needs the key dearmored: it does not read an armored
+      keyring) and then with sha256sum.
