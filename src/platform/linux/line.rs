@@ -321,8 +321,7 @@ mod tests {
     #[test]
     #[ignore = "needs socat"]
     fn a_line_is_set_as_asked() {
-        let dir = std::env::temp_dir().join(format!("lotse-line-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
+        let dir = lotse_core::testdir::TestDir::new("line");
         let (a, b) = (dir.join("a"), dir.join("b"));
         let link = |p: &std::path::Path| format!("pty,link={},raw,echo=0", p.display());
         let mut pair = Command::new("socat")
@@ -380,7 +379,6 @@ mod tests {
         }
         let _ = pair.kill();
         let _ = pair.wait();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

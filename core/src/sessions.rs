@@ -692,8 +692,7 @@ mod tests {
 
     #[test]
     fn problems_name_file_and_line() {
-        let home = std::env::temp_dir().join(format!("lotse-sess-line-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::testdir::TestDir::new("sess-line");
         let config = home.join(".config");
         std::fs::create_dir_all(config.join("lotse")).expect("dir");
         let file = config.join("lotse/sessions.toml");
@@ -711,13 +710,11 @@ mod tests {
         std::fs::write(&file, "favorites = []\n[[folder]\n").expect("write");
         let tree = load(&home, &config);
         assert!(tree.problems[0].starts_with(&at(2)), "{:?}", tree.problems);
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn hosts_by_name_and_by_folder() {
-        let home = std::env::temp_dir().join(format!("lotse-sess-open-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::testdir::TestDir::new("sess-open");
         let config = home.join(".config");
         std::fs::create_dir_all(home.join(".ssh")).expect("dir");
         std::fs::create_dir_all(config.join("lotse/rdp.d")).expect("dir");
@@ -756,7 +753,6 @@ mod tests {
         assert_eq!(names(&["Office", "Floor"]), ["rdp:desk"]);
         assert!(names(&["Lab"]).is_empty());
         assert!(names(&[]).is_empty());
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

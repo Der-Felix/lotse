@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn the_server_load_is_off_until_switched_on() {
-        let dir = std::env::temp_dir().join(format!("lotse-set-load-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("set-load");
         assert!(!load(&dir).expect("load").server_load);
         let on = Settings {
             server_load: true,
@@ -414,12 +414,11 @@ mod tests {
             problems.len() == 1 && problems[0].contains("server-load"),
             "{problems:?}"
         );
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
     fn editing_ssh_config_is_on_until_switched_off() {
-        let dir = std::env::temp_dir().join(format!("lotse-set-edit-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("set-edit");
         assert!(load(&dir).expect("load").edit_ssh_config);
         let off = Settings {
             edit_ssh_config: false,
@@ -431,12 +430,11 @@ mod tests {
         assert!(!load(&dir).expect("load").edit_ssh_config);
         save(&dir, &Settings::default()).expect("save");
         assert!(load(&dir).expect("load").edit_ssh_config);
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
     fn the_connection_notice_is_on_until_switched_off() {
-        let dir = std::env::temp_dir().join(format!("lotse-set-notice-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("set-notice");
         assert!(load(&dir).expect("load").connection_notice);
         let off = Settings {
             connection_notice: false,
@@ -453,12 +451,11 @@ mod tests {
             problems.len() == 1 && problems[0].contains("connection-notice"),
             "{problems:?}"
         );
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
     fn round_trip_and_defaults() {
-        let dir = std::env::temp_dir().join(format!("lotse-set-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("set");
         assert_eq!(load(&dir), Ok(Settings::default()));
         let settings = Settings {
             scheme: Scheme::Light,
@@ -576,12 +573,11 @@ mod tests {
         );
         fs::write(file(&dir), "not toml").expect("write");
         assert!(load(&dir).is_err());
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
     fn saving_keeps_what_the_user_wrote() {
-        let dir = std::env::temp_dir().join(format!("lotse-set-keep-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("set-keep");
         fs::create_dir_all(dir.join("lotse")).expect("dir");
         let text =
             "# my notes\nshow-ssh-hosts = false # not yet\n\ncolor-scheme = 'light'\nother = 1\n";
@@ -616,6 +612,5 @@ mod tests {
             fs::read_to_string(file(&dir)).expect("read"),
             "a = 1\nb = \n"
         );
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

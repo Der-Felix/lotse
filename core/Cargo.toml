@@ -11,6 +11,10 @@ repository.workspace = true
 description = "Lotse without its user interface: parsers, sessions, settings, RDP messages"
 publish = false
 
+[features]
+# The folders of the unit tests (testdir), for the tests of the program.
+test-support = []
+
 [dependencies]
 toml = { version = "1.1", default-features = false, features = ["parse", "serde", "std"] }
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }

@@ -16,6 +16,7 @@ printf '#!/bin/sh\n: > "%s/shell-started"\nexec sleep 60\n' "$work" > "$work/she
 chmod +x "$work/shell"
 env -u WAYLAND_DISPLAY -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
     HOME="$work/home" SHELL="$work/shell" XDG_RUNTIME_DIR="$work/run" GDK_BACKEND=x11 GTK_A11Y=none \
+    TMPDIR="$work" \
     GSETTINGS_BACKEND=memory ADW_DISABLE_PORTAL=1 GDK_DEBUG=no-portals GTK_USE_PORTAL=0 \
     timeout "$secs" xvfb-run -a dbus-run-session -- sh -c '"$0"; echo "exit=$?" >&2' "$bin" \
     >"$work/out" 2>&1

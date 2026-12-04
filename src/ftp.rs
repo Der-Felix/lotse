@@ -1004,7 +1004,7 @@ pub mod tests {
     /// A test server on 127.0.0.1 that ends with the test.
     pub struct Server {
         child: Child,
-        pub root: PathBuf,
+        pub root: lotse_core::testdir::TestDir,
         /// The certificate of an FTPS server.
         pub cert: Option<PathBuf>,
         pub port: u16,
@@ -1014,13 +1014,11 @@ pub mod tests {
         fn drop(&mut self) {
             let _ = self.child.kill();
             let _ = self.child.wait();
-            let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 
-    fn folder(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("lotse-ftp-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    fn folder(name: &str) -> lotse_core::testdir::TestDir {
+        let root = lotse_core::testdir::TestDir::new(&format!("ftp-{name}"));
         std::fs::create_dir_all(root.join("files/sub dir/deep")).expect("dir");
         std::fs::write(root.join("files/one.txt"), "one\n").expect("write");
         root

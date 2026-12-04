@@ -1304,13 +1304,11 @@ mod tests {
     use crate::store::SshOptions;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    struct Home(PathBuf);
+    struct Home(crate::testdir::TestDir);
 
     impl Home {
         fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("lotse-edit-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
+            let dir = crate::testdir::TestDir::new(&format!("edit-{name}"));
             fs::create_dir_all(dir.join(".ssh")).expect("dir");
             Self(dir)
         }
@@ -1320,12 +1318,6 @@ mod tests {
             fs::write(&path, text).expect("write");
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("mode");
             path
-        }
-    }
-
-    impl Drop for Home {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

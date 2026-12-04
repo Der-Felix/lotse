@@ -533,20 +533,11 @@ mod tests {
     const SAMPLE: &[u8] = include_bytes!("../../tests/fixtures/mobaxterm/sample.mxtsessions");
 
     /// An empty profile: a home folder without ~/.ssh/config.
-    struct Profile(PathBuf);
-
-    impl Drop for Profile {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    struct Profile(crate::testdir::TestDir);
 
     impl Profile {
         fn new(name: &str) -> Self {
-            let home =
-                std::env::temp_dir().join(format!("lotse-import-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&home);
-            fs::create_dir_all(&home).expect("dir");
+            let home = crate::testdir::TestDir::new(&format!("import-{name}"));
             Self(home)
         }
 

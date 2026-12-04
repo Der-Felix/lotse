@@ -852,8 +852,7 @@ mod tests {
 
     #[test]
     fn the_directory_is_read_in_order_and_broken_files_are_named() {
-        let config = std::env::temp_dir().join(format!("lotse-plain-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&config);
+        let config = crate::testdir::TestDir::new("plain");
         assert_eq!(load_all(&config), (Vec::new(), Vec::new()));
         let dir = dir(&config);
         fs::create_dir_all(&dir).expect("dir");
@@ -873,6 +872,5 @@ mod tests {
         assert_eq!(find(&sessions, "switch").map(|s| s.id.as_str()), Some("a"));
         assert_eq!(find(&sessions, "B").map(|s| s.id.as_str()), Some("b"));
         assert_eq!(find(&sessions, "c"), None);
-        fs::remove_dir_all(&config).expect("cleanup");
     }
 }

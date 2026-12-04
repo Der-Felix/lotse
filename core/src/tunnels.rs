@@ -973,8 +973,7 @@ mod tests {
 
     #[test]
     fn names_and_start_are_kept_and_an_edit_stays_in_its_place() {
-        let dir = std::env::temp_dir().join(format!("lotse-tun-edit-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::testdir::TestDir::new("tun-edit");
         fs::create_dir_all(dir.join("lotse")).expect("dir");
         let text = "# Mine.\n\n[[tunnel]]\nsession = 'db'\nkind = 'local'  # the database\nlisten = 5432\nhost = 'db-01'\nport = 5432\n\n[[tunnel]]\nsession = 'web'\nkind = 'dynamic'\nlisten = 1080\n";
         fs::write(file(&dir), text).expect("write");
@@ -1037,7 +1036,6 @@ mod tests {
         assert_eq!(loaded.problems.len(), 1, "{:?}", loaded.problems);
         let one = &loaded.saved[0];
         assert!(one.name.is_empty() && !one.on_start && !one.tunnel.bind_all);
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
@@ -1097,8 +1095,7 @@ mod tests {
 
     #[test]
     fn changes_leave_the_rest_of_the_file_alone() {
-        let dir = std::env::temp_dir().join(format!("lotse-tun-keep-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::testdir::TestDir::new("tun-keep");
         fs::create_dir_all(dir.join("lotse")).expect("dir");
         let first = "# My tunnels.\n# Two lines.\n\n# the database\n[[tunnel]]\nsession = 'db'  # prod\nkind = 'local'\nlisten = 5432\nhost = 'localhost'\nport = 5432\n";
         let second = "\n# broken on purpose\n[[tunnel]]\nsession = 'x'\nkind = 'up'\nlisten = 1\n";
@@ -1180,12 +1177,11 @@ mod tests {
             assert!(refused.expect_err("refused").starts_with(&name), "{broken}");
             assert_eq!(read(), broken);
         }
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
     fn saved_tunnels_round_trip_and_bad_entries_are_left_out() {
-        let dir = std::env::temp_dir().join(format!("lotse-tun-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("tun");
         assert_eq!(load(&dir), Ok(Vec::new()));
         let saved = vec![
             Saved {
@@ -1278,6 +1274,5 @@ mod tests {
         assert_eq!(load(&dir), Ok(Vec::new()));
         fs::write(file(&dir), "not toml").expect("write");
         assert!(load(&dir).is_err());
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

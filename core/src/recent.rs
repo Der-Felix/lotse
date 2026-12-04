@@ -87,11 +87,8 @@ pub fn add(state_dir: &Path, key: &str) -> Result<Vec<String>, String> {
 mod tests {
     use super::*;
 
-    fn fresh(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lotse-recent-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
-        dir
+    fn fresh(name: &str) -> crate::testdir::TestDir {
+        crate::testdir::TestDir::new(&format!("recent-{name}"))
     }
 
     #[test]
@@ -123,7 +120,6 @@ mod tests {
         assert_eq!(keys[MAX - 1], "host8");
         assert!(add(&state, "").is_err());
         assert!(add(&state, "a\nb").is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -140,6 +136,5 @@ mod tests {
         let text = std::fs::read_to_string(file(&dir)).expect("text");
         assert!(text.contains("other = 1"), "{text}");
         assert_eq!(read(&dir), ["x"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

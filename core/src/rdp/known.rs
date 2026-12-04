@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn first_use_then_same_then_changed() {
-        let dir = std::env::temp_dir().join(format!("lotse-known-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("known");
         let (a, b) = ("AB:".repeat(32), "cd".repeat(32));
         assert_eq!(check(&dir, "Host", 3389, &a), Ok(Known::New));
         trust(&dir, "Host", 3389, &a).expect("trust");
@@ -224,7 +224,6 @@ mod tests {
         fs::write(Service::Rdp.file(&dir), "broken").expect("write");
         assert!(check(&dir, "host", 3389, &b).is_err());
         assert!(trust(&dir, "host", 3389, &b).is_err());
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
@@ -237,8 +236,7 @@ mod tests {
 
     #[test]
     fn trusting_a_host_leaves_the_rest_of_the_file_alone() {
-        let dir = std::env::temp_dir().join(format!("lotse-known-keep-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::testdir::TestDir::new("known-keep");
         fs::create_dir_all(dir.join("lotse")).expect("dir");
         let (old, new) = ("00".repeat(32), "11".repeat(32));
         let text = format!(
@@ -271,14 +269,12 @@ mod tests {
             fs::read_to_string(Service::Rdp.file(&dir)).expect("read"),
             "# x\n\"a:1\" = \n"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A changed certificate must not look like a new host because of the case.
     #[test]
     fn hosts_without_regard_to_case() {
-        let dir = std::env::temp_dir().join(format!("lotse-st-case-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::testdir::TestDir::new("st-case");
         fs::create_dir_all(dir.join("lotse")).expect("dir");
         let old = "00".repeat(32);
         let text = format!("\"SRV-K:3389\" = \"{old}\"\n");
@@ -298,6 +294,5 @@ mod tests {
             check(&dir, "SRV-K", 3389, &"11".repeat(32)),
             Ok(Known::Same)
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 }

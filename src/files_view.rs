@@ -398,8 +398,5 @@ pub mod tests {
         settle(600);
         assert_eq!(*rested.borrow(), [360]);
         window.close();
-        for dir in [server, here] {
-            std::fs::remove_dir_all(dir).expect("cleanup");
-        }
     }
 }

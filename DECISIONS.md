@@ -4103,3 +4103,72 @@ Each entry: decision, alternatives, reason.
     - STATUS.md names the package 1.4.0-1 of b7c9333 in ~/src; CHANGELOG
       and debian/changelog of 1.4.0 name the VNC note and the licence
       lines (the version stays 1.4.0, nothing was published).
+
+306. **The unit tests remove their folders themselves.** (point 5 of the
+    release preparation)
+    - Before: about 40 tests made `/tmp/lotse-NAME-PID` and removed it at
+      their end; a test that failed or a run broken off left it, without
+      a word. The 24 that had gathered (lotse-edit-nocopy-*, -keygen-*,
+      -place-*, -sess-open-*, -st-transfer-cancel-*) and 293 folders
+      `/tmp/xvfb-run.*` (each only an Xauthority, of earlier UI runs; no
+      Xvfb ran) were listed and removed with the user's leave. The ten
+      lotse-edit-nocopy-* held a read-only `.ssh` (that test makes one), so
+      `rm -rf` failed until `chmod -R u+w`. CLAUDE.md names these patterns
+      now, and /tmp/lotse-unit-*.
+    - Now: `lotse_core::testdir::TestDir`, in core behind `cfg(test)` and
+      the feature `test-support`, which only the dev-dependency of the
+      program turns on (`cargo tree -e normal` shows lotse-core without
+      it). `TestDir::new(name)` makes `lotse-unit-PID-N-NAME` in the folder
+      for temporary files (under scripts/ui-test.sh that is the folder of
+      the UI test). On drop it removes the folder, read-only folders inside
+      included; while the thread panics it keeps it, writes `KEPT` into it
+      and prints the path in a ###### frame on stderr, which cargo shows
+      with the failure: as the UI tests (DECISIONS 299).
+    - A run broken off runs no drop. So the first `TestDir` of a process
+      removes the folders `lotse-unit-*` of this user whose process is gone
+      (`kill(pid, 0)`, EPERM counts as running) and that have no `KEPT`;
+      only directories, not through links. Failed ones stay until removed
+      by hand, as asked. Unix only; elsewhere nothing is swept.
+      Alternative: a wrapper around `cargo test` with a trap, as for the UI
+      tests. Not taken: `cargo test` is run directly, also by
+      dpkg-buildpackage and the CI.
+    - All unit tests converted: helpers that returned a PathBuf (`scratch`,
+      `fresh`, `folder`) return a TestDir; the structs `Home`, `Temp`,
+      `Profile` hold one and lost their own Drop; the removals at the end
+      of tests went. Tests that need a path that does not exist yet (a
+      socket, a fifo, a file, `create_private_dir`) take a name inside the
+      folder. No assertion changed. Not converted: the Xvnc helper of the
+      UI tests in src/window.rs (`lotse-xvnc-PID-N`), which runs only under
+      scripts/ui-test.sh and so inside the folder of the UI test.
+    - Review findings taken in: a folder of the same name that a failed
+      test of an earlier process with the same number kept is skipped, not
+      removed; the folder is made with mode 0700 by `create`, which fails
+      on a folder that is there already instead of taking it over; a
+      failure to write `KEPT` is said; the redundant removals at the end of
+      the test in src/files_view.rs went. Left: processes in another PID
+      namespace that share /tmp (a container with /tmp mounted) look gone
+      to `kill(pid, 0)`, so their folders could be swept; neither the CI
+      nor dpkg-buildpackage does that.
+    - The 293 folders `/tmp/xvfb-run.*` came from scripts/smoke-test.sh:
+      `timeout` ends xvfb-run on purpose (status 124), and its trap does
+      not remove its folder then. The script now gives xvfb-run its own
+      folder as TMPDIR, which its trap removes; a run of it afterwards left
+      no folder `/tmp/xvfb-run.*`. The 35 UI tests of the converted modules
+      (sftp_browser, transfers, files_view, sftp::client, ftp, helpers,
+      platform) passed after these changes and left nothing in /tmp. The
+      skip of a kept folder of the same name has no test of its own.
+    - A fault of the conversion, found by the tests and mended: the script
+      that replaced the lines also removed two `create_dir` of another
+      variable named `dir` in core/src/store.rs; an audit of every removed
+      line against its binding found only those two (the others belong to
+      folders that are a TestDir now).
+    - Tests: three new unit tests of testdir (removed after passing, kept
+      with KEPT after a panic in a thread, the sweep: gone without mark
+      removed with a read-only folder inside, marked, running, other names
+      and plain files kept, the process number read from the name); the
+      unit tests failed three times during the conversion and kept exactly
+      their three folders, with the path in the output; a probe in /tmp
+      with a folder of a process that does not exist (removed by the next
+      run) and one with KEPT (kept). Not tested: a real Ctrl+C during
+      `cargo test` (the run takes half a second); the UI tests that use the
+      converted helpers run in the acceptance.

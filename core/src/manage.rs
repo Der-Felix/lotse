@@ -1356,13 +1356,7 @@ mod tests {
     use super::*;
     use crate::plain::Parity;
 
-    struct Home(PathBuf);
-
-    impl Drop for Home {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    struct Home(crate::testdir::TestDir);
 
     const WEB: &str = "# Managed by Lotse.\n# lotse-folder: Prod/Web\nHost web1\n    HostName web1.example.org\n    Compression yes\n";
     const OFFICE: &str = "# my pc\nname = 'Office PC'   # shown\nhost = 'pc17.example.org'\nfolder = 'Prod/Desk'\nextra = 1\n";
@@ -1371,9 +1365,7 @@ mod tests {
 
     impl Home {
         fn new(name: &str) -> Self {
-            let home =
-                std::env::temp_dir().join(format!("lotse-manage-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&home);
+            let home = crate::testdir::TestDir::new(&format!("manage-{name}"));
             let this = Self(home);
             fs::create_dir_all(this.0.join(".ssh/lotse_config.d")).expect("dir");
             fs::create_dir_all(this.config().join("lotse/rdp.d")).expect("dir");

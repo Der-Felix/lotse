@@ -110,9 +110,14 @@ ControlMaster fehlt; das entscheidet der Nutzer vor dem Windows-Port.
   nicht zur Absicht, nicht loeschen. Ausserhalb von ~/.cache/lotse-nightly und
   dem Repo wird nie geloescht. Ausnahme: Lotses eigene Ordner in /tmp darf die
   Entwicklung selbst loeschen, das sind genau /tmp/lotse-ui.*,
-  /tmp/lotse-st-browser-*, /tmp/lotse-ftp-* und das eigene scratchpad-Verzeichnis
+  /tmp/lotse-st-browser-*, /tmp/lotse-ftp-*, /tmp/lotse-unit-* (Ordner der
+  Unit-Tests), die Ordner der Unit-Tests von vor 1.4.0 (/tmp/lotse-NAME-PID mit
+  einer Zahl am Ende, etwa lotse-edit-nocopy-*, lotse-keygen-*, lotse-place-*,
+  lotse-sess-open-*, lotse-st-transfer-*), die Ordner /tmp/xvfb-run.* des eigenen
+  Benutzers, solange kein Xvfb laeuft, und das eigene scratchpad-Verzeichnis
   unter /tmp/claude-1000/. Auch dort die Treffer vorher ausgeben, und nichts
-  loeschen, solange ein Testlauf aktiv ist.
+  loeschen, solange ein Testlauf aktiv ist. Schreibgeschuetzte Unterordner
+  vorher mit chmod -R u+w freigeben.
 - Proben: Vor einer Probe, die Quelldateien veraendert, den Arbeitsstand sichern
   (Zwischencommit auf dem Arbeitsbranch oder Kopie). git checkout, git restore,
   git reset --hard und git clean nie auf nicht committete Arbeit anwenden.

@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn profiles_are_read_and_bad_files_reported() {
-        let config = std::env::temp_dir().join(format!("lotse-prof-{}", std::process::id()));
+        let config = crate::testdir::TestDir::new("prof");
         assert_eq!(load_all(&config), (vec![], vec![]));
         fs::create_dir_all(dir(&config)).expect("dir");
         let write = |name: &str, text: &str| fs::write(dir(&config).join(name), text).expect("w");
@@ -412,13 +412,11 @@ mod tests {
         assert!(profiles[1].favorite && profiles[1].folder == "Work");
         assert_eq!(profiles[0].name, "a");
         assert_eq!(errors.len(), 2);
-        fs::remove_dir_all(&config).expect("cleanup");
     }
 
     #[test]
     fn problems_name_file_and_line() {
-        let config = std::env::temp_dir().join(format!("lotse-prof-line-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&config);
+        let config = crate::testdir::TestDir::new("prof-line");
         fs::create_dir_all(dir(&config)).expect("dir");
         let write = |name: &str, text: &str| fs::write(dir(&config).join(name), text).expect("w");
         write("a.toml", "# note\nhost = 'h'\n\nclipboard = 'of'\n");
@@ -443,7 +441,6 @@ mod tests {
             "{:?}",
             loaded.errors
         );
-        let _ = fs::remove_dir_all(&config);
     }
 
     #[test]
@@ -478,8 +475,7 @@ mod tests {
 
     #[test]
     fn names_of_broken_profiles() {
-        let config = std::env::temp_dir().join(format!("lotse-st-broken-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&config);
+        let config = crate::testdir::TestDir::new("st-broken");
         fs::create_dir_all(dir(&config)).expect("dir");
         let write = |file: &str, text: &str| fs::write(dir(&config).join(file), text).expect(file);
         write(
@@ -528,7 +524,6 @@ mod tests {
         assert!(refused(&load(&config), "other"));
         let _ = fs::remove_file(dir(&config));
         assert!(!refused(&load(&config), "other"));
-        let _ = fs::remove_dir_all(&config);
     }
 
     fn stored(id: &str, name: &str, host: &str, port: u16, clipboard: ClipMode) -> Profile {

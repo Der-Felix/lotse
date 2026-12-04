@@ -52,6 +52,14 @@ passed, and everything else when it ends, also after Ctrl+C. After a
 failure only the folder of the failed test stays, with its HOME and its
 output, and the message names it.
 
+The unit tests (`cargo test`) do the same with their folders,
+`/tmp/lotse-unit-PID-N-NAME` (`lotse_core::testdir::TestDir`): a test
+that passes removes its folder; one that fails keeps it, with a file
+`KEPT` in it, and names it in its output. Folders that a run broken off
+left behind (Ctrl+C) are removed by the next run: those of this user
+whose process is gone and that have no `KEPT`. A new unit test that needs
+a folder takes a `TestDir`.
+
 The pictures of these pages are taken the same way, with example names:
 `scripts/screenshots.sh guides` writes those of the guides and the
 drawings of the tunnels into `docs/site/pictures/`. A change of the program

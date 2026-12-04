@@ -439,17 +439,15 @@ impl WriteAt for Handle {
 mod tests {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, symlink};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::*;
     use crate::io::tests::block_on;
 
     const SERVER: &str = "/usr/lib/openssh/sftp-server";
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lotse-st-sftp-{name}-{}", std::process::id()));
-        std::fs::create_dir(&dir).expect("dir");
-        dir
+    fn scratch(name: &str) -> lotse_core::testdir::TestDir {
+        lotse_core::testdir::TestDir::new(&format!("st-sftp-{name}"))
     }
 
     fn bytes(path: &Path) -> Vec<u8> {
@@ -477,7 +475,7 @@ mod tests {
         let content: Vec<u8> = (0..3_000_000_u32).map(|i| (i % 251) as u8).collect();
         std::fs::write(dir.join("big"), &content).expect("write");
         let expected = content.clone();
-        let root = dir.clone();
+        let root = dir.to_path_buf();
         block_on(async move {
             let client = connect().await;
             assert!(client.0.read_chunk > SAFE_CHUNK && client.0.write_chunk > SAFE_CHUNK);
@@ -568,7 +566,6 @@ mod tests {
                 1_600_000_000
             );
         });
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     /// Files in /proc claim to be empty.
@@ -597,7 +594,7 @@ mod tests {
         for i in 0..50_000 {
             std::fs::File::create(dir.join(format!("file-{i:05}"))).expect("create");
         }
-        let root = dir.clone();
+        let root = dir.to_path_buf();
         block_on(async move {
             let client = connect().await;
             let start = std::time::Instant::now();
@@ -609,7 +606,6 @@ mod tests {
                 start.elapsed()
             );
         });
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     /// The process ends with the last clone, and a process that is no server is

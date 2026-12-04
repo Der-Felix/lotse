@@ -35,4 +35,6 @@ pub mod ssh_config_edit;
 pub mod ssh_file;
 pub mod store;
 pub mod telnet;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testdir;
 pub mod tunnels;

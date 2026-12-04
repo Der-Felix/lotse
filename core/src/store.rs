@@ -823,13 +823,11 @@ mod tests {
     use std::fs::Permissions;
     use std::os::unix::fs::PermissionsExt;
 
-    struct Home(PathBuf);
+    struct Home(crate::testdir::TestDir);
 
     impl Home {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("lotse-st-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).expect("home");
+            let dir = crate::testdir::TestDir::new(&format!("st-{name}"));
             Self(dir)
         }
 
@@ -861,12 +859,6 @@ mod tests {
                 .collect();
             names.sort();
             names
-        }
-    }
-
-    impl Drop for Home {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

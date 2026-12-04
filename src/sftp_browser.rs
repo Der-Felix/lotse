@@ -2492,11 +2492,8 @@ pub mod tests {
         }
     }
 
-    pub fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("lotse-st-browser-{name}-{}", std::process::id()));
-        std::fs::create_dir(&dir).expect("dir");
-        dir
+    pub fn scratch(name: &str) -> lotse_core::testdir::TestDir {
+        lotse_core::testdir::TestDir::new(&format!("st-browser-{name}"))
     }
 
     /// Turns the main loop until `done`, and returns the longest time that one
@@ -2764,7 +2761,6 @@ pub mod tests {
         settle(300);
         assert!(dir.join("renamed.txt").exists());
         window.close();
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     /// Run with: scripts/ui-test.sh. Folders have the colored folder of the
@@ -2925,7 +2921,6 @@ pub mod tests {
         wait("refused", || browser.message().is_some());
         assert_eq!(browser.0.folder_name.text(), "sub");
         window.close();
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     fn mode_of(path: &Path) -> u32 {
@@ -3145,7 +3140,6 @@ pub mod tests {
         assert!(running.join("1/file").exists());
         std::fs::remove_dir_all(&running).expect("cleanup");
         window.close();
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     /// Run with: scripts/ui-test.sh
@@ -3260,7 +3254,6 @@ pub mod tests {
         browser.go(Target::Reload);
         assert!(browser.is_idle());
         window.destroy();
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     fn label_texts(widget: &impl IsA<gtk::Widget>) -> Vec<String> {
@@ -3551,7 +3544,6 @@ pub mod tests {
         assert_eq!(files_in(&local).len(), 3);
         window.destroy();
         settle(100);
-        std::fs::remove_dir_all(&root).expect("cleanup");
         std::fs::remove_dir_all(&cache).expect("cleanup");
     }
 
@@ -3651,7 +3643,6 @@ pub mod tests {
         browser.set_follow(false);
         assert_eq!(browser.following(), None);
         window.destroy();
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     /// The required test: 50 000 entries.
@@ -3695,7 +3686,6 @@ pub mod tests {
         assert!(sorted < Duration::from_secs(2), "{sorted:?}");
         assert!(stall < Duration::from_secs(2), "{stall:?}");
         window.destroy();
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]

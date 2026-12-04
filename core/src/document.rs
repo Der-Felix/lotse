@@ -280,7 +280,7 @@ mod tests {
     use super::*;
 
     /// A directory that goes away with the test.
-    struct Temp(PathBuf);
+    struct Temp(crate::testdir::TestDir);
 
     impl Temp {
         fn join(&self, name: &str) -> PathBuf {
@@ -288,16 +288,8 @@ mod tests {
         }
     }
 
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
     fn dir(name: &str) -> Temp {
-        let dir = std::env::temp_dir().join(format!("lotse-doc-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("dir");
+        let dir = crate::testdir::TestDir::new(&format!("doc-{name}"));
         Temp(dir)
     }
 

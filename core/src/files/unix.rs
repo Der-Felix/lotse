@@ -59,8 +59,8 @@ mod tests {
 
     #[test]
     fn access_and_ownership() {
-        let dir = std::env::temp_dir().join(format!("lotse-st-files-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let base = crate::testdir::TestDir::new("st-files");
+        let dir = base.join("private");
         create_private_dir(&dir).expect("dir");
         assert!(create_private_dir(&dir).is_err());
         let meta = || fs::metadata(&dir).expect("meta");
@@ -93,6 +93,5 @@ mod tests {
                 assert!(!is_private(&home));
             }
         }
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

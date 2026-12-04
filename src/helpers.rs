@@ -725,9 +725,7 @@ mod tests {
 
     #[test]
     fn keys_are_linked_into_place_and_never_replace_a_file() {
-        let dir = std::env::temp_dir().join(format!("lotse-place-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
+        let dir = lotse_core::testdir::TestDir::new("place");
         let made = |name: &str| {
             let scratch = Scratch::new(&dir).expect("scratch");
             std::fs::write(scratch.0.join("key"), format!("{name} private")).expect("write");
@@ -756,7 +754,6 @@ mod tests {
             .collect();
         left.sort();
         assert_eq!(left, ["id", "id.pub", "lone.pub"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -824,9 +821,7 @@ mod tests {
         // same. SAFETY: no other thread of this test reads the environment
         // yet; the runtime starts below.
         unsafe { std::env::remove_var("DISPLAY") };
-        let dir = std::env::temp_dir().join(format!("lotse-keygen-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
+        let dir = lotse_core::testdir::TestDir::new("keygen");
         let request = |name: &str, kind, passphrase: &str| KeyRequest {
             kind,
             path: dir.join(name),
@@ -903,6 +898,5 @@ mod tests {
                 & 0o777
         };
         assert_eq!(mode("locked"), 0o600);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

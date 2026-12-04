@@ -584,7 +584,8 @@ mod tests {
     #[test]
     fn control_dir_is_private() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let dir = std::env::temp_dir().join(format!("lotse-ctl-{}", std::process::id()));
+        let base = lotse_core::testdir::TestDir::new("ctl");
+        let dir = base.join("ctl");
         assert_eq!(create_private_dir(&dir), Ok(()));
         assert_eq!(create_private_dir(&dir), Ok(()));
         assert_eq!(fs::metadata(&dir).expect("meta").mode() & 0o777, 0o700);
@@ -650,7 +651,8 @@ mod tests {
     /// It also returns in the end if the master does not go away.
     #[test]
     fn ending_waits_until_the_socket_is_gone() {
-        let path = std::env::temp_dir().join(format!("lotse-st-end-{}", std::process::id()));
+        let dir = lotse_core::testdir::TestDir::new("st-end");
+        let path = dir.join("socket");
         fs::write(&path, "").expect("write");
         let timed = || {
             let start = Instant::now();
@@ -670,8 +672,7 @@ mod tests {
 
     #[test]
     fn locks_of_several_instances() {
-        let dir = std::env::temp_dir().join(format!("lotse-st-lock-{}", std::process::id()));
-        fs::create_dir(&dir).expect("dir");
+        let dir = lotse_core::testdir::TestDir::new("st-lock");
         let [a, b] = [(); 2].map(|()| open_lock(&dir).expect("lock"));
         assert!(set_lock(&a, libc::F_RDLCK) && set_lock(&b, libc::F_RDLCK));
         // Trying in vain keeps what one has, so that nobody else is alone.
@@ -686,12 +687,12 @@ mod tests {
         let c = open_lock(&dir).expect("lock");
         assert!(!set_lock(&c, libc::F_RDLCK));
         assert!(set_lock(&a, libc::F_RDLCK) && set_lock(&c, libc::F_RDLCK));
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
     fn only_sockets_without_a_listener_are_dead() {
-        let path = std::env::temp_dir().join(format!("lotse-st-dead-{}", std::process::id()));
+        let dir = lotse_core::testdir::TestDir::new("st-dead");
+        let path = dir.join("socket");
         assert!(!is_dead(&path));
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind");
         assert!(!is_dead(&path));
@@ -706,23 +707,20 @@ mod tests {
     #[test]
     fn a_replaced_lock_file_is_locked_again() {
         let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
-        let dir = std::env::temp_dir().join(format!("lotse-st-again-{}", std::process::id()));
-        fs::create_dir(&dir).expect("dir");
+        let dir = lotse_core::testdir::TestDir::new("st-again");
         let others_see_it = || !set_lock(&open_lock(&dir).expect("lock"), libc::F_WRLCK);
         assert!(ensure_lock(&dir) && others_see_it());
         fs::remove_file(dir.join("lock")).expect("remove");
         assert!(!others_see_it());
         assert!(ensure_lock(&dir) && others_see_it());
         *LOCK.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     /// Another instance holds the lock of a directory that replaced ours.
     #[test]
     fn nobody_is_alone_on_a_replaced_lock_file() {
         let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
-        let dir = std::env::temp_dir().join(format!("lotse-st-alone-{}", std::process::id()));
-        fs::create_dir(&dir).expect("dir");
+        let dir = lotse_core::testdir::TestDir::new("st-alone");
         let ran = std::cell::Cell::new(0);
         let count = || ran.set(ran.get() + 1);
         assert!(ensure_lock(&dir));
@@ -742,6 +740,5 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         *LOCK.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

@@ -1317,11 +1317,8 @@ mod tests {
 
     const SERVER: &str = "/usr/lib/openssh/sftp-server";
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("lotse-st-transfer-{name}-{}", std::process::id()));
-        std::fs::create_dir(&dir).expect("dir");
-        dir
+    fn scratch(name: &str) -> lotse_core::testdir::TestDir {
+        lotse_core::testdir::TestDir::new(&format!("st-transfer-{name}"))
     }
 
     fn bytes(path: &Path) -> Vec<u8> {
@@ -1486,7 +1483,6 @@ mod tests {
         assert!(progress.is_sorted_by(|a, b| a.0 <= b.0));
         assert_eq!(progress.last(), Some(&(summary.bytes, summary.bytes)));
         assert!(progress.iter().all(|(bytes, total)| bytes <= total));
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     #[test]
@@ -1544,7 +1540,6 @@ mod tests {
         );
         // No temporary file stays behind in any case.
         assert!(tree(&into).iter().all(|name| !name.contains("lotse-part")));
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     /// Whatever stands where a folder should be created is not followed.
@@ -1605,7 +1600,6 @@ mod tests {
             (2, 0, 0)
         );
         assert_eq!(tree(&root.join("secret")), ["key"]);
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     #[test]
@@ -1729,7 +1723,6 @@ mod tests {
         assert!(asked.is_empty());
         assert_eq!((summary.files, summary.failed), (0, 1));
         assert!(tree(&elsewhere).is_empty(), "{:?}", tree(&elsewhere));
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     /// Hidden temporary files of a replace that are still on the server.
@@ -1775,7 +1768,6 @@ mod tests {
             assert_eq!(parts_in(&server), Vec::<String>::new(), "round {round}");
             assert_eq!(tree(&server), ["notes.txt"], "round {round}");
         }
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     /// Run with: scripts/ui-test.sh. A replace that is cancelled while the
@@ -1876,7 +1868,6 @@ mod tests {
                 assert_eq!(parts, Vec::<String>::new());
             }
         }
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     /// Run with: scripts/ui-test.sh. Cancelled at many points of a replace,
@@ -1935,7 +1926,6 @@ mod tests {
         }
         // Both ends were reached, so the points in between were too.
         assert_eq!(seen.len(), 2, "{seen:?}");
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     #[test]
@@ -2031,7 +2021,6 @@ mod tests {
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))
                 .expect("mode");
         }
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     #[test]
@@ -2103,7 +2092,6 @@ mod tests {
             std::fs::read(server.join("project/readme")).expect("read"),
             b"new"
         );
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     /// Cancelling drops the transfer; the half-written file goes away.
@@ -2156,6 +2144,5 @@ mod tests {
         };
         let (summary, _, _) = transfer(request, &[]);
         assert_eq!((summary.files, summary.skipped_links), (0, 2));
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 }

@@ -130,9 +130,7 @@ mod tests {
 
     #[test]
     fn a_recording_is_private_and_replaces_what_is_there() {
-        let dir = std::env::temp_dir().join(format!("lotse-log-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
+        let dir = lotse_core::testdir::TestDir::new("log");
         let path = dir.join("a.log");
         let log = Log::start(path.clone(), open(&path).expect("open"));
         assert_eq!(log.path(), path);
@@ -164,6 +162,5 @@ mod tests {
             assert!(Instant::now() < end, "no failure");
             std::thread::sleep(Duration::from_millis(5));
         }
-        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

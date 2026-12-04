@@ -2,6 +2,17 @@
 
 # Status
 
+## Release preparation of 1.4.0
+
+The version stays 1.4.0, as nothing is published yet. Licence: an SPDX
+line in every own file, REUSE.toml for the rest, checked by
+scripts/check-public.sh (DECISIONS 302). scripts/release.sh shows what it
+would push (303). docs/RELEASING.md leads with the first release by hand
+(304). Project-Id-Version follows Cargo.toml, the VNC note recommends the
+SSH gateway (305). The unit tests remove their folders themselves (306).
+Not done: a signed run, the first release itself (the address, the key
+and the token come from the maintainer).
+
 ## Round 1.4.0 (steps 51 to 53)
 
 Step 51: decision 295. "Tunneling" lists all saved tunnels with a dot for

@@ -416,8 +416,7 @@ mod tests {
 
     #[test]
     fn include_fan_out_is_bounded() {
-        let dir = std::env::temp_dir().join(format!("lotse-fan-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::testdir::TestDir::new("fan");
         let mut text = String::new();
         for i in 0..30 {
             text.push_str(&format!("Include f{i}\n"));
@@ -431,7 +430,6 @@ mod tests {
         }
         std::fs::write(dir.join("config"), text).expect("write");
         let config = load(&dir, &dir);
-        std::fs::remove_dir_all(&dir).expect("cleanup");
         assert!(config.problems.len() <= MAX_PROBLEMS);
         assert!(
             config
@@ -444,14 +442,12 @@ mod tests {
     #[test]
     fn strange_file_names_do_not_panic() {
         use std::os::unix::ffi::OsStrExt;
-        let dir = std::env::temp_dir().join(format!("lotse-name-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::testdir::TestDir::new("name");
         let odd = std::ffi::OsStr::from_bytes(b"x\xff.conf");
         std::fs::write(dir.join(odd), "Host odd\n").expect("write");
         std::fs::write(dir.join("y.conf"), "Host y\nHostName a\0b\n").expect("write");
         std::fs::write(dir.join("config"), "Include *.conf\n").expect("write");
         let config = load(&dir, &dir);
-        std::fs::remove_dir_all(&dir).expect("cleanup");
         assert_eq!(aliases(&config), ["y"]);
         assert_eq!(config.hosts[0].hostname, None);
     }
@@ -464,7 +460,8 @@ mod tests {
     #[test]
     fn special_files_are_refused() {
         assert!(read_regular(Path::new("/dev/zero")).is_err());
-        let fifo = std::env::temp_dir().join(format!("lotse-fifo-{}", std::process::id()));
+        let dir = crate::testdir::TestDir::new("fifo");
+        let fifo = dir.join("fifo");
         let c_path = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).expect("path");
         // SAFETY: valid NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
