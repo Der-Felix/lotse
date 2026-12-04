@@ -12002,7 +12002,11 @@ mod tests {
         assert_eq!(dialog.shown().kind, Kind::Ftp);
         assert!(dialog.hint_text().is_some_and(|t| t.contains("plain text")));
         dialog.press_tile(4);
-        assert!(dialog.hint_text().is_some_and(|t| t.contains("SSH tunnel")));
+        assert!(
+            dialog
+                .hint_text()
+                .is_some_and(|t| t.contains("SSH gateway (tab \"Network\")"))
+        );
         // The font of the settings, until one is chosen.
         dialog.press_tile(0);
         assert_eq!(dialog.shown().extras.terminal_font, "");

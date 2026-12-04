@@ -249,11 +249,11 @@ else
     # version changed, say) is not taken: debian/rules would refuse it, so
     # it is made anew in the copy, as without one.
     git archive --format=tar HEAD | tar -x -C "$work/src"
-    if [ -d vendor ] && cmp -s Cargo.lock vendor/.Cargo.lock; then
+    if [ -d vendor ] && cmp -s "$work/src/Cargo.lock" vendor/.Cargo.lock; then
         cp -a vendor "$work/src/vendor"
     else
         if [ -d vendor ]; then
-            echo "$me: vendor/ does not match Cargo.lock; scripts/vendor.sh makes it anew in the copy" >&2
+            echo "$me: vendor/ does not match the Cargo.lock of $head; scripts/vendor.sh makes it anew in the copy" >&2
         fi
         (cd -- "$work/src" && scripts/vendor.sh)
         cmp -s debian/copyright "$work/src/debian/copyright" ||

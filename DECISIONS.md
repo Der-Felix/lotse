@@ -4095,7 +4095,7 @@ Each entry: decision, alternatives, reason.
       since 1.4.0. Now: "VNC is usually not encrypted. Use it through an
       SSH gateway (tab "Network") where you can." German: "VNC ist meist
       unverschlüsselt. Nutzen Sie es nach Möglichkeit über ein SSH-Gateway
-      (Tab „Netzwerk“)." No test reads that note; the picture
+      (Tab „Netzwerk“)." The picture
       docs/design/after/4-dialog-vnc.png, taken anew under Xvfb
       (scripts/screenshots.sh xvfb after), shows it. The other pictures of
       that run differ only in what moves (the time in the status bar, the
@@ -4188,5 +4188,33 @@ Each entry: decision, alternatives, reason.
       tree is not touched. Alternative: stop with a hint to run vendor.sh.
       Not taken: the copy can be made right there, and the check of
       debian/copyright guards the result.
-    - Tested by the acceptance run after this change (the vendor/ of the
-      working tree still of 1.2.1).
+    - The acceptance run after this change (accept-20261204-185624, the
+      vendor/ of the working tree still of 1.2.1) showed the message,
+      vendor.sh in the copy, debian/copyright unchanged, the package built
+      and lintian without a message. Then it stopped (exit 1) at a UI test
+      (308): the APT repository, the site, the lists of what would be
+      pushed and "Not published" did not run in it; the final acceptance
+      run is to show them.
+    - Review: the comparison takes the Cargo.lock of the copy (the commit),
+      not the one of the working tree, as that is the file debian/rules
+      checks, and the message names the commit; docs/RELEASING.md says
+      that the dry run then needs crates.io. That form had not run in the
+      acceptance above (the result is the same there, as Cargo.lock is
+      committed). Left: the check of debian/copyright after vendor.sh
+      still compares with the working tree, not the commit; it matters
+      only for a dry run with an uncommitted debian/copyright.
+
+308. **A changed test assertion, missed in 305.** DECISIONS 305 said that
+    no test reads the VNC note of the session dialog. The UI test
+    `window::tests::new_session_dialog_has_tiles_and_tabs` does: it
+    checked `contains("SSH tunnel")` and failed in the acceptance run
+    (accept-20261204-185624, 139 of 140; the other 75 UI tests after it
+    passed when run alone). The assertion now checks
+    `contains("SSH gateway (tab \"Network\")")`, the new wording. Changed
+    assertion: src/window.rs, in that test, the line after
+    `dialog.press_tile(4)`. The sentence of 305 is taken out. Cause: the
+    search for tests of the note looked for "SSH tunnel where" and "not
+    encrypted"; the test checks only "SSH tunnel". The checks of step 4
+    ran one UI test of the dialog, not this one. After the change the
+    test passed, with the three other `new_session_dialog_*` UI tests
+    (4 of 4), and the unit tests (81 and 231) passed.

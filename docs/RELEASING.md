@@ -157,10 +157,13 @@ Nothing reaches GitHub before step 9. First, in that shell:
         gpgconf --kill gpg-agent
         scripts/release.sh -u -p "$patterns" - ~/.cache/lotse-release/dry
 
-   It must end with "Not published" and must not warn of changes that are
-   not committed or of a missing tag. Before that it shows what would go
-   to GitHub: the commits and every file of `main` with its size, every
-   file of `gh-pages` (new, changed or deleted), the files of the Release.
+   If the `vendor/` of the working tree was made for another Cargo.lock
+   (an earlier version), the run says so and makes it anew in its copy,
+   which needs crates.io. It must end with "Not published" and must not
+   warn of changes that are not committed or of a missing tag. Before
+   that it shows what would go to GitHub: the commits and every file of
+   `main` with its size, every file of `gh-pages` (new, changed or
+   deleted), the files of the Release.
    The lists stay as `push-main.txt` and `push-pages.txt` in the folder.
    A file over 100 MB in a commit that goes up stops the run (GitHub
    refuses it).
