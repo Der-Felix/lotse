@@ -1,0 +1,12 @@
+# The public name and address of the maintainer of Lotse.
+#
+# This is the one place where they are set. scripts/apply-identity.sh writes
+# them into debian/control (Maintainer), debian/changelog (every trailer),
+# Cargo.toml (authors) and the AppStream metainfo (update_contact).
+#
+# PUBLIC_EMAIL is the noreply address that GitHub gives the account
+# (Settings, Emails): ID+Der-Felix@users.noreply.github.com. Until it is set,
+# the placeholder NOREPLY-ID stands in its place, and scripts/check-public.sh
+# -r refuses it.
+PUBLIC_NAME="Felix"
+PUBLIC_EMAIL="NOREPLY-ID+Der-Felix@users.noreply.github.com"

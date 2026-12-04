@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.der_felix.lotse</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Lotse</name>
+  <summary>Remote sessions over SSH, SFTP and RDP</summary>
+  <developer id="io.github.der_felix">
+    <name translate="no">Felix</name>
+  </developer>
+  <description>
+    <p>Lotse is a native remote client. It keeps your sessions in a sidebar tree with favorites and folders and opens them in tabs, which can be shown side by side in a split view.</p>
+    <ul>
+      <li>SSH terminal tabs that run the OpenSSH client of the system, so that your SSH configuration, keys and jump hosts work unchanged</li>
+      <li>SFTP browser in the sidebar for the server of the current tab, with uploads, downloads and a list of running transfers</li>
+      <li>Tunnels on a running SSH connection: local ports, remote ports and SOCKS proxies</li>
+      <li>RDP tabs using FreeRDP, with Network Level Authentication, a desktop that follows the size of the tab, and a clipboard for text and pictures</li>
+      <li>Passwords are kept in the Secret Service, for example GNOME Keyring, and never in a file</li>
+    </ul>
+    <p>Each SSH connection is opened once and shared by the terminal, the file browser and the tunnels. Each RDP connection runs in a process of its own.</p>
+  </description>
+  <launchable type="desktop-id">io.github.der_felix.lotse.desktop</launchable>
+  <url type="homepage">https://github.com/Der-Felix/lotse</url>
+  <url type="bugtracker">https://github.com/Der-Felix/lotse/issues</url>
+  <url type="vcs-browser">https://github.com/Der-Felix/lotse</url>
+  <update_contact>NOREPLY-ID+Der-Felix@users.noreply.github.com</update_contact>
+  <categories>
+    <category>Network</category>
+    <category>RemoteAccess</category>
+  </categories>
+  <keywords>
+    <keyword translate="no">SSH</keyword>
+    <keyword translate="no">SFTP</keyword>
+    <keyword translate="no">RDP</keyword>
+    <keyword>terminal</keyword>
+    <keyword>remote desktop</keyword>
+    <keyword>tunnel</keyword>
+    <keyword>port forwarding</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#99c1f1</color>
+    <color type="primary" scheme_preference="dark">#1a3f66</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <recommends>
+    <display_length compare="ge">768</display_length>
+  </recommends>
+  <provides>
+    <binary>lotse</binary>
+  </provides>
+  <translation type="gettext">lotse</translation>
+  <releases>
+    <release version="1.2.1" date="2026-12-03">
+      <description>
+        <p>Corrections to the symbols and the file browser:</p>
+        <ul>
+          <li>Lotse's symbols are its own and no longer depend on the icon theme of the desktop, so none is missing with the icon theme Breeze</li>
+          <li>Colored symbols for folders, file types and links in the file browser</li>
+          <li>Tools of the file browser evenly spaced, locked ones visibly dimmed</li>
+          <li>Sizes shown short, such as "2.2 K" or "35 M"</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.2.0" date="2026-12-02">
+      <description>
+        <p>A new layout of the window, after the model of MobaXterm:</p>
+        <ul>
+          <li>A title bar of its own and a toolbar with large colored symbols, or a compact one</li>
+          <li>Vertical tabs for sessions, tools and files at the window edge, a sidebar that collapses, and quick connect above the session tree</li>
+          <li>A file browser in the sidebar, with a path field, that opens files with the program of the desktop and can follow the terminal folder</li>
+          <li>Delete, new file, rename and permissions on the server, each only after a question; uploads replace files through a temporary file</li>
+          <li>A start page tab with only a house symbol, a clearly marked active tab and a notice in the terminal before an SSH connection starts</li>
+          <li>A status bar with fields for host, user, time and tunnels, and the load of the server if switched on</li>
+          <li>The session dialog in two columns at a fixed size</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-12-02">
+      <description>
+        <p>A new surface, without new protocols:</p>
+        <ul>
+          <li>A start page with quick connect and the sessions opened last</li>
+          <li>A status bar for SSH tabs with the state of the shared connection and the tunnels</li>
+          <li>Own symbols for the kinds of sessions, and one look for all lists</li>
+          <li>The file browser of an SSH tab in the sidebar, two columns in SFTP and FTP tabs</li>
+          <li>RDP and VNC through an SSH gateway</li>
+          <li>Import of sessions from MobaXterm, export and import of Lotse sessions</li>
+          <li>A comment for each session</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-12-02">
+      <description>
+        <p>SSH, SFTP, RDP, VNC, telnet, serial lines, FTP and FTPS in one window, with a session tree, tunnels, MultiExec and helpers such as ping, port check and an SSH key dialog.</p>
+      </description>
+    </release>
+  </releases>
+</component>

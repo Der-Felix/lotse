@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a terminal and its folder. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<rect x=".5" y="1" width="12" height="10" rx="1.5" fill="#8a94a3"/>
+  <rect x="1.5" y="2" width="10" height="8" rx=".75" fill="#262c35"/>
+  <path d="M3 3.75 5.5 6 3 8.25" fill="none" stroke="#5fd38d" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8 8.5h2.5l1 1H15.5v6H8z" fill="#c4861a"/>
+  <path d="M8 11h7.5v4.5H8z" fill="#f0b443"/>
+</svg>

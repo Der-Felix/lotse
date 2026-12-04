@@ -1,0 +1,394 @@
+/* Test server for what freerdp-shadow-cli3 does not offer: display control, the
+ * clipboard, input reports and redirection. F9, F10, F7 and F8 make it copy a
+ * text, a long text, something that is neither text nor a picture, and paste
+ * text. F6 and F4 make it copy a picture and a picture with a header that lies,
+ * F5 makes it paste a picture. Listens on 127.0.0.1 only, requires NLA.
+ *
+ * Usage: rdp-test-server PORT CERT KEY SAM [redirect]
+ *
+ * What the client does is reported line by line on stdout. "redirect" sends the
+ * first client back to this server before it gets an image. */
+#include <stdio.h>
+#include <string.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <freerdp/channels/wtsvc.h>
+#include <freerdp/channels/channels.h>
+#include <freerdp/crypto/certificate.h>
+#include <freerdp/crypto/privatekey.h>
+#include <freerdp/freerdp.h>
+#include <freerdp/input.h>
+#include <freerdp/listener.h>
+#include <freerdp/peer.h>
+#include <freerdp/redirection.h>
+#include <freerdp/server/cliprdr.h>
+#include <freerdp/server/disp.h>
+#include <winpr/ssl.h>
+#include <winpr/wtsapi.h>
+
+static const char* cert_file;
+static const char* key_file;
+static const char* sam_file;
+static bool redirect_next;
+
+typedef struct
+{
+	rdpContext context;
+	freerdp_peer* peer;
+	HANDLE vcm;
+	DispServerContext* disp;
+	bool disp_open;
+	CliprdrServerContext* clip;
+	bool long_text;
+	bool bad_picture;
+	UINT32 asked;
+	bool active;
+	UINT32 new_width, new_height;
+} client;
+
+#define REPORT(...)          \
+	do                       \
+	{                        \
+		printf(__VA_ARGS__); \
+		printf("\n");        \
+		fflush(stdout);      \
+	} while (0)
+
+static UINT on_layout(DispServerContext* disp, const DISPLAY_CONTROL_MONITOR_LAYOUT_PDU* pdu)
+{
+	client* c = disp->custom;
+	const DISPLAY_CONTROL_MONITOR_LAYOUT* m = &pdu->Monitors[0];
+	REPORT("layout %u %u scale %u", m->Width, m->Height, m->DesktopScaleFactor);
+	c->new_width = m->Width;
+	c->new_height = m->Height;
+	return CHANNEL_RC_OK;
+}
+
+static UINT clip_offered(CliprdrServerContext* clip, const CLIPRDR_FORMAT_LIST* list)
+{
+	REPORT("clip offer %u", list->numFormats);
+	printf("clip formats");
+	for (UINT32 i = 0; i < list->numFormats; i++)
+		printf(" %u", list->formats[i].formatId);
+	REPORT("%s", "");
+	CLIPRDR_FORMAT_LIST_RESPONSE response = { 0 };
+	response.common.msgType = CB_FORMAT_LIST_RESPONSE;
+	response.common.msgFlags = CB_RESPONSE_OK;
+	return clip->ServerFormatListResponse(clip, &response);
+}
+
+static UINT clip_response(CliprdrServerContext* clip, const CLIPRDR_FORMAT_LIST_RESPONSE* response)
+{
+	(void)clip;
+	REPORT("clip accepted %d", response->common.msgFlags == CB_RESPONSE_OK);
+	return CHANNEL_RC_OK;
+}
+
+static UINT clip_data(CliprdrServerContext* clip, const CLIPRDR_FORMAT_DATA_RESPONSE* response)
+{
+	client* c = clip->custom;
+	const UINT32 size = response->common.dataLen;
+	const BYTE* d = response->requestedFormatData;
+	if (c->asked == CF_DIB && response->common.msgFlags == CB_RESPONSE_OK && size >= 40)
+	{
+		/* Header size, width, height, bits, and the pixels if they are few. */
+		printf("clip picture %u %u %d %d %u", size, d[0], (int)d[4], (int)d[8], d[14]);
+		for (UINT32 i = 40; i < size && size <= 72; i++)
+			printf(" %02x", d[i]);
+		REPORT("%s", "");
+		return CHANNEL_RC_OK;
+	}
+	if (response->common.msgFlags != CB_RESPONSE_OK || size > 100)
+	{
+		REPORT("clip data %d %u", response->common.msgFlags == CB_RESPONSE_OK, size);
+		return CHANNEL_RC_OK;
+	}
+	printf("clip text");
+	for (UINT32 i = 0; i < size; i++)
+		printf(" %02x", response->requestedFormatData[i]);
+	REPORT("%s", "");
+	return CHANNEL_RC_OK;
+}
+
+static UINT clip_request(CliprdrServerContext* clip, const CLIPRDR_FORMAT_DATA_REQUEST* request)
+{
+	client* c = clip->custom;
+	REPORT("clip request %u", request->requestedFormatId);
+	static const BYTE text[] = "G\0r\0\xfc\0\xdf\0e\0\r\0\n\0x\0\0";
+	/* Two by two pixels of three bytes, the bottom row first, rows padded:
+	 * blue, green above red, white. */
+	static const BYTE picture[] = { 40, 0,   0,   0,   2, 0, 0,   0,   2,   0, 0, 0, 1, 0,
+		                            24, 0,   0,   0,   0, 0, 16,  0,   0,   0, 0, 0, 0, 0,
+		                            0,  0,   0,   0,   0, 0, 0,   0,   0,   0, 0, 0,
+		                            0,  0,   255, 255, 255, 255, 0, 0,
+		                            255, 0,  0,   0,   255, 0,   0, 0 };
+	const bool wants_picture = request->requestedFormatId == CF_DIB;
+	const UINT32 size =
+	    wants_picture ? sizeof(picture) : c->long_text ? 400002 : sizeof(text);
+	BYTE* data = calloc(1, size);
+	if (wants_picture)
+	{
+		memcpy(data, picture, sizeof(picture));
+		/* A width that the data does not hold. */
+		if (c->bad_picture)
+			data[4] = 200;
+	}
+	else if (c->long_text)
+		for (UINT32 i = 0; i < 400000; i += 2)
+			data[i] = 'L';
+	else
+		memcpy(data, text, sizeof(text));
+	CLIPRDR_FORMAT_DATA_RESPONSE response = { 0 };
+	response.common.msgType = CB_FORMAT_DATA_RESPONSE;
+	response.common.msgFlags = CB_RESPONSE_OK;
+	response.common.dataLen = size;
+	response.requestedFormatData = data;
+	const UINT rc = clip->ServerFormatDataResponse(clip, &response);
+	free(data);
+	return rc;
+}
+
+static void copy_or_paste(client* c, UINT8 code)
+{
+	if (!c->clip)
+		return;
+	if (code == 0x42 || code == 0x3f)
+	{
+		const UINT32 format = code == 0x3f ? CF_DIB : CF_UNICODETEXT;
+		CLIPRDR_FORMAT_DATA_REQUEST request = { 0 };
+		request.common.msgType = CB_FORMAT_DATA_REQUEST;
+		request.requestedFormatId = format;
+		c->asked = format;
+		c->clip->lastRequestedFormatId = format;
+		c->clip->ServerFormatDataRequest(c->clip, &request);
+	}
+	else
+	{
+		c->long_text = code == 0x44;
+		c->bad_picture = code == 0x3e;
+		const UINT32 id = code == 0x41                   ? CF_METAFILEPICT
+		                  : (code == 0x40 || code == 0x3e) ? CF_DIB
+		                                                   : CF_UNICODETEXT;
+		CLIPRDR_FORMAT format = { id, NULL };
+		CLIPRDR_FORMAT_LIST list = { 0 };
+		list.common.msgType = CB_FORMAT_LIST;
+		list.numFormats = 1;
+		list.formats = &format;
+		c->clip->ServerFormatList(c->clip, &list);
+	}
+}
+
+static void open_clipboard(client* c)
+{
+	c->clip = cliprdr_server_context_new(c->vcm);
+	c->clip->custom = c;
+	c->clip->rdpcontext = &c->context;
+	c->clip->useLongFormatNames = TRUE;
+	c->clip->autoInitializationSequence = TRUE;
+	c->clip->ClientFormatList = clip_offered;
+	c->clip->ClientFormatListResponse = clip_response;
+	c->clip->ClientFormatDataRequest = clip_request;
+	c->clip->ClientFormatDataResponse = clip_data;
+	REPORT("clip start %d", c->clip->Start(c->clip) == CHANNEL_RC_OK);
+}
+
+static BOOL on_key(rdpInput* input, UINT16 flags, UINT8 code)
+{
+	if (!(flags & KBD_FLAGS_RELEASE) && code >= 0x3e && code <= 0x44)
+		copy_or_paste((client*)input->context, code);
+	REPORT("key %02x %s%s%s", code, (flags & KBD_FLAGS_RELEASE) ? "up" : "down",
+	       (flags & KBD_FLAGS_EXTENDED) ? " extended" : "",
+	       (flags & KBD_FLAGS_EXTENDED1) ? " extended1" : "");
+	return TRUE;
+}
+
+static BOOL on_mouse(rdpInput* input, UINT16 flags, UINT16 x, UINT16 y)
+{
+	(void)input;
+	REPORT("mouse %04x %u %u", flags, x, y);
+	return TRUE;
+}
+
+static BOOL on_mouse_ex(rdpInput* input, UINT16 flags, UINT16 x, UINT16 y)
+{
+	(void)input;
+	REPORT("xmouse %04x %u %u", flags, x, y);
+	return TRUE;
+}
+
+static BOOL on_sync(rdpInput* input, UINT32 flags)
+{
+	(void)input;
+	REPORT("sync %u", flags);
+	return TRUE;
+}
+
+static BOOL post_connect(freerdp_peer* peer)
+{
+	REPORT("connected %s", freerdp_settings_get_string(peer->context->settings, FreeRDP_Username));
+	REPORT("desktop %u %u layout %x",
+	       freerdp_settings_get_uint32(peer->context->settings, FreeRDP_DesktopWidth),
+	       freerdp_settings_get_uint32(peer->context->settings, FreeRDP_DesktopHeight),
+	       freerdp_settings_get_uint32(peer->context->settings, FreeRDP_KeyboardLayout));
+	return TRUE;
+}
+
+static BOOL activate(freerdp_peer* peer)
+{
+	client* c = (client*)peer->context;
+	REPORT("activate");
+	if (redirect_next)
+	{
+		redirect_next = false;
+		rdpRedirection* r = redirection_new();
+		UINT32 incorrect = 0;
+		static const char host[] = "1\0002\0007\000.\0000\000.\0000\000.\0001\000\0";
+		redirection_set_flags(r, LB_TARGET_NET_ADDRESS);
+		redirection_set_session_id(r, 1);
+		redirection_set_byte_option(r, LB_TARGET_NET_ADDRESS, (const BYTE*)host, sizeof(host));
+		redirection_set_string_option(r, LB_TARGET_NET_ADDRESS, "127.0.0.1");
+		if (!redirection_settings_are_valid(r, &incorrect))
+			REPORT("redirection invalid %x", incorrect);
+		REPORT("redirect %d", peer->SendServerRedirection(peer, r));
+		redirection_free(r);
+		return TRUE;
+	}
+	c->active = true;
+	return TRUE;
+}
+
+static BOOL context_new(freerdp_peer* peer, rdpContext* context)
+{
+	client* c = (client*)context;
+	c->peer = peer;
+	c->vcm = WTSOpenServerA((LPSTR)peer->context);
+	return c->vcm && c->vcm != INVALID_HANDLE_VALUE;
+}
+
+static void context_free(freerdp_peer* peer, rdpContext* context)
+{
+	(void)peer;
+	client* c = (client*)context;
+	if (c->clip)
+	{
+		c->clip->Stop(c->clip);
+		cliprdr_server_context_free(c->clip);
+	}
+	if (c->disp)
+	{
+		if (c->disp_open)
+			c->disp->Close(c->disp);
+		disp_server_context_free(c->disp);
+	}
+	WTSCloseServer(c->vcm);
+}
+
+static DWORD WINAPI serve(LPVOID arg)
+{
+	freerdp_peer* peer = arg;
+	peer->ContextSize = sizeof(client);
+	peer->ContextNew = context_new;
+	peer->ContextFree = context_free;
+	if (!freerdp_peer_context_new(peer))
+		return 1;
+	client* c = (client*)peer->context;
+	rdpSettings* s = peer->context->settings;
+	rdpPrivateKey* key = freerdp_key_new_from_file(key_file);
+	rdpCertificate* cert = freerdp_certificate_new_from_file(cert_file);
+	freerdp_settings_set_pointer_len(s, FreeRDP_RdpServerRsaKey, key, 1);
+	freerdp_settings_set_pointer_len(s, FreeRDP_RdpServerCertificate, cert, 1);
+	freerdp_settings_set_string(s, FreeRDP_NtlmSamFile, sam_file);
+	freerdp_settings_set_bool(s, FreeRDP_NlaSecurity, TRUE);
+	freerdp_settings_set_bool(s, FreeRDP_TlsSecurity, FALSE);
+	freerdp_settings_set_bool(s, FreeRDP_RdpSecurity, FALSE);
+	freerdp_settings_set_uint32(s, FreeRDP_ColorDepth, 32);
+	freerdp_settings_set_bool(s, FreeRDP_SupportDynamicChannels, TRUE);
+	peer->PostConnect = post_connect;
+	peer->Activate = activate;
+	peer->context->input->KeyboardEvent = on_key;
+	peer->context->input->MouseEvent = on_mouse;
+	peer->context->input->ExtendedMouseEvent = on_mouse_ex;
+	peer->context->input->SynchronizeEvent = on_sync;
+	peer->Initialize(peer);
+	for (;;)
+	{
+		HANDLE handles[MAXIMUM_WAIT_OBJECTS];
+		DWORD count = peer->GetEventHandles(peer, handles, MAXIMUM_WAIT_OBJECTS - 1);
+		if (count == 0)
+			break;
+		handles[count++] = WTSVirtualChannelManagerGetEventHandle(c->vcm);
+		WaitForMultipleObjects(count, handles, FALSE, 50);
+		/* Dynamic channels only once the client is ready for them. */
+		if (!peer->CheckFileDescriptor(peer) ||
+		    !WTSVirtualChannelManagerCheckFileDescriptorEx(c->vcm, c->active))
+			break;
+		if (c->active && !c->disp_open && WTSVirtualChannelManagerIsChannelJoined(c->vcm, "drdynvc") &&
+		    WTSVirtualChannelManagerGetDrdynvcState(c->vcm) == DRDYNVC_STATE_READY)
+		{
+			c->disp = disp_server_context_new(c->vcm);
+			c->disp->custom = c;
+			c->disp->rdpcontext = peer->context;
+			c->disp->MaxNumMonitors = 1;
+			c->disp->MaxMonitorAreaFactorA = 8192;
+			c->disp->MaxMonitorAreaFactorB = 8192;
+			c->disp->DispMonitorLayout = on_layout;
+			c->disp_open = c->disp->Open(c->disp) == CHANNEL_RC_OK;
+			REPORT("disp %d %d", c->disp_open, c->disp->DisplayControlCaps(c->disp) == CHANNEL_RC_OK);
+		}
+		if (c->active && !c->clip && WTSVirtualChannelManagerIsChannelJoined(c->vcm, "cliprdr"))
+			open_clipboard(c);
+		if (c->new_width)
+		{
+			freerdp_settings_set_uint32(s, FreeRDP_DesktopWidth, c->new_width);
+			freerdp_settings_set_uint32(s, FreeRDP_DesktopHeight, c->new_height);
+			c->new_width = 0;
+			peer->context->update->DesktopResize(peer->context);
+		}
+	}
+	REPORT("disconnected");
+	peer->Disconnect(peer);
+	freerdp_peer_context_free(peer);
+	freerdp_peer_free(peer);
+	return 0;
+}
+
+static BOOL accepted(freerdp_listener* listener, freerdp_peer* peer)
+{
+	(void)listener;
+	HANDLE thread = CreateThread(NULL, 0, serve, peer, 0, NULL);
+	if (thread)
+		CloseHandle(thread);
+	return thread != NULL;
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 5)
+		return 2;
+	const UINT16 port = (UINT16)atoi(argv[1]);
+	cert_file = argv[2];
+	key_file = argv[3];
+	sam_file = argv[4];
+	redirect_next = argc > 5 && strcmp(argv[5], "redirect") == 0;
+	winpr_InitializeSSL(WINPR_SSL_INIT_DEFAULT);
+	WTSRegisterWtsApiFunctionTable(FreeRDP_InitWtsApi());
+	freerdp_listener* listener = freerdp_listener_new();
+	listener->PeerAccepted = accepted;
+	if (!listener->Open(listener, "127.0.0.1", port))
+		return 1;
+	REPORT("listening");
+	for (;;)
+	{
+		HANDLE handles[32];
+		DWORD count = listener->GetEventHandles(listener, handles, 32);
+		if (count == 0)
+			break;
+		WaitForMultipleObjects(count, handles, FALSE, INFINITE);
+		if (!listener->CheckFileDescriptor(listener))
+			break;
+	}
+	return 0;
+}

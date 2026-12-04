@@ -1,0 +1,851 @@
+//! Session tree: hosts from the SSH configuration and RDP profiles, in folders
+//! from sessions.toml or from the profile itself.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use crate::document::{self, Lines, Step};
+use crate::extras::{Extras, Icon};
+use crate::i18n::gettext;
+use crate::plain::{self, Link, Plain};
+use crate::rdp::profile::{self, Profile};
+use crate::ssh_config::{self, SshHost, printable};
+use crate::store::{self, Placement};
+
+/// Something that a session can be opened to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Host {
+    Ssh(SshHost),
+    Rdp(Profile),
+    /// Telnet, a serial line, or files over SFTP.
+    Plain(Plain),
+}
+
+impl Host {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Ssh(host) => &host.alias,
+            Self::Rdp(profile) => &profile.name,
+            Self::Plain(session) => &session.name,
+        }
+    }
+
+    /// Identifies the host among all others, for the dots in the tree and the
+    /// sessions opened last.
+    pub fn key(&self) -> String {
+        match self {
+            Self::Ssh(host) => host.alias.clone(),
+            Self::Rdp(profile) => profile.key(),
+            Self::Plain(session) => session.key(),
+        }
+    }
+
+    /// `user@hostname:port`, leaving out what the configuration does not set.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Rdp(profile) => profile.label(),
+            Self::Plain(session) => session.label(),
+            Self::Ssh(host) => {
+                let mut text = String::new();
+                if let Some(user) = &host.user {
+                    text.push_str(user);
+                    text.push('@');
+                }
+                text.push_str(host.hostname.as_deref().unwrap_or(&host.alias));
+                if let Some(port) = &host.port {
+                    text.push(':');
+                    text.push_str(port);
+                }
+                text
+            }
+        }
+    }
+
+    /// Whether the name or the host name contains the (lower-case) text.
+    fn matches(&self, filter: &str) -> bool {
+        let address = match self {
+            Self::Ssh(host) => host.hostname.as_deref(),
+            Self::Rdp(profile) => Some(profile.host.as_str()),
+            Self::Plain(session) => match &session.link {
+                Link::Telnet { host, .. } | Link::Vnc { host, .. } => Some(host.as_str()),
+                Link::Sftp(target) => Some(target.host.as_str()),
+                Link::Ftp(ftp) => Some(ftp.host.as_str()),
+                Link::Serial(serial) => Some(serial.device.as_str()),
+            },
+        };
+        self.name().to_lowercase().contains(filter)
+            || address.is_some_and(|a| a.to_lowercase().contains(filter))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Node {
+    /// `count` is the number of different hosts below the folder.
+    Folder {
+        name: String,
+        children: Vec<Node>,
+        count: usize,
+    },
+    Host(Host),
+}
+
+/// Folders in a path of a profile beyond this are ignored.
+pub(crate) const MAX_DEPTH: usize = 16;
+
+#[derive(Debug, Clone, Default)]
+pub struct Tree {
+    pub favorites: Vec<Host>,
+    pub folders: Vec<Node>,
+    /// All hosts from the SSH configuration, whether or not in a folder.
+    pub ssh_hosts: Vec<SshHost>,
+    pub rdp_profiles: Vec<Profile>,
+    /// Telnet, serial and SFTP sessions.
+    pub plain: Vec<Plain>,
+    /// Aliases of the SSH sessions that Lotse made and may change.
+    pub own_ssh: HashSet<String>,
+    /// Symbol, terminal look and the like, by the key of the host; only of
+    /// those that have any.
+    pub extras: HashMap<String, Extras>,
+    /// Symbols of folders, by the names that lead to them; only of those
+    /// that have one.
+    pub folder_icons: HashMap<Vec<String>, Icon>,
+    pub problems: Vec<String>,
+}
+
+impl Tree {
+    /// The session with this key (see `Host::key`), wherever it is.
+    pub fn host_by_key(&self, key: &str) -> Option<Host> {
+        let ssh = self.ssh_hosts.iter().find(|h| h.alias == key);
+        if let Some(host) = ssh {
+            return Some(Host::Ssh(host.clone()));
+        }
+        let rdp = self.rdp_profiles.iter().find(|p| p.key() == key);
+        if let Some(profile) = rdp {
+            return Some(Host::Rdp(profile.clone()));
+        }
+        let plain = self.plain.iter().find(|p| p.key() == key)?;
+        Some(Host::Plain(plain.clone()))
+    }
+
+    /// Hosts and folders matching `filter` (substring of alias or host name).
+    pub fn filtered(&self, filter: &str) -> Tree {
+        let filter = filter.trim().to_lowercase();
+        if filter.is_empty() {
+            return self.clone();
+        }
+        let hit = |host: &Host| host.matches(&filter);
+        Tree {
+            favorites: self.favorites.iter().filter(|h| hit(h)).cloned().collect(),
+            folders: filter_nodes(&self.folders, &hit),
+            ssh_hosts: self
+                .ssh_hosts
+                .iter()
+                .filter(|h| hit(&Host::Ssh((*h).clone())))
+                .cloned()
+                .collect(),
+            rdp_profiles: self.rdp_profiles.clone(),
+            plain: self.plain.clone(),
+            own_ssh: self.own_ssh.clone(),
+            extras: self.extras.clone(),
+            folder_icons: self.folder_icons.clone(),
+            problems: self.problems.clone(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.favorites.is_empty() && self.folders.is_empty()
+    }
+
+    /// The host that `name` means, by the rules of sessions.toml: an SSH
+    /// alias, the name of an RDP profile or `rdp:` and its file name, the name
+    /// of another session or its kind and file name, such as `telnet:sw`.
+    pub fn host_named(&self, name: &str) -> Option<Host> {
+        let hosts: Vec<Host> = self
+            .ssh_hosts
+            .iter()
+            .cloned()
+            .map(Host::Ssh)
+            .chain(self.rdp_profiles.iter().cloned().map(Host::Rdp))
+            .chain(self.plain.iter().cloned().map(Host::Plain))
+            .collect();
+        find(&hosts, name).cloned()
+    }
+
+    /// The hosts in the folder at `path` and in its folders, each once, in
+    /// the order of the tree. Empty if there is no such folder.
+    pub fn hosts_in(&self, path: &[String]) -> Vec<Host> {
+        fn collect(nodes: &[Node], seen: &mut HashSet<String>, hosts: &mut Vec<Host>) {
+            for node in nodes {
+                match node {
+                    Node::Host(host) => {
+                        if seen.insert(host.key()) {
+                            hosts.push(host.clone());
+                        }
+                    }
+                    Node::Folder { children, .. } => collect(children, seen, hosts),
+                }
+            }
+        }
+        let mut nodes = self.folders.as_slice();
+        for name in path {
+            let found = nodes.iter().find_map(|node| match node {
+                Node::Folder {
+                    name: folder,
+                    children,
+                    ..
+                } if folder == name => Some(children.as_slice()),
+                _ => None,
+            });
+            match found {
+                Some(children) => nodes = children,
+                None => return Vec::new(),
+            }
+        }
+        if path.is_empty() {
+            return Vec::new();
+        }
+        let mut hosts = Vec::new();
+        collect(nodes, &mut HashSet::new(), &mut hosts);
+        hosts
+    }
+}
+
+fn filter_nodes(nodes: &[Node], hit: &impl Fn(&Host) -> bool) -> Vec<Node> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Host(host) => hit(host).then(|| node.clone()),
+            Node::Folder { name, children, .. } => {
+                let children = filter_nodes(children, hit);
+                (!children.is_empty()).then(|| Node::Folder {
+                    name: name.clone(),
+                    count: count(&children),
+                    children,
+                })
+            }
+        })
+        .collect()
+}
+
+/// Number of different hosts in `nodes`, at any depth.
+fn count(nodes: &[Node]) -> usize {
+    fn collect(nodes: &[Node], seen: &mut HashSet<String>) {
+        for node in nodes {
+            match node {
+                Node::Host(host) => {
+                    seen.insert(host.key());
+                }
+                Node::Folder { children, .. } => collect(children, seen),
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    collect(nodes, &mut seen);
+    seen.len()
+}
+
+/// Loads both files and builds the tree. Performs blocking file I/O.
+pub fn load(home: &Path, config_dir: &Path) -> Tree {
+    let config = ssh_config::load(&home.join(".ssh"), home);
+    let mut problems = config.problems;
+    let (rdp_profiles, errors) = profile::load_all(config_dir);
+    problems.extend(errors.iter().map(|e| printable(e)));
+    let (plain_sessions, errors) = plain::load_all(config_dir);
+    problems.extend(errors.iter().map(|e| printable(e)));
+    let hosts: Vec<Host> = config
+        .hosts
+        .iter()
+        .cloned()
+        .map(Host::Ssh)
+        .chain(rdp_profiles.iter().cloned().map(Host::Rdp))
+        .chain(plain_sessions.iter().cloned().map(Host::Plain))
+        .collect();
+    let path = config_dir.join("lotse/sessions.toml");
+    let text = match document::read(&path) {
+        Ok(text) => text.unwrap_or_default(),
+        Err(problem) => {
+            problems.push(printable(&problem.to_string()));
+            String::new()
+        }
+    };
+    let folders_table = document::parse(&path, &text).unwrap_or_else(|problem| {
+        problems.push(printable(&problem.to_string()));
+        toml::Table::new()
+    });
+    let lines = Lines::new(&text);
+    let file = path.display().to_string();
+    let at = |steps: &[Step]| match lines.line(steps) {
+        Some(line) => format!("{file}:{line}"),
+        None => file.clone(),
+    };
+    let mut favorites = Vec::new();
+    if let Some(value) = folders_table.get("favorites") {
+        let key = Step::Key("favorites");
+        match value.as_array() {
+            Some(list) => {
+                for (index, entry) in list.iter().enumerate() {
+                    let place = at(&[key, Step::At(index)]);
+                    let Some(alias) = entry.as_str() else {
+                        let text = gettext("favorites must be a list of names");
+                        problems.push(format!("{place}: {text}"));
+                        continue;
+                    };
+                    match find(&hosts, alias) {
+                        Some(host) => favorites.push(host.clone()),
+                        None => {
+                            let text =
+                                gettext("unknown host {host}").replace("{host}", &printable(alias));
+                            problems.push(format!("{place}: {text}"));
+                        }
+                    }
+                }
+            }
+            None => problems.push(format!(
+                "{}: {}",
+                at(&[key]),
+                gettext("favorites must be a list of names")
+            )),
+        }
+    }
+    let folder_icons = icons_of_folders(&folders_table, &mut Vec::new());
+    let mut folders = folders_at(
+        &folders_table,
+        &hosts,
+        &Source {
+            file: &file,
+            lines: Some(&lines),
+        },
+        &mut Vec::new(),
+        &mut problems,
+    );
+    // Hosts created here and RDP profiles name their own place.
+    let own = store::ssh_placements(home);
+    let ssh = config.hosts.iter().filter_map(|h| {
+        let placement = own.get(&h.alias)?.clone();
+        Some((Host::Ssh(h.clone()), placement))
+    });
+    let rdp = rdp_profiles.iter().map(|p| {
+        let placement = Placement {
+            folder: p.folder.clone(),
+            favorite: p.favorite,
+            extras: crate::extras::Extras {
+                icon: p.icon,
+                ..crate::extras::Extras::default()
+            },
+        };
+        (Host::Rdp(p.clone()), placement)
+    });
+    let plain = plain_sessions.iter().map(|p| {
+        let placement = Placement {
+            folder: p.folder.clone(),
+            favorite: p.favorite,
+            extras: p.extras.clone(),
+        };
+        (Host::Plain(p.clone()), placement)
+    });
+    let mut extras = HashMap::new();
+    for (host, placement) in ssh.chain(rdp).chain(plain) {
+        if placement.extras != Extras::default() {
+            extras.insert(host.key(), placement.extras.clone());
+        }
+        let listed = favorites.contains(&host);
+        if placement.favorite && !listed {
+            favorites.push(host.clone());
+        }
+        let path: Vec<&str> = split_path(&placement.folder);
+        // Without any place in the tree it could not be found.
+        if !path.is_empty() || !(listed || placement.favorite || contains(&folders, &host)) {
+            place(&mut folders, &path, &host);
+        }
+    }
+    limit_problems(&mut problems);
+    Tree {
+        favorites,
+        folders,
+        own_ssh: own.into_keys().collect(),
+        extras,
+        folder_icons,
+        ssh_hosts: config.hosts,
+        rdp_profiles,
+        plain: plain_sessions,
+        problems,
+    }
+}
+
+/// Names of the folders in a path such as "Office/Floor 1".
+pub(crate) fn split_path(path: &str) -> Vec<&str> {
+    path.split('/')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .take(MAX_DEPTH)
+        .collect()
+}
+
+fn contains(nodes: &[Node], host: &Host) -> bool {
+    nodes.iter().any(|node| match node {
+        Node::Host(h) => h == host,
+        Node::Folder { children, .. } => contains(children, host),
+    })
+}
+
+/// Adds a host below `path`, creating folders as needed.
+fn place(nodes: &mut Vec<Node>, path: &[&str], host: &Host) {
+    let Some((first, rest)) = path.split_first() else {
+        if !nodes.contains(&Node::Host(host.clone())) {
+            nodes.push(Node::Host(host.clone()));
+        }
+        return;
+    };
+    let first = printable(first);
+    let known = nodes
+        .iter()
+        .position(|node| matches!(node, Node::Folder { name, .. } if *name == first));
+    let index = known.unwrap_or_else(|| {
+        // Folders come before hosts.
+        let index = nodes
+            .iter()
+            .position(|node| matches!(node, Node::Host(_)))
+            .unwrap_or(nodes.len());
+        nodes.insert(
+            index,
+            Node::Folder {
+                name: first,
+                children: Vec::new(),
+                count: 0,
+            },
+        );
+        index
+    });
+    if let Some(Node::Folder {
+        children, count: n, ..
+    }) = nodes.get_mut(index)
+    {
+        place(children, rest, host);
+        *n = count(children);
+    }
+}
+
+/// An alias, or the name or file name of an RDP profile. "rdp:" in front names
+/// the profile if there is an alias of the same name.
+fn find<'a>(hosts: &'a [Host], name: &str) -> Option<&'a Host> {
+    let rdp = |wanted: &str| {
+        let profiles = hosts.iter().filter_map(|host| match host {
+            Host::Rdp(profile) => Some(profile),
+            Host::Ssh(_) | Host::Plain(_) => None,
+        });
+        let found = profile::find(profiles, wanted)?;
+        hosts
+            .iter()
+            .find(|host| matches!(host, Host::Rdp(p) if p.id == found.id))
+    };
+    // "telnet:", "serial:" or "sftp:" and the file name; or the name alone, if
+    // nothing else is called so.
+    let other = |wanted: &str| {
+        let keyed = hosts
+            .iter()
+            .find(|host| matches!(host, Host::Plain(p) if p.key() == wanted));
+        keyed.or_else(|| {
+            let sessions: Vec<Plain> = hosts
+                .iter()
+                .filter_map(|host| match host {
+                    Host::Plain(session) => Some(session.clone()),
+                    _ => None,
+                })
+                .collect();
+            let found = plain::find(&sessions, wanted)?.key();
+            hosts
+                .iter()
+                .find(|host| matches!(host, Host::Plain(p) if p.key() == found))
+        })
+    };
+    name.strip_prefix("rdp:")
+        .and_then(rdp)
+        .or_else(|| {
+            hosts
+                .iter()
+                .find(|host| matches!(host, Host::Ssh(h) if h.alias == name))
+        })
+        .or_else(|| rdp(name))
+        .or_else(|| other(name))
+}
+
+/// Keeps the list short enough for a tooltip.
+fn limit_problems(problems: &mut Vec<String>) {
+    const MAX: usize = 20;
+    if problems.len() > MAX {
+        problems.truncate(MAX);
+        problems.push(gettext("further problems are not shown"));
+    }
+}
+
+/// Where a table comes from, for saying where something is wrong.
+struct Source<'a> {
+    file: &'a str,
+    lines: Option<&'a Lines>,
+}
+
+impl Source<'_> {
+    /// `file:line` of what the steps lead to, or the file alone.
+    fn at(&self, steps: &[Step]) -> String {
+        match self.lines.and_then(|lines| lines.line(steps)) {
+            Some(line) => format!("{}:{line}", self.file),
+            None => self.file.to_owned(),
+        }
+    }
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "the tests have no file"))]
+fn folders(
+    table: &toml::Table,
+    hosts: &[Host],
+    file: &str,
+    problems: &mut Vec<String>,
+) -> Vec<Node> {
+    let source = Source { file, lines: None };
+    folders_at(table, hosts, &source, &mut Vec::new(), problems)
+}
+
+/// The symbols of the folders of `table` and below, by the names that lead to
+/// them. A value that is not understood counts as none, without a message:
+/// it only changes the look.
+fn icons_of_folders(table: &toml::Table, names: &mut Vec<String>) -> HashMap<Vec<String>, Icon> {
+    let mut icons = HashMap::new();
+    let list = table.get("folder").and_then(|v| v.as_array());
+    for entry in list.into_iter().flatten().filter_map(|v| v.as_table()) {
+        let Some(name) = entry.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        // Folders deeper than this get no symbol; the tree still shows them.
+        if names.len() >= MAX_DEPTH {
+            break;
+        }
+        names.push(printable(name));
+        let icon = entry.get("icon").and_then(|v| v.as_str());
+        if let Some(icon) = icon.and_then(Icon::from_name) {
+            icons.insert(names.clone(), icon);
+        }
+        icons.extend(icons_of_folders(entry, names));
+        names.pop();
+    }
+    icons
+}
+
+/// `path` leads to `table` from the top of the file.
+fn folders_at(
+    table: &toml::Table,
+    hosts: &[Host],
+    source: &Source,
+    path: &mut Vec<Step<'static>>,
+    problems: &mut Vec<String>,
+) -> Vec<Node> {
+    let mut out = Vec::new();
+    let Some(value) = table.get("folder") else {
+        return out;
+    };
+    path.push(Step::Key("folder"));
+    let Some(list) = value.as_array() else {
+        problems.push(format!(
+            "{}: {}",
+            source.at(path),
+            gettext("\"folder\" must be a list of tables ([[folder]])")
+        ));
+        path.pop();
+        return out;
+    };
+    for (index, entry) in list.iter().enumerate() {
+        path.push(Step::At(index));
+        let here = source.at(path);
+        let Some(name) = entry.get("name").and_then(|n| n.as_str()) else {
+            problems.push(format!("{here}: {}", gettext("a folder has no name")));
+            path.pop();
+            continue;
+        };
+        let mut children = entry
+            .as_table()
+            .map(|t| folders_at(t, hosts, source, path, problems))
+            .unwrap_or_default();
+        path.push(Step::Key("hosts"));
+        let members = match entry.get("hosts") {
+            None => &[][..],
+            Some(value) => match value.as_array() {
+                Some(list) => list.as_slice(),
+                None => {
+                    let text = gettext("hosts of folder {name} must be a list of names")
+                        .replace("{name}", &printable(name));
+                    problems.push(format!("{}: {text}", source.at(path)));
+                    &[]
+                }
+            },
+        };
+        for (place, member) in members.iter().enumerate() {
+            path.push(Step::At(place));
+            let here = source.at(path);
+            path.pop();
+            let Some(alias) = member.as_str() else {
+                let text = gettext("hosts of folder {name} must be a list of names")
+                    .replace("{name}", &printable(name));
+                problems.push(format!("{here}: {text}"));
+                continue;
+            };
+            match find(hosts, alias) {
+                Some(host) => {
+                    children.push(Node::Host(host.clone()));
+                }
+                None => {
+                    let text = gettext("unknown host {host}").replace("{host}", &printable(alias));
+                    problems.push(format!("{here}: {text}"));
+                }
+            }
+        }
+        path.pop();
+        path.pop();
+        out.push(Node::Folder {
+            name: printable(name),
+            count: count(&children),
+            children,
+        });
+    }
+    path.pop();
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(alias: &str) -> Host {
+        Host::Ssh(SshHost {
+            alias: alias.into(),
+            ..SshHost::default()
+        })
+    }
+
+    fn tree(text: &str) -> (Vec<Node>, Vec<String>) {
+        let table = text.parse().expect("valid TOML");
+        let mut problems = Vec::new();
+        let nodes = folders(
+            &table,
+            &[host("a"), host("b"), host("c")],
+            "f",
+            &mut problems,
+        );
+        (nodes, problems)
+    }
+
+    #[test]
+    fn problems_name_file_and_line() {
+        let home = std::env::temp_dir().join(format!("lotse-sess-line-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let config = home.join(".config");
+        std::fs::create_dir_all(config.join("lotse")).expect("dir");
+        let file = config.join("lotse/sessions.toml");
+        let text = "# mine\nfavorites = [\n  'nobody',\n  7,\n]\n\n[[folder]]\nname = 'A'\nhosts = ['ghost']\n\n[[folder.folder]]\nhosts = []\n\n[[folder]]\nname = 'B'\nhosts = 'x'\n";
+        std::fs::write(&file, text).expect("write");
+        let tree = load(&home, &config);
+        let at = |line: usize| format!("{}:{line}: ", file.display());
+        let lines: Vec<bool> = [3, 4, 9, 11, 16]
+            .iter()
+            .map(|line| tree.problems.iter().any(|p| p.starts_with(&at(*line))))
+            .collect();
+        assert_eq!(lines, [true; 5], "{:?}", tree.problems);
+        assert_eq!(tree.problems.len(), 5);
+        // A file that cannot be parsed at all: the line of the error.
+        std::fs::write(&file, "favorites = []\n[[folder]\n").expect("write");
+        let tree = load(&home, &config);
+        assert!(tree.problems[0].starts_with(&at(2)), "{:?}", tree.problems);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn hosts_by_name_and_by_folder() {
+        let home = std::env::temp_dir().join(format!("lotse-sess-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let config = home.join(".config");
+        std::fs::create_dir_all(home.join(".ssh")).expect("dir");
+        std::fs::create_dir_all(config.join("lotse/rdp.d")).expect("dir");
+        std::fs::create_dir_all(config.join("lotse/sessions.d")).expect("dir");
+        std::fs::write(home.join(".ssh/config"), "Host web db\n").expect("write");
+        std::fs::write(
+            config.join("lotse/rdp.d/desk.toml"),
+            "name = 'Desk'\nhost = 'ts'\nfolder = 'Office/Floor'\n",
+        )
+        .expect("write");
+        std::fs::write(
+            config.join("lotse/sessions.d/sw.toml"),
+            "type = 'telnet'\nname = 'web'\nhost = 'sw'\n",
+        )
+        .expect("write");
+        let text = "[[folder]]\nname = 'Office'\nhosts = ['web', 'db', 'web']\n\n\
+            [[folder.folder]]\nname = 'Lab'\nhosts = ['telnet:sw', 'db']\n";
+        std::fs::write(config.join("lotse/sessions.toml"), text).expect("write");
+        let tree = load(&home, &config);
+        assert!(tree.problems.is_empty(), "{:?}", tree.problems);
+        let key = |host: Option<Host>| host.map(|h| h.key());
+        // The rules of sessions.toml: an alias first, then the others.
+        assert_eq!(key(tree.host_named("web")), Some("web".into()));
+        assert_eq!(key(tree.host_named("telnet:sw")), Some("telnet:sw".into()));
+        assert_eq!(key(tree.host_named("Desk")), Some("rdp:desk".into()));
+        assert_eq!(key(tree.host_named("rdp:desk")), Some("rdp:desk".into()));
+        assert_eq!(tree.host_named("nothing"), None);
+        // A folder with its folders, each host once.
+        let names = |path: &[&str]| -> Vec<String> {
+            let path: Vec<String> = path.iter().map(|p| (*p).to_owned()).collect();
+            tree.hosts_in(&path).iter().map(Host::key).collect()
+        };
+        // As the tree shows them: its folders first.
+        assert_eq!(names(&["Office"]), ["telnet:sw", "db", "rdp:desk", "web"]);
+        assert_eq!(names(&["Office", "Lab"]), ["telnet:sw", "db"]);
+        assert_eq!(names(&["Office", "Floor"]), ["rdp:desk"]);
+        assert!(names(&["Lab"]).is_empty());
+        assert!(names(&[]).is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn nested_folders_and_counts() {
+        let (nodes, problems) = tree(
+            "[[folder]]\nname = 'Prod'\nhosts = ['b']\n\
+             [[folder.folder]]\nname = 'DB'\nhosts = ['c', 'b']\n",
+        );
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(
+            nodes,
+            [Node::Folder {
+                name: "Prod".into(),
+                // b is in both places but counts once.
+                count: 2,
+                children: vec![
+                    Node::Folder {
+                        name: "DB".into(),
+                        children: vec![Node::Host(host("c")), Node::Host(host("b"))],
+                        count: 2,
+                    },
+                    Node::Host(host("b")),
+                ],
+            }]
+        );
+    }
+
+    #[test]
+    fn bad_entries_are_reported() {
+        let (nodes, problems) = tree(
+            "[[folder]]\nhosts = ['a']\n[[folder]]\nname = 'X'\nhosts = ['zzz']\n\
+             [[folder]]\nname = 'Y'\nhosts = 'a'\n",
+        );
+        assert_eq!(problems.len(), 3);
+        assert_eq!(nodes.len(), 2);
+    }
+
+    #[test]
+    fn wrong_type_is_reported() {
+        let (nodes, problems) = tree("folder = 'x'");
+        assert_eq!((nodes.len(), problems.len()), (0, 1));
+    }
+
+    #[test]
+    fn problem_list_is_limited() {
+        let mut problems = vec![String::new(); 500_000];
+        limit_problems(&mut problems);
+        assert_eq!(problems.len(), 21);
+    }
+
+    #[test]
+    fn control_characters_never_reach_the_tree() {
+        let (nodes, problems) =
+            tree("[[folder]]\nname = \"a\\u0000b\"\nhosts = [\"x\\u0000\", 1]\n");
+        assert_eq!(problems.len(), 2);
+        assert!(problems.iter().all(|p| !p.contains('\0')));
+        assert!(matches!(&nodes[0], Node::Folder { name, .. } if !name.contains('\0')));
+    }
+
+    fn fixture() -> Tree {
+        let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/basic");
+        load(&home, &home.join(".config"))
+    }
+
+    #[test]
+    fn loads_fixture() {
+        let tree = fixture();
+        assert_eq!(tree.problems, Vec::<String>::new());
+        let names: Vec<_> = tree.favorites.iter().map(Host::name).collect();
+        assert_eq!(names, ["web1", "rds1", "Desk PC"]);
+        assert_eq!(tree.ssh_hosts.len(), 5);
+        assert!(
+            matches!(&tree.folders[0], Node::Folder { name, count: 2, .. }
+            if name == "Databases")
+        );
+        // From the folder of the profile, and one without any place.
+        let Node::Folder { name, children, .. } = &tree.folders[1] else {
+            panic!("no folder");
+        };
+        assert_eq!(name, "Office");
+        assert!(matches!(&children[0], Node::Folder { name, count: 1, .. } if name == "Floor 1"));
+        assert!(matches!(&tree.folders[2], Node::Host(h) if h.key() == "rdp:loose"));
+        assert_eq!(tree.folders.len(), 3);
+    }
+
+    #[test]
+    fn hosts_are_found_by_their_key() {
+        let tree = fixture();
+        assert_eq!(tree.favorites.len(), 3);
+        for host in &tree.favorites {
+            assert_eq!(tree.host_by_key(&host.key()).as_ref(), Some(host));
+        }
+        for plain in &tree.plain {
+            let host = Host::Plain(plain.clone());
+            assert_eq!(tree.host_by_key(&host.key()), Some(host));
+        }
+        assert!(matches!(tree.host_by_key("rdp:loose"), Some(Host::Rdp(_))));
+        assert_eq!(tree.host_by_key("nothing"), None);
+        assert_eq!(tree.host_by_key(""), None);
+    }
+
+    #[test]
+    fn filter_drops_folders_without_hits() {
+        let tree = fixture().filtered("DB2");
+        assert!(tree.favorites.is_empty());
+        assert!(matches!(&tree.folders[..], [Node::Folder { count: 1, .. }]));
+        assert_eq!(tree.ssh_hosts.len(), 1);
+        // Host names match as well as aliases.
+        assert_eq!(fixture().filtered("192.0.2.10").favorites.len(), 1);
+        assert!(fixture().filtered("nothing").is_empty());
+        assert_eq!(fixture().filtered("desk").favorites.len(), 1);
+    }
+
+    #[test]
+    fn rdp_references_and_places() {
+        let rdp = |id: &str| {
+            Host::Rdp(Profile {
+                id: id.into(),
+                name: format!("Name {id}"),
+                ..Profile::default()
+            })
+        };
+        let hosts = [host("same"), rdp("same"), rdp("x")];
+        assert_eq!(find(&hosts, "same"), Some(&hosts[0]));
+        assert_eq!(find(&hosts, "rdp:same"), Some(&hosts[1]));
+        assert_eq!(find(&hosts, "Name x"), Some(&hosts[2]));
+        assert_eq!(find(&hosts, "rdp:y"), None);
+        // Case matters for ssh aliases, as it does for ssh, but not for profiles.
+        assert_eq!(find(&hosts, "SAME"), Some(&hosts[1]));
+        assert_eq!(find(&hosts, "NAME X"), Some(&hosts[2]));
+        assert_eq!(find(&[host("same")], "SAME"), None);
+        // A file name wins over another profile's name.
+        let named = Host::Rdp(Profile {
+            id: "a".into(),
+            name: "x".into(),
+            ..Profile::default()
+        });
+        let both = [named, rdp("x")];
+        assert_eq!(find(&both, "x"), Some(&both[1]));
+        let mut nodes = vec![Node::Host(host("a"))];
+        place(&mut nodes, &split_path(" A / B //"), &hosts[2]);
+        place(&mut nodes, &["A"], &hosts[1]);
+        place(&mut nodes, &["A"], &hosts[1]);
+        assert!(matches!(&nodes[..], [
+            Node::Folder { count: 2, children, .. },
+            Node::Host(_)
+        ] if children.len() == 2));
+        assert_eq!(split_path(&"x/".repeat(100_000)).len(), MAX_DEPTH);
+    }
+}

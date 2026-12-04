@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a triangle with an exclamation mark. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M8 1 15.5 14.5H.5zM7.2 5.5h1.6l-.3 5h-1zM8 11.25a1 1 0 1 1 0 2 1 1 0 0 1 0-2z" fill="#222222" fill-rule="evenodd"/>
+</svg>

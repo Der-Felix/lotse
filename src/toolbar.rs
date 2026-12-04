@@ -1,0 +1,540 @@
+//! The title bar with the window buttons, and below it the toolbar: one
+//! button per function with a colored symbol and its text, large (symbol
+//! above the text) or compact (beside it). See DESIGN.md, "Layout".
+
+use adw::prelude::*;
+use gtk::gio;
+
+use crate::i18n::gettext;
+use crate::settings::{Scheme, Toolbar as Size, WindowButtons};
+
+/// The pixels of a symbol in the large and in the compact toolbar.
+const LARGE: i32 = 32;
+const COMPACT: i32 = 16;
+
+/// The keyboard shortcuts of the window: action, keys, and what they do.
+/// The same table sets them and lists them under "Help".
+pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
+    vec![
+        (
+            "win.new-tab",
+            "<Ctrl><Shift>t",
+            gettext("New local terminal"),
+        ),
+        ("win.close-tab", "<Ctrl><Shift>w", gettext("Close tab")),
+        ("win.copy", "<Ctrl><Shift>c", gettext("Copy")),
+        ("win.paste", "<Ctrl><Shift>v", gettext("Paste")),
+        (
+            "win.find",
+            "<Ctrl><Shift>f",
+            gettext("Find in the terminal"),
+        ),
+        (
+            "win.next-tab",
+            "<Ctrl><Shift>Page_Down",
+            gettext("Next tab"),
+        ),
+        (
+            "win.previous-tab",
+            "<Ctrl><Shift>Page_Up",
+            gettext("Previous tab"),
+        ),
+        (
+            "win.quick-connect",
+            "<Ctrl><Shift>l",
+            gettext("Quick connect"),
+        ),
+        (
+            "win.other-pane",
+            "<Ctrl><Shift>o",
+            gettext("Other pane of a split view"),
+        ),
+        (
+            "win.focus-tabs",
+            "<Ctrl><Shift>F6",
+            gettext("Go to the tabs"),
+        ),
+        (
+            "win.toggle-sidebar",
+            "<Ctrl><Shift>b",
+            gettext("Hide or show the sidebar"),
+        ),
+        (
+            "win.reload-sessions",
+            "<Ctrl><Shift>r",
+            gettext("Read sessions and settings again"),
+        ),
+    ]
+}
+
+/// One button: its content, which turns with the size.
+struct Item {
+    content: gtk::Box,
+    image: gtk::Image,
+}
+
+pub struct Toolbar {
+    root: gtk::Box,
+    items: Vec<Item>,
+    /// Makes the large buttons as wide as the widest one.
+    widths: gtk::SizeGroup,
+    /// Only for SSH tabs.
+    pub tunnel: gtk::Button,
+    /// The toggle buttons; only to look at them, their actions do the work.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub split: gtk::ToggleButton,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub multi: gtk::ToggleButton,
+}
+
+impl Toolbar {
+    pub fn new() -> Self {
+        let root = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        root.add_css_class("main-toolbar");
+        let mut items = Vec::new();
+        let mut content = |icon: &str, color: &str, text: &str| {
+            let image = gtk::Image::builder()
+                .icon_name(icon)
+                .pixel_size(LARGE)
+                .css_classes(["tool-symbol", color])
+                .build();
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            content.set_halign(gtk::Align::Center);
+            content.append(&image);
+            content.append(&gtk::Label::new(Some(text)));
+            items.push(Item {
+                content: content.clone(),
+                image,
+            });
+            content
+        };
+        let button = |child: &gtk::Box, action: &str| {
+            gtk::Button::builder()
+                .child(child)
+                .action_name(action)
+                .css_classes(["flat", "tool"])
+                .build()
+        };
+        let menu = |child: &gtk::Box, model: &gio::Menu| {
+            gtk::MenuButton::builder()
+                .child(child)
+                .menu_model(model)
+                .css_classes(["flat", "tool"])
+                .build()
+        };
+        let toggle = |child: &gtk::Box, action: &str| {
+            gtk::ToggleButton::builder()
+                .child(child)
+                .action_name(action)
+                .css_classes(["flat", "tool"])
+                .build()
+        };
+
+        let session = button(
+            &content(
+                crate::icons::TOOL_SESSION,
+                "tool-session",
+                &gettext("Session"),
+            ),
+            "win.new-session",
+        );
+        session.set_tooltip_text(Some(&gettext("New session")));
+        root.append(&session);
+        root.append(&menu(
+            &content(crate::icons::TOOL_TOOLS, "tool-tools", &gettext("Tools")),
+            &tools_menu(),
+        ));
+        root.append(&menu(
+            &content(crate::icons::TOOL_VIEW, "tool-view", &gettext("View")),
+            &view_menu(),
+        ));
+        let split = toggle(
+            &content(crate::icons::TOOL_SPLIT, "tool-split", &gettext("Split")),
+            "win.split-shown",
+        );
+        split.set_tooltip_text(Some(&gettext("Show two tabs at once")));
+        root.append(&split);
+        let multi = toggle(
+            &content(
+                crate::icons::TOOL_MULTIEXEC,
+                "tool-multi",
+                &gettext("MultiExec"),
+            ),
+            "win.multi-exec-on",
+        );
+        multi.set_tooltip_text(Some(&gettext("Send input to several terminals")));
+        root.append(&multi);
+        let tunnel = button(
+            &content(
+                crate::icons::TOOL_TUNNELING,
+                "tool-tunnel",
+                &gettext("Tunneling"),
+            ),
+            "win.tunnel",
+        );
+        root.append(&tunnel);
+        root.append(&menu(
+            &content(
+                crate::icons::TOOL_SETTINGS,
+                "tool-settings",
+                &gettext("Settings"),
+            ),
+            &settings_menu(),
+        ));
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        root.append(&spacer);
+        root.append(&menu(
+            &content(crate::icons::TOOL_HELP, "tool-help", &gettext("Help")),
+            &help_menu(),
+        ));
+        let widths = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+        let mut child = root.first_child();
+        while let Some(widget) = child {
+            if widget.has_css_class("tool") {
+                widths.add_widget(&widget);
+            }
+            child = widget.next_sibling();
+        }
+        let this = Self {
+            root,
+            items,
+            widths,
+            tunnel,
+            split,
+            multi,
+        };
+        this.set_size(Size::default());
+        this
+    }
+
+    pub fn widget(&self) -> &gtk::Box {
+        &self.root
+    }
+
+    pub fn set_size(&self, size: Size) {
+        let large = size == Size::Large;
+        for item in &self.items {
+            item.content.set_orientation(if large {
+                gtk::Orientation::Vertical
+            } else {
+                gtk::Orientation::Horizontal
+            });
+            item.content.set_spacing(if large { 2 } else { 6 });
+            item.image
+                .set_pixel_size(if large { LARGE } else { COMPACT });
+        }
+        let (on, off) = if large {
+            ("large", "compact")
+        } else {
+            ("compact", "large")
+        };
+        self.widths.set_mode(if large {
+            gtk::SizeGroupMode::Horizontal
+        } else {
+            gtk::SizeGroupMode::None
+        });
+        self.root.remove_css_class(off);
+        self.root.add_css_class(on);
+    }
+
+    /// The size the toolbar is drawn in, as the setting names it.
+    #[cfg(test)]
+    pub fn size(&self) -> Size {
+        if self.root.has_css_class("compact") {
+            Size::Compact
+        } else {
+            Size::Large
+        }
+    }
+
+    /// The texts of the buttons, from left to right.
+    #[cfg(test)]
+    pub fn texts(&self) -> Vec<String> {
+        let label = |item: &Item| {
+            item.content
+                .last_child()
+                .and_downcast::<gtk::Label>()
+                .map(|l| l.label().to_string())
+                .unwrap_or_default()
+        };
+        self.items.iter().map(label).collect()
+    }
+
+    /// Width and height of each button, with its padding and border
+    /// (`width()` leaves those out, and a menu button has them inside).
+    #[cfg(test)]
+    pub fn button_sizes(&self) -> Vec<(i32, i32)> {
+        let mut sizes = Vec::new();
+        let mut child = self.root.first_child();
+        while let Some(widget) = child {
+            if widget.has_css_class("tool") {
+                sizes.push(outer_size(&widget, &self.root));
+            }
+            child = widget.next_sibling();
+        }
+        sizes
+    }
+
+    /// The pixels of each symbol, and whether it is above its text.
+    #[cfg(test)]
+    pub fn symbols(&self) -> Vec<(i32, bool)> {
+        let shape = |item: &Item| {
+            let above = item.content.orientation() == gtk::Orientation::Vertical;
+            (item.image.pixel_size(), above)
+        };
+        self.items.iter().map(shape).collect()
+    }
+}
+
+fn tools_menu() -> gio::Menu {
+    let tools = gio::Menu::new();
+    let selected = gio::Menu::new();
+    selected.append(
+        Some(&gettext("Ping the Selected Session")),
+        Some("win.ping-selected"),
+    );
+    selected.append(
+        Some(&gettext("Check the Port of the Selected Session")),
+        Some("win.check-port-selected"),
+    );
+    selected.append(
+        Some(&gettext("Open All Sessions of the Selected Folder")),
+        Some("win.open-folder-selected"),
+    );
+    selected.append(
+        Some(&gettext("Symbol of the Selected Folder…")),
+        Some("win.folder-symbol-selected"),
+    );
+    tools.append_section(None, &selected);
+    let terminal = gio::Menu::new();
+    terminal.append(Some(&gettext("Find…")), Some("win.find"));
+    terminal.append(
+        Some(&gettext("Record the Output / Stop")),
+        Some("win.record"),
+    );
+    terminal.append(
+        Some(&gettext("MultiExec: Send Input to Several Terminals…")),
+        Some("win.multi-exec"),
+    );
+    tools.append_section(None, &terminal);
+    let keys = gio::Menu::new();
+    keys.append(Some(&gettext("Generate SSH Key…")), Some("win.ssh-keygen"));
+    tools.append_section(None, &keys);
+    let exchange = gio::Menu::new();
+    exchange.append(
+        Some(&gettext("Import from MobaXterm…")),
+        Some("win.import-mobaxterm"),
+    );
+    exchange.append(
+        Some(&gettext("Import Sessions…")),
+        Some("win.import-sessions"),
+    );
+    exchange.append(
+        Some(&gettext("Export Sessions…")),
+        Some("win.export-sessions"),
+    );
+    tools.append_section(None, &exchange);
+    tools
+}
+
+fn view_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+    let sidebar = gio::Menu::new();
+    sidebar.append(Some(&gettext("Sidebar")), Some("win.sidebar-shown"));
+    menu.append_section(None, &sidebar);
+    let toolbar = gio::Menu::new();
+    for (size, text) in [
+        (Size::Large, gettext("Large symbols")),
+        (Size::Compact, gettext("Compact")),
+    ] {
+        toolbar.append(Some(&text), Some(&format!("win.toolbar::{}", size.name())));
+    }
+    menu.append_section(Some(&gettext("Toolbar")), &toolbar);
+    let panes = gio::Menu::new();
+    for (name, text) in [
+        ("horizontal", gettext("Side by side")),
+        ("vertical", gettext("One above the other")),
+        ("none", gettext("Single view")),
+    ] {
+        panes.append(Some(&text), Some(&format!("win.split::{name}")));
+    }
+    menu.append_section(Some(&gettext("Split")), &panes);
+    let schemes = gio::Menu::new();
+    for (scheme, text) in [
+        (Scheme::Dark, gettext("Dark")),
+        (Scheme::System, gettext("Follow system")),
+        (Scheme::Light, gettext("Light")),
+    ] {
+        schemes.append(
+            Some(&text),
+            Some(&format!("win.color-scheme::{}", scheme.name())),
+        );
+    }
+    menu.append_section(Some(&gettext("Color scheme")), &schemes);
+    menu
+}
+
+fn settings_menu() -> gio::Menu {
+    let buttons = gio::Menu::new();
+    for (choice, text) in [
+        (WindowButtons::System, gettext("As the system")),
+        (
+            WindowButtons::All,
+            gettext("Always minimize, maximize, close"),
+        ),
+    ] {
+        buttons.append(
+            Some(&text),
+            Some(&format!("win.window-buttons::{}", choice.name())),
+        );
+    }
+    let hosts = gio::Menu::new();
+    hosts.append(
+        Some(&gettext("Show hosts from ~/.ssh/config")),
+        Some("win.show-ssh-hosts"),
+    );
+    hosts.append(
+        Some(&gettext("Sidebar follows the tab")),
+        Some("win.sftp-sidebar-auto"),
+    );
+    let terminal = gio::Menu::new();
+    terminal.append(
+        Some(&gettext("Terminal Colors and Font…")),
+        Some("win.terminal-settings"),
+    );
+    terminal.append(
+        Some(&gettext("Connection Notice in SSH Tabs")),
+        Some("win.connection-notice"),
+    );
+    terminal.append(
+        Some(&gettext("Server Load in the Status Bar")),
+        Some("win.server-load"),
+    );
+    let reload = gio::Menu::new();
+    reload.append(Some(&gettext("Refresh")), Some("win.reload-sessions"));
+    let menu = gio::Menu::new();
+    menu.append_section(Some(&gettext("Window buttons")), &buttons);
+    menu.append_section(None, &hosts);
+    menu.append_section(None, &terminal);
+    menu.append_section(None, &reload);
+    menu
+}
+
+fn help_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+    menu.append(Some(&gettext("Keyboard Shortcuts")), Some("win.shortcuts"));
+    menu.append(Some(&gettext("About Lotse")), Some("win.about"));
+    menu
+}
+
+/// The title bar: window buttons at both ends, which follow the button
+/// layout of the desktop unless the user wants all three, and the name.
+pub fn title_bar() -> (gtk::WindowHandle, [gtk::WindowControls; 2]) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    row.add_css_class("title-row");
+    let controls = [gtk::PackType::Start, gtk::PackType::End].map(gtk::WindowControls::new);
+    row.append(&controls[0]);
+    row.append(
+        &gtk::Image::builder()
+            .icon_name(crate::icons::SERVER)
+            .css_classes(["app-icon"])
+            .margin_start(4)
+            .build(),
+    );
+    row.append(
+        &gtk::Label::builder()
+            .label("Lotse")
+            .css_classes(["app-name"])
+            .build(),
+    );
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    row.append(&spacer);
+    row.append(&controls[1]);
+    (gtk::WindowHandle::builder().child(&row).build(), controls)
+}
+
+/// The keyboard shortcuts in a dialog, two columns: keys and what they do.
+pub fn shortcuts_dialog() -> adw::Dialog {
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for (_, keys, text) in shortcuts() {
+        let shown = gtk::accelerator_parse(keys)
+            .map(|(key, mods)| gtk::accelerator_get_label(key, mods).to_string())
+            .unwrap_or_else(|| keys.to_owned());
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        line.set_margin_start(12);
+        line.set_margin_end(12);
+        line.set_margin_top(6);
+        line.set_margin_bottom(6);
+        line.append(
+            &gtk::Label::builder()
+                .label(text)
+                .xalign(0.0)
+                .hexpand(true)
+                .build(),
+        );
+        line.append(
+            &gtk::Label::builder()
+                .label(shown)
+                .css_classes(["keys", "dim-label"])
+                .build(),
+        );
+        list.append(
+            &gtk::ListBoxRow::builder()
+                .activatable(false)
+                .child(&line)
+                .build(),
+        );
+    }
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.set_margin_top(12);
+    content.set_margin_bottom(18);
+    content.set_margin_start(18);
+    content.set_margin_end(18);
+    content.append(&list);
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(
+        &gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&content)
+            .build(),
+    ));
+    adw::Dialog::builder()
+        .title(gettext("Keyboard Shortcuts"))
+        .content_width(460)
+        .child(&view)
+        .build()
+}
+
+pub fn about_dialog() -> adw::AboutDialog {
+    adw::AboutDialog::builder()
+        .application_name("Lotse")
+        .application_icon(crate::APP_ID)
+        .version(env!("CARGO_PKG_VERSION"))
+        .comments(gettext(
+            "Remote client for SSH with a file browser, SFTP, FTP, RDP, VNC, telnet and serial lines",
+        ))
+        .license_type(gtk::License::Gpl30)
+        .build()
+}
+
+/// Used by the tests and by nothing else: the menus, to check their actions.
+#[cfg(test)]
+pub fn menus() -> Vec<gio::Menu> {
+    vec![tools_menu(), view_menu(), settings_menu(), help_menu()]
+}
+
+/// The size a widget takes in its parent, frame included.
+#[cfg(test)]
+pub fn outer_size(widget: &gtk::Widget, parent: &impl IsA<gtk::Widget>) -> (i32, i32) {
+    widget
+        .compute_bounds(parent)
+        .map(|b| (b.width().round() as i32, b.height().round() as i32))
+        .unwrap_or_default()
+}

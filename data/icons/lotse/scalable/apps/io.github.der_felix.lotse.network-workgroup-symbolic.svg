@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: three linked points. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M8 1a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM3 10a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zm10 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" fill="#222222"/>
+  <path d="M7.25 5.5h1.5v2.75H13.75V10.5h-1.5V9.75h-8.5v.75h-1.5V8.25h5z" fill="#222222"/>
+</svg>

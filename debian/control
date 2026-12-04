@@ -1,0 +1,56 @@
+Source: lotse
+Section: net
+Priority: optional
+Maintainer: Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>
+Build-Depends:
+ appstream,
+ cargo (>= 1.85),
+ debhelper-compat (= 13),
+ desktop-file-utils,
+ freerdp3-dev (>= 3.15),
+ gettext,
+ libadwaita-1-dev (>= 1.7),
+ libgio-2.0-dev-bin,
+ libgtk-4-dev (>= 4.18),
+ libsecret-1-dev (>= 0.21),
+ libvncserver-dev (>= 0.9.14),
+ libvte-2.91-gtk4-dev (>= 0.78),
+ libwinpr3-dev (>= 3.15),
+ meson (>= 1.0),
+ ninja-build,
+ pkgconf,
+ rustc (>= 1.85),
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Der-Felix/lotse
+Vcs-Browser: https://github.com/Der-Felix/lotse
+Vcs-Git: https://github.com/Der-Felix/lotse.git
+
+Package: lotse
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ librsvg2-common,
+ openssh-client,
+Recommends:
+ hicolor-icon-theme,
+ iputils-ping,
+Static-Built-Using: ${rust:Static-Built-Using}
+Description: native remote client with SSH, SFTP, FTPS and RDP tabs
+ Lotse is a GTK 4 remote client. It groups sessions in a sidebar tree and opens
+ them in tabs, which can be shown side by side.
+ .
+ SSH sessions run in a terminal with the system OpenSSH client and its
+ configuration. On the same connection, a file browser in the sidebar uploads
+ and downloads files over SFTP, and tunnels (local, remote and SOCKS) can be
+ added while the session runs.
+ .
+ RDP sessions use FreeRDP, each in a process of its own, with a clipboard for
+ text and pictures. RDP passwords are kept in the Secret Service (GNOME
+ keyring).
+ .
+ Telnet sessions and serial lines open in a terminal tab as well. FTP and
+ FTPS servers open in a tab with the same file browser as SFTP; FTP without
+ encryption is only used after a warning, and FTP passwords are kept in the
+ Secret Service too.

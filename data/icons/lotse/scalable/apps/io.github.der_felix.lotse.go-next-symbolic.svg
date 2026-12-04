@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: an arrow to the right. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<g transform="rotate(90 8 8)">
+  <path d="M8 1.5 2.5 7l1.06 1.06 3.69-3.69V14.5h1.5V4.37l3.69 3.69L13.5 7z" fill="#222222"/>
+  </g>
+</svg>

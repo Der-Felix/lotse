@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lotse
+GenericName=Remote Client
+Comment=Remote sessions over SSH, SFTP and RDP
+Exec=lotse
+Icon=io.github.der_felix.lotse
+Terminal=false
+Categories=GTK;Network;RemoteAccess;
+Keywords=ssh;sftp;rdp;terminal;remote;tunnel;
+StartupNotify=true

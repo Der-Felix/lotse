@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path d="M3 4 v8 c0 1.2 2.2 2 5 2 s5 -0.8 5 -2 v-8" fill="#4a77a8"/>
+  <ellipse cx="8" cy="4" rx="5" ry="2" fill="#7aa6d6"/>
+  <path d="M3 8 c0 1.2 2.2 2 5 2 s5 -0.8 5 -2" fill="none" stroke="#7aa6d6" stroke-width="1"/>
+</svg>

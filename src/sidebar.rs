@@ -1,0 +1,1184 @@
+//! Session tree in the sidebar: favorites, folders and optionally all hosts
+//! from the SSH configuration.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+
+use crate::extras::{Extras, Icon};
+use crate::i18n::gettext;
+use crate::plain::{Link, Plain};
+use crate::platform::paths;
+use crate::sessions::{self, Host, Node, Tree};
+use crate::ssh_config::SshHost;
+use crate::tabstrip::{Kind as TabKind, kind_icon, kind_name};
+use lotse_core::helpers::place_of;
+
+/// The symbol of the top node "User sessions".
+const USER_SESSIONS_ICON: &str = crate::icons::AVATAR;
+
+/// One row of the list. Section headings only exist at the top level.
+#[derive(Clone)]
+// Few and short-lived: boxing the session would only add allocations.
+#[allow(clippy::large_enum_variant)]
+enum Row {
+    /// A section; the one of the sessions is drawn as the top node of
+    /// the tree, the others as small headings.
+    Heading {
+        text: String,
+        icon: Option<&'static str>,
+        node: bool,
+    },
+    Node(Node),
+}
+
+/// What the user asks for in the menu of a row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    Edit(Host),
+    Duplicate(Host),
+    /// With the folder that the row is in, as "A/B".
+    Move(Host, String),
+    Delete(Host),
+    /// With the folder to put it into.
+    NewSession(String),
+    /// With the folder that it is made in.
+    NewFolder(Vec<String>),
+    RenameFolder(Vec<String>),
+    DeleteFolder(Vec<String>),
+    /// Opens every session in the folder and its folders.
+    OpenAll(Vec<String>),
+    Ping(Host),
+    CheckPort(Host),
+}
+
+/// What is selected in the tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+// Few and short-lived: boxing the session would only add allocations.
+#[allow(clippy::large_enum_variant)]
+pub enum Selected {
+    Host(Host),
+    /// Its path from the top.
+    Folder(Vec<String>),
+    Nothing,
+}
+
+/// What the menu was opened on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Clicked {
+    /// Boxed: a session is much larger than the rest.
+    Host(Box<Host>, Vec<String>),
+    Folder(Vec<String>),
+    Nothing,
+}
+
+/// Names of the actions and their texts, for a session and for a folder.
+/// The helpers come last, so that the first entries of the free area are
+/// the first ones of a folder.
+fn host_menu() -> [(&'static str, String); 6] {
+    [
+        ("edit", gettext("Edit…")),
+        ("duplicate", gettext("Duplicate")),
+        ("move", gettext("Move to Folder…")),
+        ("delete", gettext("Delete…")),
+        ("ping", gettext("Ping")),
+        ("check-port", gettext("Check Port")),
+    ]
+}
+
+fn folder_menu() -> [(&'static str, String); 5] {
+    [
+        ("new-session", gettext("New Session Here…")),
+        ("new-folder", gettext("New Folder…")),
+        ("rename-folder", gettext("Rename Folder…")),
+        ("delete-folder", gettext("Delete Folder…")),
+        ("open-all", gettext("Open All Sessions")),
+    ]
+}
+
+/// Widgets of the session list. Cheap to clone.
+#[derive(Clone)]
+pub struct SessionList(Rc<Inner>);
+
+struct Inner {
+    root: gtk::Box,
+    stack: gtk::Stack,
+    list: gtk::ListView,
+    problems: gtk::Label,
+    empty_text: gtk::Label,
+    empty_button: gtk::Button,
+    tree: RefCell<Tree>,
+    filter: RefCell<String>,
+    show_ssh_hosts: Cell<bool>,
+    /// Aliases with a running process in some tab.
+    running: RefCell<HashSet<String>>,
+    /// Row widgets, for updating the dots in place.
+    rows: RefCell<Vec<glib::WeakRef<gtk::ListItem>>>,
+    /// Number of the latest reload; older results are dropped.
+    generation: Cell<u64>,
+    loaded: Cell<bool>,
+    /// Paths of the folders that the user collapsed.
+    collapsed: RefCell<HashSet<String>>,
+    on_loaded: RefCell<Option<LoadedHandler>>,
+    menu: gtk::PopoverMenu,
+    actions: gio::SimpleActionGroup,
+    clicked: RefCell<Clicked>,
+    on_request: RefCell<Option<RequestHandler>>,
+}
+
+type LoadedHandler = Box<dyn Fn(&Tree)>;
+type RequestHandler = Box<dyn Fn(Request)>;
+
+impl SessionList {
+    /// `on_open` runs when a host is activated by double click or Enter,
+    /// `on_show_hosts` when the button of the empty state is pressed.
+    pub fn new(on_open: impl Fn(&Host) + 'static, on_show_hosts: impl Fn() + 'static) -> Self {
+        let list = gtk::ListView::builder()
+            .css_classes(["session-list"])
+            .build();
+        let filter = gtk::SearchEntry::builder()
+            .placeholder_text(gettext("Filter …"))
+            .css_classes(["filter"])
+            .build();
+        let empty_text = gtk::Label::builder()
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .build();
+        let empty_label = gtk::Label::builder()
+            .label(gettext("Show hosts from ~/.ssh/config"))
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .build();
+        let empty_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        empty_content.append(&gtk::Image::from_icon_name(crate::icons::SERVER));
+        empty_content.append(&empty_label);
+        let empty_button = gtk::Button::builder().child(&empty_content).build();
+        empty_button.connect_clicked(move |_| on_show_hosts());
+        let empty = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        empty.add_css_class("empty-state");
+        empty.append(
+            &gtk::Image::builder()
+                .icon_name(crate::icons::BOOKMARK)
+                .pixel_size(32)
+                .build(),
+        );
+        empty.append(&empty_text);
+        empty.append(&empty_button);
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&list)
+            .build();
+        let stack = gtk::Stack::new();
+        stack.set_vexpand(true);
+        stack.set_hhomogeneous(false);
+        stack.add_named(&scroller, Some("list"));
+        stack.add_named(&empty, Some("empty"));
+
+        let problems = gtk::Label::builder()
+            .label(gettext("Configuration problems (see tooltip)"))
+            .wrap(true)
+            .visible(false)
+            .css_classes(["warning", "caption"])
+            .build();
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        root.append(&filter);
+        root.append(&stack);
+        root.append(&problems);
+
+        let this = Self(Rc::new(Inner {
+            root,
+            stack,
+            list,
+            problems,
+            empty_text,
+            empty_button,
+            tree: RefCell::default(),
+            filter: RefCell::default(),
+            show_ssh_hosts: Cell::new(false),
+            running: RefCell::default(),
+            rows: RefCell::default(),
+            generation: Cell::new(0),
+            loaded: Cell::new(false),
+            collapsed: RefCell::default(),
+            on_loaded: RefCell::default(),
+            menu: gtk::PopoverMenu::builder().has_arrow(false).build(),
+            actions: gio::SimpleActionGroup::new(),
+            clicked: RefCell::new(Clicked::Nothing),
+            on_request: RefCell::default(),
+        }));
+        this.0.setup_menu();
+
+        let weak = Rc::downgrade(&this.0);
+        let factory = gtk::SignalListItemFactory::new();
+        factory.connect_setup(glib::clone!(
+            #[strong]
+            weak,
+            move |_, item| {
+                let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                    return;
+                };
+                setup_row(item);
+                // The menu of the row, with the right button.
+                let click = gtk::GestureClick::builder().button(3).build();
+                click.connect_pressed(glib::clone!(
+                    #[strong]
+                    weak,
+                    #[weak]
+                    item,
+                    move |click, _, x, y| {
+                        let row = item.item().and_downcast::<gtk::TreeListRow>();
+                        let (Some(inner), Some(widget)) = (weak.upgrade(), click.widget()) else {
+                            return;
+                        };
+                        click.set_state(gtk::EventSequenceState::Claimed);
+                        let clicked = row.map_or(Clicked::Nothing, |row| clicked_of(&row));
+                        inner.popup(clicked, &widget, x, y);
+                    }
+                ));
+                if let Some(child) = item.child() {
+                    child.add_controller(click);
+                }
+                if let Some(inner) = weak.upgrade() {
+                    let mut rows = inner.rows.borrow_mut();
+                    rows.retain(|row| row.upgrade().is_some());
+                    rows.push(item.downgrade());
+                }
+            }
+        ));
+        factory.connect_bind(glib::clone!(
+            #[strong]
+            weak,
+            move |_, item| {
+                if let (Some(inner), Some(item)) =
+                    (weak.upgrade(), item.downcast_ref::<gtk::ListItem>())
+                {
+                    bind_row(item, &inner.running.borrow(), &inner.tree.borrow());
+                }
+            }
+        ));
+        this.0.list.set_factory(Some(&factory));
+        this.0.list.connect_activate(move |list, position| {
+            let Some(row) = list
+                .model()
+                .and_then(|m| m.item(position))
+                .and_downcast::<gtk::TreeListRow>()
+            else {
+                return;
+            };
+            match row_of(&row) {
+                Some(Row::Node(Node::Host(host))) => on_open(&host),
+                Some(Row::Node(Node::Folder { .. })) => row.set_expanded(!row.is_expanded()),
+                _ => {}
+            }
+        });
+        filter.connect_search_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |entry| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.remember_collapsed();
+                    *inner.filter.borrow_mut() = entry.text().to_string();
+                    inner.refresh();
+                }
+            }
+        ));
+        this
+    }
+
+    pub fn widget(&self) -> &gtk::Box {
+        &self.0.root
+    }
+
+    /// Runs when the user picks something from the menu of a row.
+    pub fn connect_request(&self, handler: impl Fn(Request) + 'static) {
+        *self.0.on_request.borrow_mut() = Some(Box::new(handler));
+    }
+
+    /// Runs after every reload, e.g. to update the suggestions.
+    pub fn connect_loaded(&self, handler: impl Fn(&Tree) + 'static) {
+        *self.0.on_loaded.borrow_mut() = Some(Box::new(handler));
+    }
+
+    /// Reads the configuration on a worker thread and updates the tree.
+    pub fn reload(&self) {
+        let inner = self.0.clone();
+        let generation = inner.generation.get() + 1;
+        inner.generation.set(generation);
+        glib::spawn_future_local(async move {
+            let home = paths().home();
+            let config_dir = paths().config();
+            let loaded = gio::spawn_blocking(move || sessions::load(&home, &config_dir)).await;
+            match loaded {
+                Ok(tree) if inner.generation.get() == generation => inner.show(tree),
+                Ok(_) => {}
+                Err(_) => glib::g_warning!("lotse", "Loading the session tree failed"),
+            }
+        });
+    }
+
+    /// What is selected in the tree: a session or a folder.
+    pub fn selected(&self) -> Selected {
+        let selection = self.0.list.model().and_downcast::<gtk::SingleSelection>();
+        let row = selection.and_then(|s| s.selected_item());
+        match row
+            .and_downcast::<gtk::TreeListRow>()
+            .map(|row| clicked_of(&row))
+        {
+            Some(Clicked::Host(host, _)) => Selected::Host(*host),
+            Some(Clicked::Folder(path)) => Selected::Folder(path),
+            Some(Clicked::Nothing) | None => Selected::Nothing,
+        }
+    }
+
+    /// The tree as it was read last.
+    pub fn tree(&self) -> Tree {
+        self.0.tree.borrow().clone()
+    }
+
+    /// The sessions in a folder and its folders, see `Tree::hosts_in`.
+    pub fn hosts_in(&self, path: &[String]) -> Vec<Host> {
+        self.0.tree.borrow().hosts_in(path)
+    }
+
+    /// Symbol, terminal look and the like of the session with this key.
+    /// Whether Lotse made this SSH session and may change its file, as the
+    /// tree was last read.
+    pub fn is_own_ssh(&self, alias: &str) -> bool {
+        self.0.tree.borrow().own_ssh.contains(alias)
+    }
+
+    pub fn extras_of(&self, key: &str) -> Option<crate::extras::Extras> {
+        self.0.tree.borrow().extras.get(key).cloned()
+    }
+
+    /// The symbol of a folder, by the names that lead to it.
+    pub fn folder_icon(&self, path: &[String]) -> Option<Icon> {
+        self.0.tree.borrow().folder_icons.get(path).copied()
+    }
+
+    /// The user that the configuration sets for `alias`.
+    pub fn user_of(&self, alias: &str) -> Option<String> {
+        let tree = self.0.tree.borrow();
+        let host = tree.ssh_hosts.iter().find(|h| h.alias == alias)?;
+        host.user.clone()
+    }
+
+    pub fn set_show_ssh_hosts(&self, show: bool) {
+        self.0.remember_collapsed();
+        if self.0.show_ssh_hosts.replace(show) != show {
+            self.0.refresh();
+        }
+    }
+
+    /// Updates the green dots.
+    pub fn set_running(&self, aliases: HashSet<String>) {
+        *self.0.running.borrow_mut() = aliases;
+        let running = self.0.running.borrow();
+        let tree = self.0.tree.borrow();
+        for item in self.0.rows.borrow().iter().filter_map(|r| r.upgrade()) {
+            bind_row(&item, &running, &tree);
+        }
+    }
+}
+
+impl Inner {
+    /// The menu and its actions, and the ways to open it without a row: the
+    /// right button on the free area, and the keyboard.
+    fn setup_menu(self: &Rc<Self>) {
+        self.menu.set_parent(&self.root);
+        self.menu.set_halign(gtk::Align::Start);
+        let menu = self.menu.downgrade();
+        self.root.connect_destroy(move |_| {
+            if let Some(menu) = menu.upgrade() {
+                menu.unparent();
+            }
+        });
+        self.root.insert_action_group("tree", Some(&self.actions));
+        for (name, _) in host_menu().iter().chain(&folder_menu()) {
+            let action = gio::SimpleAction::new(name, None);
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |action, _| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.request(&action.name());
+                }
+            });
+            self.actions.add_action(&action);
+        }
+        let click = gtk::GestureClick::builder().button(3).build();
+        let weak = Rc::downgrade(self);
+        click.connect_pressed(move |click, _, x, y| {
+            if let (Some(inner), Some(widget)) = (weak.upgrade(), click.widget()) {
+                inner.popup(Clicked::Nothing, &widget, x, y);
+            }
+        });
+        self.stack.add_controller(click);
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, state| {
+            let menu_key = key == gtk::gdk::Key::Menu
+                || (key == gtk::gdk::Key::F10
+                    && state.contains(gtk::gdk::ModifierType::SHIFT_MASK));
+            let Some(inner) = weak.upgrade().filter(|_| menu_key) else {
+                return glib::Propagation::Proceed;
+            };
+            let selection = inner.list.model().and_downcast::<gtk::SingleSelection>();
+            let row = selection.and_then(|s| s.selected_item());
+            let row = row.and_downcast::<gtk::TreeListRow>();
+            let clicked = row.map_or(Clicked::Nothing, |row| clicked_of(&row));
+            inner.popup(clicked, &inner.list, 8.0, 8.0);
+            glib::Propagation::Stop
+        });
+        self.list.add_controller(keys);
+    }
+
+    /// Whether a session is one that Lotse can change: its own SSH sessions and
+    /// the RDP profiles, but no host of ~/.ssh/config.
+    fn is_own(&self, host: &Host) -> bool {
+        match host {
+            Host::Ssh(host) => self.tree.borrow().own_ssh.contains(&host.alias),
+            Host::Rdp(_) | Host::Plain(_) => true,
+        }
+    }
+
+    /// The entries for what was clicked, and which of them can be used.
+    fn entries(&self, clicked: &Clicked) -> Vec<(&'static str, String, bool)> {
+        let entry = |(name, text): (&'static str, String), enabled| (name, text, enabled);
+        let all =
+            |entries: [(&'static str, String); 5]| entries.into_iter().map(|e| entry(e, true));
+        match clicked {
+            Clicked::Host(host, _) => {
+                let own = self.is_own(host);
+                // A serial line has no host to ping or to check.
+                let checkable = place_of(host).is_some();
+                let entries = host_menu().into_iter();
+                entries
+                    .map(|e| {
+                        let enabled = match e.0 {
+                            "move" => true,
+                            "ping" | "check-port" => checkable,
+                            _ => own,
+                        };
+                        entry(e, enabled)
+                    })
+                    .collect()
+            }
+            Clicked::Folder(_) => all(folder_menu()).collect(),
+            Clicked::Nothing => all(folder_menu()).take(2).collect(),
+        }
+    }
+
+    fn prepare(&self, clicked: Clicked) {
+        let entries = self.entries(&clicked);
+        let model = gio::Menu::new();
+        for (name, text, enabled) in &entries {
+            model.append(Some(text), Some(&format!("tree.{name}")));
+            let action = self.actions.lookup_action(name);
+            if let Some(action) = action.and_downcast::<gio::SimpleAction>() {
+                action.set_enabled(*enabled);
+            }
+        }
+        self.menu.set_menu_model(Some(&model));
+        *self.clicked.borrow_mut() = clicked;
+    }
+
+    fn popup(&self, clicked: Clicked, widget: &impl IsA<gtk::Widget>, x: f64, y: f64) {
+        self.prepare(clicked);
+        let point = gtk::graphene::Point::new(x as f32, y as f32);
+        let at = widget.compute_point(&self.root, &point).unwrap_or(point);
+        let place = gtk::gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1);
+        self.menu.set_pointing_to(Some(&place));
+        self.menu.popup();
+    }
+
+    /// Hands what was picked to the window.
+    fn request(&self, action: &str) {
+        let clicked = self.clicked.borrow().clone();
+        let request = match (action, clicked) {
+            ("edit", Clicked::Host(host, _)) => Request::Edit(*host),
+            ("duplicate", Clicked::Host(host, _)) => Request::Duplicate(*host),
+            ("move", Clicked::Host(host, folder)) => {
+                // A row under "Favorites" is in no folder itself: the first
+                // folder that holds the session is the one to start from.
+                let folder = if folder.is_empty() {
+                    folder_of(&self.tree.borrow().folders, &host).unwrap_or_default()
+                } else {
+                    folder
+                };
+                Request::Move(*host, folder.join("/"))
+            }
+            ("delete", Clicked::Host(host, _)) => Request::Delete(*host),
+            ("new-session", Clicked::Folder(path)) => Request::NewSession(path.join("/")),
+            ("new-session", Clicked::Nothing) => Request::NewSession(String::new()),
+            ("new-folder", Clicked::Folder(path)) => Request::NewFolder(path),
+            ("new-folder", Clicked::Nothing) => Request::NewFolder(Vec::new()),
+            ("rename-folder", Clicked::Folder(path)) => Request::RenameFolder(path),
+            ("delete-folder", Clicked::Folder(path)) => Request::DeleteFolder(path),
+            ("ping", Clicked::Host(host, _)) => Request::Ping(*host),
+            ("check-port", Clicked::Host(host, _)) => Request::CheckPort(*host),
+            ("open-all", Clicked::Folder(path)) => Request::OpenAll(path),
+            _ => return,
+        };
+        if let Some(handler) = &*self.on_request.borrow() {
+            handler(request);
+        }
+    }
+
+    /// Stores which visible folders are collapsed before the model is rebuilt.
+    fn remember_collapsed(&self) {
+        if !self.filter.borrow().trim().is_empty() {
+            return;
+        }
+        let Some(model) = self.list.model() else {
+            return;
+        };
+        let mut collapsed = HashSet::new();
+        for position in 0..model.n_items() {
+            let row = model.item(position).and_downcast::<gtk::TreeListRow>();
+            if let Some(row) = row.filter(|row| !row.is_expanded()) {
+                collapsed.extend(folder_path(&row));
+            }
+        }
+        *self.collapsed.borrow_mut() = collapsed;
+    }
+
+    fn show(&self, tree: Tree) {
+        self.problems.set_visible(!tree.problems.is_empty());
+        self.problems
+            .set_tooltip_text(Some(&tree.problems.join("\n")));
+        if let Some(handler) = &*self.on_loaded.borrow() {
+            handler(&tree);
+        }
+        self.remember_collapsed();
+        *self.tree.borrow_mut() = tree;
+        self.loaded.set(true);
+        self.refresh();
+    }
+
+    fn refresh(&self) {
+        // Nothing to say before the first load has finished.
+        if !self.loaded.get() {
+            return;
+        }
+        let tree = self.tree.borrow();
+        let show_hosts = self.show_ssh_hosts.get();
+        let filter = self.filter.borrow();
+        let nothing = tree.is_empty() && (!show_hosts || tree.ssh_hosts.is_empty());
+        if nothing {
+            self.empty_text.set_label(&if show_hosts {
+                gettext("No hosts were found in ~/.ssh/config.")
+            } else {
+                gettext("No favorites or folders yet.")
+            });
+            self.empty_button.set_visible(!show_hosts);
+            self.stack.set_visible_child_name("empty");
+            return;
+        }
+        let tree = tree.filtered(&filter);
+        if tree.is_empty() && (!show_hosts || tree.ssh_hosts.is_empty()) {
+            self.empty_text.set_label(&gettext("No matches."));
+            self.empty_button.set_visible(false);
+            self.stack.set_visible_child_name("empty");
+            return;
+        }
+        let rows = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let section = |text: String, icon: Option<&'static str>, node: bool, nodes: Vec<Node>| {
+            if nodes.is_empty() {
+                return;
+            }
+            rows.append(&glib::BoxedAnyObject::new(Row::Heading {
+                text,
+                icon,
+                node,
+            }));
+            for node in nodes {
+                rows.append(&glib::BoxedAnyObject::new(Row::Node(node)));
+            }
+        };
+        let hosts = |list: &[SshHost]| {
+            let hosts = list.iter().cloned().map(Host::Ssh);
+            hosts.map(Node::Host).collect()
+        };
+        let favorites = tree.favorites.iter().cloned().map(Node::Host);
+        section(
+            gettext("Favorites"),
+            Some(crate::icons::NON_STARRED),
+            false,
+            favorites.collect(),
+        );
+        // The top node of the sessions and their folders.
+        section(
+            gettext("User sessions"),
+            Some(USER_SESSIONS_ICON),
+            true,
+            tree.folders.clone(),
+        );
+        if show_hosts {
+            section(
+                gettext("SSH configuration"),
+                None,
+                false,
+                hosts(&tree.ssh_hosts),
+            );
+        }
+        let model = gtk::TreeListModel::new(rows, false, true, |item| {
+            let row = item.downcast_ref::<glib::BoxedAnyObject>()?;
+            match &*row.borrow::<Row>() {
+                Row::Node(Node::Folder { children, .. }) => Some(store(children).upcast()),
+                _ => None,
+            }
+        });
+        // A filter shows all its matches.
+        if filter.trim().is_empty() {
+            let collapsed = self.collapsed.borrow();
+            let mut position = 0;
+            while let Some(row) = model.item(position).and_downcast::<gtk::TreeListRow>() {
+                if folder_path(&row).is_some_and(|path| collapsed.contains(&path)) {
+                    row.set_expanded(false);
+                }
+                position += 1;
+            }
+        }
+        let selection = gtk::SingleSelection::builder()
+            .model(&model)
+            .autoselect(false)
+            .can_unselect(true)
+            .selected(gtk::INVALID_LIST_POSITION)
+            .build();
+        self.list.set_model(Some(&selection));
+        self.stack.set_visible_child_name("list");
+    }
+}
+
+#[cfg(test)]
+impl SessionList {
+    /// Waits for the tree and activates the row of `alias`, as GTK does on a
+    /// double click.
+    pub fn activate_host(&self, alias: &str) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let context = glib::MainContext::default();
+        loop {
+            while context.iteration(false) {}
+            let position = self.texts().iter().position(|text| text == alias);
+            if let Some(position) = position {
+                let position = u32::try_from(position).expect("row number");
+                self.0.list.emit_by_name::<()>("activate", &[&position]);
+                return;
+            }
+            assert!(std::time::Instant::now() < end, "host row not found");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// Texts of all rows in the model, headings in brackets.
+    pub fn texts(&self) -> Vec<String> {
+        let Some(model) = self.0.list.model() else {
+            return Vec::new();
+        };
+        (0..model.n_items())
+            .filter_map(|i| model.item(i).and_downcast::<gtk::TreeListRow>())
+            .filter_map(|row| row_of(&row))
+            .map(|row| match row {
+                Row::Heading { text, .. } => format!("[{text}]"),
+                Row::Node(Node::Folder { name, count, .. }) => format!("{name} {count}"),
+                Row::Node(Node::Host(host)) => host.name().to_owned(),
+            })
+            .collect()
+    }
+
+    /// The menu of the row with this text (see `texts`), or of the free area:
+    /// its entries, and whether they can be used.
+    pub fn menu_of(&self, text: Option<&str>) -> Vec<(String, bool)> {
+        let position = text.map(|text| {
+            let found = self.texts().iter().position(|row| row == text);
+            u32::try_from(found.expect("row")).expect("row number")
+        });
+        let model = self.0.list.model();
+        let row = position.and_then(|p| model.and_then(|m| m.item(p)));
+        let row = row.and_downcast::<gtk::TreeListRow>();
+        let clicked = row.map_or(Clicked::Nothing, |row| clicked_of(&row));
+        self.0.prepare(clicked);
+        let entries = self.0.entries(&self.0.clicked.borrow());
+        let enabled = |name: &str| self.0.actions.is_action_enabled(name);
+        let shown = |(name, text, _): &(&str, String, bool)| (text.clone(), enabled(name));
+        entries.iter().map(shown).collect()
+    }
+
+    /// Opens the menu as the keyboard does, for the selected row. Returns
+    /// whether it is shown, and closes it again.
+    pub fn menu_by_key(&self, text: &str) -> bool {
+        let found = self.texts().iter().position(|row| row == text);
+        let position = u32::try_from(found.expect("row")).expect("row number");
+        let selection = self.0.list.model().and_downcast::<gtk::SingleSelection>();
+        selection.expect("selection").set_selected(position);
+        let keys = self.0.list.observe_controllers();
+        let keys = (0..keys.n_items())
+            .filter_map(|i| keys.item(i).and_downcast::<gtk::EventControllerKey>())
+            .next()
+            .expect("controller");
+        let none = gtk::gdk::ModifierType::empty();
+        keys.emit_by_name::<bool>("key-pressed", &[&gtk::gdk::Key::Menu, &0_u32, &none]);
+        let shown = self.0.menu.is_visible() && *self.0.clicked.borrow() != Clicked::Nothing;
+        self.0.menu.popdown();
+        shown
+    }
+
+    /// Selects the row with this text (see `texts`).
+    pub fn select(&self, text: &str) {
+        let found = self.texts().iter().position(|row| row == text);
+        let position = u32::try_from(found.expect("row")).expect("row number");
+        let selection = self.0.list.model().and_downcast::<gtk::SingleSelection>();
+        selection.expect("selection").set_selected(position);
+    }
+
+    /// The symbols of the row with this text (see `texts`): the one in front
+    /// (star or folder) and the one of the session or folder, where shown.
+    pub fn icons_of(&self, text: &str) -> (Option<String>, Option<String>) {
+        for item in self.0.rows.borrow().iter().filter_map(|r| r.upgrade()) {
+            let row = item.item().and_downcast::<gtk::TreeListRow>();
+            let shown = row.as_ref().and_then(row_of).map(|row| match row {
+                Row::Heading { text, .. } => format!("[{text}]"),
+                Row::Node(Node::Folder { name, count, .. }) => format!("{name} {count}"),
+                Row::Node(Node::Host(host)) => host.name().to_owned(),
+            });
+            if shown.as_deref() != Some(text) {
+                continue;
+            }
+            let Some(expander) = item.child().and_downcast::<gtk::TreeExpander>() else {
+                continue;
+            };
+            let Some(parts) = parts(&expander) else {
+                continue;
+            };
+            let name = |image: &gtk::Image| {
+                image
+                    .is_visible()
+                    .then(|| {
+                        let themed = image.gicon().and_downcast::<gtk::gio::ThemedIcon>();
+                        let first = themed.and_then(|t| t.names().first().map(|n| n.to_string()));
+                        image.icon_name().map(String::from).or(first)
+                    })
+                    .flatten()
+            };
+            return (name(&parts.icon), name(&parts.symbol));
+        }
+        (None, None)
+    }
+
+    /// Picks an entry of the menu that `menu_of` prepared.
+    pub fn pick(&self, action: &str) {
+        ActionGroupExt::activate_action(&self.0.actions, action, None);
+    }
+
+    pub fn running_aliases(&self) -> Vec<String> {
+        self.0.running.borrow().iter().cloned().collect()
+    }
+
+    pub fn is_empty_state(&self) -> bool {
+        self.0.stack.visible_child_name().as_deref() == Some("empty")
+    }
+
+    pub fn press_empty_button(&self) {
+        self.0.empty_button.emit_clicked();
+    }
+
+    pub fn set_filter(&self, text: &str) {
+        self.0.remember_collapsed();
+        *self.0.filter.borrow_mut() = text.to_owned();
+        self.0.refresh();
+    }
+}
+
+fn store(nodes: &[Node]) -> gio::ListStore {
+    let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+    for node in nodes {
+        store.append(&glib::BoxedAnyObject::new(Row::Node(node.clone())));
+    }
+    store
+}
+
+fn row_of(row: &gtk::TreeListRow) -> Option<Row> {
+    let item = row.item().and_downcast::<glib::BoxedAnyObject>()?;
+    let value = item.borrow::<Row>().clone();
+    Some(value)
+}
+
+/// Names of the folder and its parents, or nothing for other rows.
+fn folder_path(row: &gtk::TreeListRow) -> Option<String> {
+    let Some(Row::Node(Node::Folder { name, .. })) = row_of(row) else {
+        return None;
+    };
+    let parent = row.parent().and_then(|parent| folder_path(&parent));
+    Some(format!("{}/{name}", parent.unwrap_or_default()))
+}
+
+/// The names of the folders that lead to a row, the outermost first.
+fn names_to(row: &gtk::TreeListRow) -> Vec<String> {
+    let mut names = row
+        .parent()
+        .map(|parent| names_to(&parent))
+        .unwrap_or_default();
+    if let Some(Row::Node(Node::Folder { name, .. })) = row_of(row) {
+        names.push(name);
+    }
+    names
+}
+
+/// The names of the first folder that holds a session.
+fn folder_of(nodes: &[Node], host: &Host) -> Option<Vec<String>> {
+    nodes.iter().find_map(|node| match node {
+        Node::Host(_) => None,
+        Node::Folder { name, children, .. } => {
+            let here = children.contains(&Node::Host(host.clone()));
+            let mut path = if here {
+                Vec::new()
+            } else {
+                folder_of(children, host)?
+            };
+            path.insert(0, name.clone());
+            Some(path)
+        }
+    })
+}
+
+fn clicked_of(row: &gtk::TreeListRow) -> Clicked {
+    match row_of(row) {
+        Some(Row::Node(Node::Host(host))) => Clicked::Host(Box::new(host), names_to(row)),
+        Some(Row::Node(Node::Folder { .. })) => Clicked::Folder(names_to(row)),
+        _ => Clicked::Nothing,
+    }
+}
+
+/// Lotse's own symbol that a session or folder can have.
+pub const fn symbol_icon(icon: Icon) -> &'static str {
+    match icon {
+        Icon::Linux => "io.github.der_felix.lotse.symbol-linux",
+        Icon::Windows => "io.github.der_felix.lotse.symbol-windows",
+        Icon::Database => "io.github.der_felix.lotse.symbol-database",
+        Icon::Web => "io.github.der_felix.lotse.symbol-web",
+        Icon::Network => "io.github.der_felix.lotse.symbol-network",
+        Icon::Container => "io.github.der_felix.lotse.symbol-container",
+        Icon::Star => "io.github.der_felix.lotse.symbol-star",
+    }
+}
+
+/// Symbols of a choice of a symbol: none, then those of `Icon::ALL`.
+pub const SYMBOL_ICONS: [&str; 8] = [
+    "",
+    symbol_icon(Icon::ALL[0]),
+    symbol_icon(Icon::ALL[1]),
+    symbol_icon(Icon::ALL[2]),
+    symbol_icon(Icon::ALL[3]),
+    symbol_icon(Icon::ALL[4]),
+    symbol_icon(Icon::ALL[5]),
+    symbol_icon(Icon::ALL[6]),
+];
+
+/// A drop-down of the symbols, with "No symbol" first, showing `current`.
+pub fn symbol_choice(current: Option<Icon>) -> gtk::DropDown {
+    let mut names = vec![gettext("No symbol")];
+    names.extend(Icon::ALL.iter().map(|icon| symbol_label(*icon)));
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let choice = gtk::DropDown::from_strings(&names);
+    choice.set_factory(Some(&crate::widgets::with_icons(&SYMBOL_ICONS)));
+    let index = current.and_then(|c| Icon::ALL.iter().position(|i| *i == c));
+    let index = index.map_or(0, |i| i + 1);
+    choice.set_selected(u32::try_from(index).unwrap_or(0));
+    choice
+}
+
+/// The symbol chosen in `symbol_choice`.
+pub fn chosen_symbol(choice: &gtk::DropDown) -> Option<Icon> {
+    let index = (choice.selected() as usize).checked_sub(1)?;
+    Icon::ALL.get(index).copied()
+}
+
+/// The name of a symbol as it is shown.
+pub fn symbol_label(icon: Icon) -> String {
+    match icon {
+        Icon::Linux => gettext("Linux"),
+        Icon::Windows => gettext("Windows"),
+        Icon::Database => gettext("Database"),
+        Icon::Web => gettext("Web"),
+        Icon::Network => gettext("Network"),
+        Icon::Container => gettext("Container"),
+        Icon::Star => gettext("Star"),
+    }
+}
+
+/// Children of a row, in order: star/folder icon, symbol, label, count, dot.
+fn setup_row(item: &gtk::ListItem) {
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    content.append(&gtk::Image::builder().pixel_size(16).build());
+    content.append(
+        &gtk::Image::builder()
+            .pixel_size(16)
+            .css_classes(["kind-icon"])
+            .build(),
+    );
+    content.append(
+        &gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build(),
+    );
+    content.append(&gtk::Label::builder().css_classes(["count"]).build());
+    content.append(
+        &gtk::Label::builder()
+            .label("●")
+            .tooltip_text(gettext("Running"))
+            .css_classes(["dot"])
+            .build(),
+    );
+    let expander = gtk::TreeExpander::new();
+    expander.set_child(Some(&content));
+    item.set_child(Some(&expander));
+}
+
+struct Parts {
+    icon: gtk::Image,
+    symbol: gtk::Image,
+    label: gtk::Label,
+    count: gtk::Label,
+    dot: gtk::Label,
+}
+
+fn parts(expander: &gtk::TreeExpander) -> Option<Parts> {
+    let icon = expander.child()?.first_child()?;
+    let symbol = icon.next_sibling()?;
+    let label = symbol.next_sibling()?;
+    let count = label.next_sibling()?;
+    let dot = count.next_sibling()?;
+    Some(Parts {
+        icon: icon.downcast().ok()?,
+        symbol: symbol.downcast().ok()?,
+        label: label.downcast().ok()?,
+        count: count.downcast().ok()?,
+        dot: dot.downcast().ok()?,
+    })
+}
+
+fn bind_row(item: &gtk::ListItem, running: &HashSet<String>, tree: &Tree) {
+    let (Some(row), Some(expander)) = (
+        item.item().and_downcast::<gtk::TreeListRow>(),
+        item.child().and_downcast::<gtk::TreeExpander>(),
+    ) else {
+        return;
+    };
+    let (Some(value), Some(parts)) = (row_of(&row), parts(&expander)) else {
+        return;
+    };
+    expander.set_list_row(Some(&row));
+    let heading = matches!(value, Row::Heading { .. });
+    item.set_selectable(!heading);
+    item.set_activatable(!heading);
+    expander.set_hide_expander(heading);
+    expander.set_indent_for_icon(!heading);
+    expander.remove_css_class("tree-root");
+    for class in ["heading"] {
+        if heading {
+            expander.add_css_class(class);
+        } else {
+            expander.remove_css_class(class);
+        }
+    }
+    parts.symbol.set_visible(false);
+    parts.symbol.set_tooltip_text(None);
+    parts.count.set_visible(false);
+    parts.dot.set_visible(false);
+    parts.icon.set_visible(true);
+    expander.set_tooltip_text(None);
+    match value {
+        Row::Heading { text, icon, node } => {
+            if node {
+                expander.add_css_class("tree-root");
+                parts.label.set_label(&text);
+            } else {
+                // Written as the other headings: not in capitals.
+                parts.label.set_label(&text);
+            }
+            parts.icon.set_icon_name(icon);
+            parts.icon.set_visible(icon.is_some());
+        }
+        Row::Node(Node::Folder { name, count, .. }) => {
+            parts.label.set_label(&name);
+            parts.icon.set_from_gicon(&crate::icons::folder());
+            // Its own symbol, behind the folder.
+            if let Some(icon) = tree.folder_icons.get(&names_to(&row)) {
+                parts.symbol.set_icon_name(Some(symbol_icon(*icon)));
+                parts.symbol.set_visible(true);
+            }
+            parts.count.set_label(&count.to_string());
+            parts.count.set_visible(true);
+        }
+        Row::Node(Node::Host(host)) => {
+            parts.icon.set_visible(false);
+            let kind = host_kind(&host);
+            let icon = host_icon(&host, tree);
+            parts.symbol.set_icon_name(Some(icon));
+            parts.symbol.set_tooltip_text(Some(&kind_name(kind)));
+            parts.symbol.set_visible(true);
+            parts.label.set_label(host.name());
+            parts.dot.set_visible(running.contains(&host.key()));
+            // Configured values only: ssh may override them, e.g. by Match.
+            let mut tip = gettext("Configured: {target}").replace("{target}", &host.describe());
+            // The comment of the user, below.
+            if let Some(extras) = tree.extras.get(&host.key()) {
+                if !extras.comment.is_empty() {
+                    tip = format!("{tip}\n{}", extras.comment);
+                }
+            }
+            expander.set_tooltip_text(Some(&tip));
+        }
+    }
+}
+
+/// The kind of tab that a session opens.
+pub fn host_kind(host: &Host) -> TabKind {
+    match host {
+        Host::Ssh(_) => TabKind::Ssh,
+        Host::Rdp(_) => TabKind::Rdp,
+        Host::Plain(session) => tab_kind(session),
+    }
+}
+
+/// What stands for a session: its own symbol, else that of its kind. The
+/// kind is said in the tooltip, and its tabs show it.
+pub fn host_icon(host: &Host, tree: &Tree) -> &'static str {
+    let own = tree.extras.get(&host.key()).and_then(|e: &Extras| e.icon);
+    own.map_or_else(|| kind_icon(host_kind(host)), symbol_icon)
+}
+
+/// The kind of tab that a telnet, serial or SFTP session opens.
+pub fn tab_kind(session: &Plain) -> TabKind {
+    match session.link {
+        Link::Telnet { .. } => TabKind::Telnet,
+        Link::Serial(_) => TabKind::Serial,
+        Link::Sftp(_) => TabKind::Sftp,
+        Link::Ftp(ref ftp) if ftp.secure => TabKind::Ftps,
+        Link::Ftp(_) => TabKind::Ftp,
+        Link::Vnc { .. } => TabKind::Vnc,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// Every symbol that is named is drawn, in both sizes where there is a
+    /// small one, and in the bundle that build.rs compiles.
+    #[test]
+    fn every_symbol_is_drawn_and_bundled() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/icons/lotse");
+        let bundle = std::fs::read_to_string(root.join("lotse.gresource.xml")).expect("xml");
+        let kinds = [
+            TabKind::Ssh,
+            TabKind::Rdp,
+            TabKind::Telnet,
+            TabKind::Serial,
+            TabKind::Sftp,
+            TabKind::Ftp,
+            TabKind::Ftps,
+            TabKind::Vnc,
+        ];
+        let names = kinds
+            .into_iter()
+            .map(kind_icon)
+            .chain(Icon::ALL.into_iter().map(symbol_icon));
+        for name in names {
+            let file = format!("scalable/apps/{name}.svg");
+            assert!(root.join(&file).is_file(), "{file}");
+            assert!(bundle.contains(&format!("<file>{file}</file>")), "{file}");
+            let small = format!("16x16/apps/{name}.svg");
+            assert_eq!(
+                root.join(&small).is_file(),
+                bundle.contains(&format!("<file>{small}</file>")),
+                "{small}"
+            );
+            let text = std::fs::read_to_string(root.join(&file)).expect("svg");
+            assert!(text.contains("GPL-3.0-or-later"), "{file}");
+        }
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display"]
+    fn tree_shows_sections_and_opens_hosts() {
+        gtk::init().expect("display");
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let sink = opened.clone();
+        let asked = Rc::new(Cell::new(false));
+        let list = SessionList::new(
+            move |host| sink.borrow_mut().push(host.key()),
+            glib::clone!(
+                #[strong]
+                asked,
+                move || asked.set(true)
+            ),
+        );
+
+        let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/basic");
+        list.0.show(sessions::load(&home, &home.join(".config")));
+        assert!(!list.is_empty_state());
+        assert_eq!(
+            list.texts(),
+            [
+                "[Favorites]",
+                "web1",
+                "rds1",
+                "Desk PC",
+                "[User sessions]",
+                "Databases 2",
+                "db1",
+                "db2",
+                "Office 1",
+                "Floor 1 1",
+                "Desk PC",
+                "loose"
+            ]
+        );
+
+        // Folders open and close; headings and folders never open a session.
+        for expected in [10, 12] {
+            list.0.list.emit_by_name::<()>("activate", &[&5u32]);
+            assert_eq!(list.texts().len(), expected);
+        }
+        list.0.list.emit_by_name::<()>("activate", &[&0u32]);
+        assert!(opened.borrow().is_empty());
+        list.0.list.emit_by_name::<()>("activate", &[&7u32]);
+        list.0.list.emit_by_name::<()>("activate", &[&10u32]);
+        assert_eq!(*opened.borrow(), ["db2", "rdp:desk"]);
+
+        list.set_filter("db1");
+        assert_eq!(list.texts(), ["[User sessions]", "Databases 1", "db1"]);
+        list.set_filter("zzz");
+        assert!(list.is_empty_state());
+        list.set_filter("");
+
+        // A collapsed folder stays collapsed across a reload and a filter.
+        list.0.list.emit_by_name::<()>("activate", &[&5u32]);
+        assert_eq!(list.texts().len(), 10);
+        list.set_filter("db1");
+        list.set_filter("");
+        list.0.show(sessions::load(&home, &home.join(".config")));
+        assert_eq!(list.texts().len(), 10);
+        list.0.list.emit_by_name::<()>("activate", &[&5u32]);
+
+        list.set_show_ssh_hosts(true);
+        assert_eq!(list.texts().len(), 18);
+        assert_eq!(list.texts()[12], "[SSH configuration]");
+
+        // Empty state, with its button only while the switch is off.
+        list.0.show(Tree::default());
+        assert!(list.is_empty_state());
+        assert!(!list.0.empty_button.get_visible());
+        list.set_show_ssh_hosts(false);
+        assert!(list.0.empty_button.get_visible());
+        list.press_empty_button();
+        assert!(asked.get());
+    }
+}

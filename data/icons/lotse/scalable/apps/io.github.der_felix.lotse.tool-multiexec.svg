@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a keyboard. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<rect x="1" y="7" width="30" height="18.5" rx="2.5" fill="#c2611f"/>
+  <g fill="#fde4d0">
+    <rect x="4" y="10" width="3.5" height="3" rx=".6"/><rect x="9" y="10" width="3.5" height="3" rx=".6"/>
+    <rect x="14" y="10" width="3.5" height="3" rx=".6"/><rect x="19" y="10" width="3.5" height="3" rx=".6"/>
+    <rect x="24" y="10" width="4" height="3" rx=".6"/>
+    <rect x="5.5" y="14.5" width="3.5" height="3" rx=".6"/><rect x="10.5" y="14.5" width="3.5" height="3" rx=".6"/>
+    <rect x="15.5" y="14.5" width="3.5" height="3" rx=".6"/><rect x="20.5" y="14.5" width="3.5" height="3" rx=".6"/>
+    <rect x="9" y="19.5" width="14" height="3" rx=".6"/>
+  </g>
+</svg>

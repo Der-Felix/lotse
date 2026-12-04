@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <path d="M16 3 l12 6 v14 l-12 6 l-12 -6 v-14 z" fill="#c98a3a"/>
+  <path d="M4 9 l12 6 l12 -6 M16 15 v14" fill="none" stroke="#f3d6a8" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M10 6 l12 6" stroke="#f3d6a8" stroke-width="1.2"/>
+</svg>

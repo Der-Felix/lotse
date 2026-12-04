@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: two arrows in opposite directions. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<path d="M3 6.5h15V2l10.5 7L18 16v-4.5H3z" fill="#3b8f52"/>
+  <path d="M29 20.5H14V16L3.5 23 14 30v-4.5h15z" fill="#1f7fa8"/>
+</svg>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a pencil. A spare under the
+     name libadwaita asks for in its entry rows, for a theme that lacks it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path d="M11.5 1 15 4.5 5.5 14H2v-3.5zM3.5 11.12v1.38h1.38l7.5-7.5-1.38-1.38z" fill="#222222" fill-rule="evenodd"/>
+</svg>

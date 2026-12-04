@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: an arrow up, to the parent folder. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M8 1 2 7.5h12z" fill="#12706f"/>
+  <rect x="6" y="7.5" width="4" height="7" fill="#22a3a3"/>
+</svg>

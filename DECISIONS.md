@@ -1,0 +1,2611 @@
+# Decisions (nightly-m1)
+
+Each entry: decision, alternatives, reason.
+
+## Environment
+
+1. **CLAUDE.md and .claude/agents are committed as the base commit.**
+   Alternatives: leave untracked. Reason: the rules call them project files and
+   `main` had no commit. The commit exists on nightly-m1 only.
+2. **crate-scout test builds were moved, not deleted.** They filled /tmp
+   (tmpfs, 3.9 GB). They now sit in `~/.cache/lotse-nightly/crate-scout`
+   (3.9 GB). Alternatives: delete them, or stop. Reason: moving frees the volume
+   without losing anything while you are away. Safe to delete by you.
+
+## Step 1
+
+3. **Versions: gtk4 0.10, libadwaita 0.8, vte4 0.9.** Alternatives: the newer
+   set (gtk4 0.11, vte4 0.10) declares rustc 1.92. Reason: rustc 1.85 only.
+4. **vte4 feature v0_78 instead of v0_80.** vte4 0.9 has no v0_80. The rule
+   says "at most v0_80", and nothing in milestone 1 needs 0.80 API.
+5. **gettext through FFI instead of gettext-rs.** glib's dgettext does the
+   lookups; src/i18n.rs declares bindtextdomain and bind_textdomain_codeset as
+   `unsafe extern "C"` and calls libc::setlocale, once, before any thread
+   starts. At that time this was the only unsafe code in the project.
+   Alternatives: gettext-rs 0.7 (packaged in Debian, but pulls in locale_config
+   and regex for three calls), or no translation binding at all. Cost: two
+   signatures to keep in line with libintl.h, which has been stable for decades.
+6. **xgettext reads Rust as C** through po/update-po.sh, because Debian 13 ships
+   xgettext 0.23, before Rust support. Alternative: hand-written pot.
+7. **Meson calls cargo** and copies the binary. Reason: the usual GNOME/Rust
+   arrangement; `cargo run` still works alone.
+8. **Local terminal tabs close when the shell exits**; SSH tabs will stay open
+   so that errors remain readable.
+9. **Homepage URL in the metainfo** was the address of the private Gitea
+   (superseded by 287: the GitHub repository).
+10. **Split views (GtkPaned) are not built yet.** They are in the CLAUDE.md
+    layout, but the brief for step 1 does not list them.
+11. **libc crate** is a direct dependency for setlocale and the numeric
+    constants; gtk4 already depends on it, so nothing new is pulled in.
+12. **Shortcuts use Ctrl+Shift** (T, W, C, V, L, B, Page Up/Down) and AdwTabView's
+    own shortcuts are off. Alternatives: F9, Ctrl+Tab, Alt+0..9. Reason: terminal
+    programs need those keys.
+
+## Step 2
+
+13. **vendor/ stays out of git**; scripts/vendor.sh creates it and the build
+    stops with a message if it is missing or does not match Cargo.lock.
+    Alternatives: commit it, orig tarball. Reason: size.
+14. **Unused crates are stubbed** (serde_derive, windows-link, windows-sys): only
+    manifest, licences and an empty lib.rs remain, with adjusted checksums.
+    Alternative: keep them whole. Reason: Cargo.lock must still resolve.
+15. **debian/copyright is generated** from crate metadata; regenerate on every
+    Cargo.lock change. 23 crates have no notice (holders from `authors`), 3 have
+    none at all. Needs human review before any upload. Author "Felix" and year
+    2026 are inferred from the metainfo and git config; please confirm.
+16. **Build directory debian/build** instead of obj-*. Reason: tidy tree.
+17. **Rust flags set by hand** (RELRO, BIND_NOW, frame pointers, path remapping),
+    because dpkg-buildflags has no RUSTFLAGS here. Alternative: dh-cargo wrapper.
+18. **Static-Built-Using: rustc** records the statically linked std library.
+19. **openssh-client is a Depends**, hicolor-icon-theme a Recommends. Reason: SSH
+    is the core function.
+20. **No Homepage/Vcs/watch**; the private Gitea cannot be reached from
+    outside (superseded by 287: Homepage and Vcs name the GitHub repository).
+21. **3.0 (quilt) 0.1.0-1**, binary builds only, no orig tarball. Alternative:
+    native format.
+22. Lintian W `initial-upload-closes-no-bugs` is left: it needs an ITP number.
+23. **The maintainer address** was the git config address of this repository
+    (superseded by 287: the public identity of packaging/identity).
+
+## Step 3
+
+24. **Own pattern matcher (src/pattern.rs) instead of the glob crate.** It is
+    used for Host patterns and for Include wildcards. Alternatives: the glob
+    crate, or libc::glob through FFI. Reasons against the crate: it panics on
+    non-UTF-8 file names when leading dots are literal, treats `**` as recursive
+    (ssh does not), and does not know Host negation anyway. Reason against
+    libc::glob: unbounded and unsafe. Limits of the own matcher: no character
+    classes like [[:alpha:]], no backslash escapes, byte order instead of locale
+    order; bounded to 10000 directory entries and 256 files per load. Covered by
+    unit tests, including the two behaviours above.
+24a. **toml without serde derive.** sessions.toml is read as a toml::Table.
+    Trixie packages toml 0.8, which does not matter for the vendored build; for
+    forky/sid the version must be checked again.
+25. **Format of sessions.toml:** `[[folder]]` with `name`, `hosts` (aliases) and
+    nested `[[folder.folder]]`. Example: tests/fixtures/basic. Hosts without a
+    folder are listed below the folders. The file is optional.
+26. **Hosts come only from concrete `Host` aliases.** Patterns, negations, Match
+    blocks and names starting with "-" create no entries.
+27. **~/.ssh/lotse_config.d/ is not read on its own.** Plain ssh would not know
+    its hosts; it works once ~/.ssh/config includes it.
+28. **Conditional Includes:** hosts in a file included from a Host block are
+    listed only if the enclosing patterns match them, as ssh would reach them.
+    Match conditions are not evaluated; hosts behind them are not listed.
+    `~user/` paths are reported, tokens are not expanded.
+29. **Problems are shown as a line below the tree with a tooltip**, not as a
+    dialog. Files are read on a worker thread, regular files up to 1 MiB only.
+30. **Reload is manual** (header button). Alternative: file monitoring.
+
+## Step 4
+
+31. **Control sockets live in $XDG_RUNTIME_DIR/lotse** (mode 0700, checked), not
+    in ~/.ssh. Reason: ~/.ssh must not be changed; the runtime directory is
+    private and cleared at logout. Without XDG_RUNTIME_DIR,
+    or if the path is unusable (too long, quotes, `$`, backslash), the session still opens
+    with sharing turned off and a message says so.
+32. **ControlPersist=10** (confirmed by the user on 2026-12-01). Alternatives: no
+    (closing the first tab would end all other tabs of that host), or another time.
+    Lotse ends its masters itself (93); this is the safety net for a crash.
+33. **The target is passed after `--`**, user with -l, port with -p. Input with
+    a leading "-", whitespace, shell metacharacters or slashes is rejected, since
+    values can reach a shell through ProxyCommand tokens. This also refuses
+    `DOMAIN\user`; such logins need a Host entry with User. Aliases containing
+    "@" or starting with ssh:// are not listed, because ssh would split them.
+34. **Quick connect rejects rdp://** with a message. ssh:// is accepted.
+35. **SSH tabs stay open** after ssh ends, with a note, so errors can be read.
+36. **SSH options come only from ssh itself.** Lotse adds the three Control
+    options above and nothing else (no StrictHostKeyChecking, no TERM change).
+37. **Tests use a stand-in ssh in PATH.** Not tested: a real connection and
+    whether the master really shares it, the Connect button, a missing ssh,
+    the unshared fallback, and a real double click (the tests emit activate). Step 5 checked the real
+    double click by hand with XTest events in Xvfb, outside the repository.
+
+## Step 5 (design)
+
+38. **Own tab strip (src/tabstrip.rs) on top of AdwTabView.** AdwTabBar has
+    neither text badges nor "+" after the last tab. Cost: no drag reordering and
+    no tab overview.
+39. **Tab titles are fixed:** the target for SSH, "Local" for local shells. A
+    title set by the shell appears only as a tooltip. Repeated titles get a
+    number: "web1 (2)".
+40. **Colors are CSS variables on window.lotse**; the light scheme replaces them
+    under window.light. The --term-* values are read from the same file for VTE,
+    which does not use CSS. Colors DESIGN.md leaves open (light scheme, ANSI
+    colors other than green and blue) are my choice.
+41. **Settings in ~/.config/lotse/settings.toml**, written by Lotse as a whole.
+    Default: dark, hosts from ~/.ssh/config hidden. The switch and the empty
+    state's button set the same value.
+42. **`favorites`** is a top-level list in sessions.toml. RDP names are reported
+    as unknown until RDP profiles exist.
+43. **The green dot means a running process in some tab**, not a login that
+    succeeded. The status bar shows the configured user if there is one;
+    protocol details and latency are missing on purpose (no SSH changes).
+44. **SFTP, Tunnel and Split are insensitive.** SFTP says "SSH sessions only",
+    the others "Not available yet".
+45. **The toolbar replaces the title bar.** GtkWindowControls at both ends follow
+    the system's button layout.
+46. **Suggestions use a popover list**, because GtkEntryCompletion is deprecated.
+    They include hosts that the tree does not show.
+47. **The stylesheet uses system icons**; the compass in the mockups is not
+    reproduced.
+48. **Settings saves run one at a time without a lock** shared with the main
+    thread. Changes made before the file is read win over the file. An
+    unreadable or invalid settings.toml is reported and never overwritten.
+49. **Open points left as they are:** the tabs are not keyboard focusable (the
+    shortcuts are), the active tab in the light scheme uses the panel color
+    instead of the dark content color, and a settings change made in the last
+    moment before exit can be lost.
+
+# Decisions (m2-rdp)
+
+## Step 6 (worker and channel)
+
+50. **The channel is the worker's stdin.** No fd number on the command line and
+    no pre_exec code; the worker moves it to a close-on-exec descriptor and puts
+    /dev/null on stdin. Alternative: an inherited fd passed as an argument.
+51. **The worker program is /proc/self/exe**, so a package update while Lotse
+    runs cannot mix versions.
+52. **Frames are drawn privately and copied.** The worker renders into its own
+    image and copies changed areas into whichever shared buffer is free; each
+    buffer remembers what it lacks. Alternative: render straight into shared
+    memory, which would need the renderer to switch buffers per frame. Cost: one
+    copy of the changed areas.
+53. **Release handshake:** GTK holds a buffer through GBytes; dropping the bytes
+    releases it. A worker that sends a frame in a lent buffer, an invalid rect or
+    any undecodable message is killed.
+54. **memfds are sealed against shrinking, growing and further seals.** Both
+    sides refuse descriptors without F_SEAL_SHRINK. The main process maps
+    read-only.
+55. **The worker resets SIGSEGV and SIGBUS to the default action.** Rust's
+    stack-overflow handler swallowed the first external SIGSEGV; the required
+    crash test found this.
+56. **PR_SET_DUMPABLE is 0 in the worker**, because it will hold a password. It
+    cannot be attached with ptrace and leaves no core dump.
+57. **After the end the tab stays** and shows the reason, as SSH tabs do.
+58. **The test pattern stays in the product** behind the action win.rdp-test,
+    which no menu or shortcut offers. It carries the UI tests.
+59. **Dirty rects:** at most 64 per frame, more collapse into a bounding box.
+    Images are 64 to 8192 pixels per side.
+60. **Buffers are released through a deferred source, never synchronously.** GTK
+    can drop a frame at any point, also inside our own code.
+61. **The channel is read at idle priority, 32 messages at a time**, so a worker
+    cannot starve redraw. More than 60 buffer requests per second end the worker. Only
+    the newest set of descriptors waits for a slow worker. The tab passes on a
+    new size after 150 ms without change.
+62. **ECONNRESET on the channel is not the end:** what the worker sent before is
+    still read, so its last error text is shown.
+63. **No new crates for the milestone** (crate-scout, by building): build.rs
+    (from step 7 on) uses only std and calls pkg-config, cc and ar. Alternatives: cc and pkg-config
+    crates, libsecret 0.8 (not in Debian), zeroize.
+64. **FreeRDP paints on several threads**, also with its threads disabled (found
+    with a thread check, after tests had passed by luck). BeginPaint and EndPaint
+    are not always paired either, so no lock may span them. The shim copies what
+    changed into its own image in EndPaint; only that copy is locked. Price: one
+    more memcpy of the changed areas. Callbacks into Rust abort the worker when
+    they come from another thread.
+65. **NLA or nothing:** TLS-only and classic RDP security are off, so a password
+    never goes to a server that has not been checked. Passwords are given to NLA
+    only, not to gateways or smartcard prompts.
+66. **Certificates:** FreeRDP's own store is not used. Lotse keeps the SHA-256
+    fingerprint per host:port in rdp_known_hosts.toml. An unreadable store is an
+    error, never "first use". A changed certificate gets a warning with both
+    fingerprints. "Connect once" stores nothing.
+67. **Passwords:** dialog or keyring in the main process, one message to the
+    worker, buffers wiped on the way where Lotse owns them. FreeRDP's and GTK's
+    copies are beyond our control, except the one in the settings, which is
+    wiped after connecting. A password is stored only after a login worked, used
+    only for the profile's own host (a server may redirect elsewhere) and once per
+    connection. No automatic retry after a refusal, to avoid locking accounts.
+68. **Names and passwords are limited to 511 bytes**, checked in the dialog.
+69. **RDP profile = TOML file in rdp.d:** host, port, user, domain, name, folder,
+    favorite, keyboard-layout. `rdp://NAME` opens the profile of that name.
+70. **Test server:** scripts/rdp-server.sh starts freerdp-shadow-cli3 in an Xvfb on
+    127.0.0.1:3390. scripts/rdp-probe.py stops at the certificate question, sends no
+    user name and no password; it is the only thing run against the Windows test server (192.0.2.10 here).
+71. **FreeRDP reports a refused TCP connection as a transport error.** The message
+    shown to the user comes from FreeRDP and is in English.
+72. **Redirection (RDS farms):** FreeRDP would accept a certificate named by the
+    redirecting server without asking, reuse the password and let the server enable
+    RDSTLS (found by disassembly in the review). The shim's Redirect callback undoes
+    all of it: every redirect goes through the certificate check, NLA and a login
+    dialog again, even back to the same host. Less convenient, but safe. Farms that
+    insist on RDSTLS will not work; untested, please check.
+73. **A question of a background tab waits** until the tab is shown.
+74. **Own test server** (scripts/rdp-test-server.c, test only, not packaged):
+    freerdp-shadow-cli3 has neither display control nor a clipboard. It listens on
+    127.0.0.1:3390, requires NLA and reports what the client does. ui-test.sh starts
+    the server a test needs by the test's name. It also sends redirections: without the
+    Redirect callback rdp_redirect_asks_again fails. Tested that way: no password
+    and no accepted certificate are reused. Not tested: a certificate named in the
+    redirection packet, and RDSTLS.
+75. **Dynamic resolution** follows the tab after 150 ms without change; the server
+    gets the device pixels and the scale factor. Servers without display control
+    keep their size and the image is scaled.
+76. **"Scaling: off"** shows the image 1:1, centered, without scroll bars. A larger
+    image is cut off.
+77. **System shortcuts** are on by default and only while the image has the focus.
+    Lotse's own shortcuts (Ctrl+Shift+...) always stay local. GNOME asks once for
+    permission.
+78. **Fullscreen keeps the RDP bar visible,** so there is always a way back.
+    Changing the tab, the end of the session and the window manager end it as well.
+79. **Keys held when the focus leaves are released** on the server; lock keys are
+    synchronised when it returns. Pause is sent as its own sequence.
+80. **Keyboard layout:** from the name of the local layout, then the locale, then
+    US; "keyboard-layout" in a profile overrides it.
+81. **No latency in the status bar:** there is no measurement yet.
+82. **Text clipboard only.** Files, images and other formats are neither offered
+    nor requested, and file support is off in the capabilities. Up to 32 KiB go
+    in a message, longer text (at most 16 MiB) in a memfd, which the main process
+    reads but never maps. Line ends are converted.
+83. **Delayed transfer in both directions:** only the fact that there is text is
+    announced. The text is transferred when the other side pastes. A paste waits
+    for the server for 10 seconds at most.
+84. **The clipboard follows the focus.** A server learns of local text, gets it and
+    changes the local clipboard only while its image has the focus in the active
+    window; this is checked again after reading. Limits of that: while the image is
+    in use, the server may read the clipboard without the user pasting, and because
+    the transfer is delayed, it chooses the text at the time of the paste, when the
+    focus may be elsewhere. After the session its text leaves the local clipboard.
+    Other formats copied on the server do not cause an empty offer back, which
+    would clear the server's clipboard.
+    With the FreeRDP test server, empty lists after the first one were not seen;
+    whether the client or the server side drops them, and what Windows does, is not
+    known. A server that still shows "paste" then gets an empty answer.
+85. **RDP hosts in the tree:** a name in sessions.toml means an SSH alias first, then
+    an RDP profile (file name or "name"); "rdp:NAME" is always the profile. Profiles
+    can also name their folder ("Office/Floor 1") and be favorites themselves. A
+    profile without any place is shown below the folders.
+86. **After a redirection** input that arrived meanwhile is dropped by the worker.
+87. **SSH sessions: one file per session**, ~/.ssh/lotse_config.d/NAME.conf. Folder
+    and favorite are comments in it ("# lotse-folder:", "# lotse-favorite: yes"), so
+    that sessions.toml is never rewritten. The name is the ssh alias and therefore
+    one ASCII word. Values that could mean something else to ssh or a shell are
+    refused. Existing files are never overwritten.
+88. **~/.ssh/config** gets "Include lotse_config.d/*.conf" at the top, because an
+    Include inside a Host block would only apply there. Before that, the file is
+    copied to ~/.ssh/.config.lotse-backup-N; the dot keeps the copy out of patterns
+    like "Include config.*", with which ssh would read it and fail. The rest stays
+    byte for byte, a symbolic link stays one, and the mode is kept. A file that is
+    read-only, hard-linked or not ours is not touched, and neither is one that has
+    just changed (a tiny window before the rename remains). The user confirms the
+    change in a dialog with the line, the file and the path of the backup; until
+    then nothing is written, not even a directory, and exactly what was shown is
+    done or the question is asked again. Cancel is the default. Only this one line
+    is added (the comment and blank line of the first version are gone). An existing Include
+    (also with ~/.ssh/ or an absolute path) is left alone. The tree reads up to
+    2000 included files, so that one file per session does not crowd out others.
+89. **RDP sessions** go to ~/.config/lotse/rdp.d/ with a file name made from the
+    name. An SSH session cannot take the name of an SSH host or an RDP profile, an
+    RDP session not that of a profile, so that sessions.toml keeps its meaning (an
+    SSH alias wins over a profile of the same name). The dialog does not ask for
+    passwords. It only creates sessions; editing and deleting happens in the files.
+90. **Clipboard per RDP profile:** clipboard = "off", "from-server" or "both" (default).
+    The tab checks it and the worker enforces it: "off" does not load the channel,
+    "from-server" refuses offers and answers in the shim. The setting survives
+    redirections. A wrong value makes the profile an error instead of falling back
+    to "both". rdp://NAME is refused if NAME may mean such a profile (file name, or
+    a quoted word in the file, without regard to case) or if rdp.d cannot be read,
+    because it would otherwise connect to a host of that name with the defaults.
+    A working profile of that name is used, unless a broken file has it as file name.
+    Profiles are read again when they are opened, also from the tree.
+91. **Typed rdp:// addresses** take over the strictest clipboard setting of all
+    profiles with the same host and port. Only rdp://NAME (no user, port 3389) that
+    names a profile keeps that profile's own setting, unless NAME is its host too.
+    Addresses are refused if a profile with an error may have that host. Hosts are
+    compared as text without case and final dot, IP addresses by value (no short
+    forms, the scope is ignored); names are not looked up.
+92. **Case:** profile names, file names and host names are compared without regard to
+    case (quick connect, sessions.toml, duplicates). An exact spelling comes first.
+    SSH aliases stay case-sensitive, as they are for ssh. For certificates and
+    passwords only ASCII case is ignored, as in DNS: Unicode folding turns look-alikes
+    such as the Kelvin sign into ASCII letters, and a password must not go there.
+93. **Lotse ends its ssh masters itself.** The last tab of a master, the end of the
+    program (window, SIGINT, SIGTERM, SIGHUP) and the next start after a crash do it.
+    ControlPersist alone is not enough: it starts counting when the last session
+    ends, and a remote program that ignores the hangup keeps its session (measured:
+    such a master is still there after 30 s). `ssh -G` tells which tabs share a
+    master; it evaluates `Match exec` once more. Alternative: to compare targets,
+    which would end a master that another alias of the same host uses.
+94. **A lock file tells whether another instance runs** (runtime directory, open file
+    description locks, which keep the old lock if changing it fails). Only an
+    instance that is alone ends masters. Next to another one it does nothing, and the
+    last one to end cleans up. Alternative: `-O stop`, but that removes the socket, so
+    that nobody can end the master any more. Without the lock connections are not
+    shared. Versions before this one hold no lock: starting this one next to a
+    running older one ends that one's connections, once.
+95. **If it is unclear which master a tab uses** (ssh -G failed or took too long),
+    no master ends as long as that tab is open.
+96. **The end has limits:** masters get 2 s, the whole end 6 s. After a second, another
+    SIGINT or SIGTERM ends the process at once; earlier ones and SIGHUP do not, because
+    a logout or a closing terminal sends several signals together. Ignored signals
+    (nohup) stay ignored. After a signal no new window opens.
+
+## Run of 2026-12-01 (branch m4-complete, steps 12 to 20, without the user)
+
+97. **Step 12: the window tears down when it is unrealized,** not at its destroy
+    signal. Reason: that signal is sent when the last reference goes, and the window
+    object keeps itself alive until the teardown. Lotse never hides its window, so
+    unrealize means the end. A window destroyed before it was ever shown is not
+    covered; Lotse always shows it.
+98. **Step 12: the note about a shutdown that ran out of time is a message, not a
+    warning,** because the UI tests treat warnings as failures and one of them
+    produces this situation on purpose.
+99. **Step 13: russh-sftp 4.0.0 and tokio 1.54** are new dependencies of the program
+    (not of the core). Both build with rustc 1.85.1 (crate-scout, by building).
+    russh-sftp brings no ssh implementation and no cryptography; "no russh" holds.
+    Debian: tokio is packaged; russh-sftp is 2.1.1 in sid and missing in trixie, and
+    4.0.0 needs jiff 1.0, which only unstable has. This adds to the open point
+    "Debian main" in STATUS.md. Alternative: 2.1.1, which is four times slower on
+    large directories and cannot keep names that are not UTF-8.
+100. **Step 13: the low-level session of russh-sftp is used,** not its file type.
+    Reason: positions, lengths and the number of requests in flight (16) stay in our
+    hands, and every answer of the server is checked in one place.
+101. **Step 13: the ssh that carries SFTP cannot connect by itself.** It gets
+    `-F none`, `ControlMaster=no`, `BatchMode=yes` and `ProxyCommand=false`: without
+    the shared connection it runs `false` and ends (traced: no name lookup, no
+    socket). The same holds for `ssh -O check`.
+102. **Step 13: the dot shows `ssh -O check`, asked every 2 s,** for tabs whose shared
+    connection is known. For tabs without one (sharing failed, or `ssh -G` failed) it
+    shows the running process as before. Reason: nothing else can be asked there, and
+    two existing tests assert a dot for a stand-in ssh that never connects. Tabs to
+    the same server share one dot state, because they share the connection. For the
+    user to confirm: after a failed `ssh -G` the dot shows the process for as long
+    as the tab lives. One answer that takes longer than 3 s turns the dot off until
+    the next one.
+103. **Step 13: one tokio runtime with two threads** (src/io.rs) serves SFTP and the
+    checks. Processes are always waited for and never dropped while they run, because
+    tokio would otherwise install a SIGCHLD handler.
+104. **Step 13: limits against a server that sends too much:** a directory of more
+    than 500 000 entries or 64 MiB of names is refused, a name above 4096 bytes and a
+    packet above 256 KiB (enforced by the crate before it allocates) end the
+    request. A file has no size limit; step 15 must be able to cancel a copy.
+105. **Step 12, afterwards:** the fix of the two lock tests that could disturb each
+    other, one comment and one more assertion were committed after the acceptance run,
+    checked only by 15 runs of the unit tests and the two UI tests concerned.
+106. **Step 13: the unit test that starts processes runs with the UI tests,** not with
+    `cargo test`. Reason: in the package build the existing test of the RDP channel
+    (`datagrams_and_end_of_stream`) failed in 12 of 70 runs of the release binary,
+    because a process that is being started holds copies of all descriptors until
+    it execs, and that test expects the end of its stream at once. Its assertion
+    was left as it is. After the move: 0 failures in 200 runs. Any future unit test
+    that starts processes belongs to the ignored tests as well. This change, a
+    guard in the dot test and a time limit in the cleanup of scripts/ui-test.sh came
+    after the acceptance run and were checked by these 200 runs, the unit tests, the
+    two UI tests concerned and one more package build.
+107. **Step 14: every SSH tab has its own SFTP browser** with its own connection,
+    folder and "follow" setting, created when the tab first shows its files. The
+    sidebar shows the browser of the selected tab and returns to the sessions when
+    a tab without files is selected. Alternative: one browser that reconnects on
+    every tab change, which would lose the folder.
+108. **Step 14: the list is a GtkListView with three header buttons for sorting,**
+    as asked for, not a GtkColumnView. Folders always come first. Sorting and the
+    filter for hidden files run over the whole listing in memory (50 000 entries:
+    about 0.2 s on this machine, in the main thread; listing and connecting are
+    not in the main thread).
+109. **Step 14: a link is entered if the server says it leads to a folder.** That is
+    browsing at the user's request; transfers will not follow links blindly (step
+    15). The path field then shows the real folder, as the server resolves it.
+110. **Step 14: the folder of the terminal is a claim** of whatever runs in it
+    (decision of step 11d). It only chooses which folder of the already open
+    connection is shown. A claim that names no existing folder leaves a message
+    and the old listing.
+111. **Step 14: the hint for shells without OSC 7 shows one line for bash** and a
+    button that copies it. Nothing is sent to the terminal or written on the
+    server. zsh and fish need other lines; they are not shown (open).
+112. **Step 14: dates are shown as "Nov 28" this year and "2024-11-28" otherwise,**
+    with translatable patterns (German: 28.11. and 28.11.2024, as in the mockup).
+    The patterns use {b} instead of %b, because the catalog tools take a percent
+    sign for a C format.
+113. **Step 14: the upload and download buttons exist but are insensitive** until
+    step 15.
+114. **Step 14: a browser runs one request at a time.** A newer wish waits and
+    replaces an older waiting one. Reason (review): a program in the terminal can
+    report folders without end, and every report used to start a listing and,
+    before the connection stood, an ssh process. A report that repeats the last
+    one is ignored; shells report with every prompt. A running request cannot be
+    cancelled: a slow listing holds back the next navigation until it ends, within
+    the limits of decision 104.
+115. **Step 14: the line of the hint appends to PROMPT_COMMAND as an array element**
+    (bash 5.1 or newer; tried here with bash 5.2, with an empty, a text and an array
+    value: an existing command still sees the exit status). It does not
+    encode the folder, so a folder with "%" in its name is refused or misread by the
+    strict parser of step 11d. Accepted; an encoding one-liner would be unreadable.
+116. **Step 14: after a tab change the sidebar returns to the sessions** and does not
+    come back to SFTP by itself when an SSH tab is selected again. For the user to
+    confirm. Not done in this step: a keyboard shortcut for the SFTP view and for
+    the parent folder (step 16 covers keyboard use of tabs only).
+117. **Step 14, after the acceptance run:** the line of the hint (decision 115), one
+    call moved in `directory_claimed`, and the process count of one window test
+    changed after the second review. Checked by fmt, clippy, the unit tests and the
+    twelve UI tests that touch SFTP, not by a full run.
+118. **Step 15: one transfer at a time per tab, in a queue.** Inside a transfer the
+    blocks of one file travel 16 at a time (decision 100), so the line is used
+    fully; several files at once would only mix their progress. The queue shows
+    one bar for the running transfer and the number of waiting ones, not a list.
+119. **Step 15: what counts as hostile, and what is done about it.** A name of the
+    server becomes a local name only if it is one plain component
+    (`remote::local_name`). Links, devices and sockets inside a folder are never
+    followed or read; they are counted and reported. A link that the user
+    selected by itself is followed once, and taken only if it leads to a regular
+    file or a folder. Local folders are created one by one and must be real
+    folders: where a link stands, nothing below it is written. Depth is limited
+    to 64 and a transfer to 200 000 entries. Names reach the window only through
+    `remote::display`, as plain text, also inside reasons of failures. The plan
+    of a transfer holds every folder path once and at most 64 MiB of names; paths
+    of the server longer than 4096 bytes are refused. The same holds for uploads:
+    nothing is written below a folder of the server that is a link or a file.
+    Known limit: folders of this computer are checked by path and then used by
+    path. Someone who can write to the target folder at the same time can swap a
+    folder for a link in between, and a file that appears at the target after the
+    question is replaced. Closing that needs openat and renameat2, which means
+    unsafe code or a new dependency; not done.
+120. **Step 15: a download is written to `.NAME.lotse-part-TOKEN` in the target
+    folder**, created with `create_new`, and renamed over the target at the end, so
+    an existing link at the target is replaced and not written through. A
+    cancelled or failed download removes its part. When the window closes, the
+    transfers of all tabs are cancelled and the program waits up to 2 s for the
+    parts to be removed (not tested). Left over if the program is killed. Uploads write the target directly: SFTP has no portable atomic
+    rename over an existing file, and a failed upload leaves a short file. An
+    upload opens with "create new" when the file did not exist at the question.
+121. **Step 15: the question before overwriting** offers Keep, Replace and Cancel,
+    with "for all other files". Closing it cancels the transfer. Without a window
+    nothing is overwritten. Folders that exist are merged without a question.
+122. **Step 15: dragging out downloads into ~/.cache/lotse/drag/RANDOM** when the
+    target asks for the files, and offers them as text/uri-list. Such folders
+    are removed at a start of the program once they are a day old, because the
+    program does not learn when the target has finished copying, and another
+    running Lotse may be using its own. Dropping files of the file manager on the list uploads
+    them into the folder shown. No new dependency.
+123. **Step 15: the time of the last change is kept in both directions**, in whole
+    seconds as SFTP 3 carries it; permissions are not copied (the server's and
+    the user's defaults apply). For the user to confirm.
+124. **Step 15, after the first review:** the question before overwriting is an
+    AdwAlertDialog that is presented and listened to, not `choose`: a cancelled
+    `choose` made libadwaita print a critical and gtk-rs panic. The cancel button
+    and the end of a tab close an open question.
+125. **Step 15, after the acceptance run:** three small changes from the second
+    review: the guard of a drag no longer leaks, an upload below a folder opens
+    without blocking and takes regular files only, and this text. Checked by fmt,
+    clippy, the unit tests and the seven UI tests of the transfers, not by a full
+    run. Left as they are: a drag that its target gives up downloads to its end
+    into the cache; a cancel in the instant before a part file is created can
+    leave an empty one; `O_NOFOLLOW` and the mode of the cache folder are Unix
+    calls outside src/platform (for docs/PORTING.md in step 20).
+126. **Step 16: the split view shows a second tab beside the selected one.** The
+    button "Split" offers side by side, one above the other, and single view. The
+    second pane is the end child of a GtkPaned around the tab view; it borrows the
+    content of another tab, which stays a tab in the strip (marked there) and
+    keeps its session. Nothing is detached, so connections, the SFTP browser and
+    the dots are untouched. Reason: moving pages between two tab views sends
+    "page-detached", on which sessions end. Two panes, not more.
+127. **Step 16: rules of the split view.** The selected tab is never in both
+    panes: selecting the tab of the second pane swaps the two. Closing the tab of
+    the second pane puts another one there, or ends the split. With a single tab,
+    splitting opens a local terminal in the second pane and the tab stays selected
+    (not a second login to the same host: that would need the user's consent to a
+    new session). RDP tabs never go into the second pane, and full screen for RDP
+    ends the split: the picture has one place, and moving it was not tried. The
+    status bar, copy, paste, SFTP and "close tab" follow the pane that the
+    keyboard was in last; a click on a button elsewhere does not change that.
+    After a change of the panes the keyboard goes to the pane that is worked in,
+    unless the user is typing elsewhere in the window (quick connect, SFTP). Not
+    stored in the settings.
+128. **Step 16: keys.** Ctrl+Shift+F6 puts the keyboard on the tab strip; there
+    Left, Right, Home and End walk, Enter or Space selects and goes into the tab,
+    Escape goes back into the selected tab, Delete closes, and with Ctrl+Shift
+    the tab itself moves. Keys with other modifiers are left alone. Ctrl+Shift+O changes the pane. All with
+    Ctrl+Shift, like the existing ones, to leave the other keys to the programs
+    in the terminal. Tabs are dragged onto another tab to take its place. For
+    the user to confirm.
+
+129. **Step 16: nine test lines read the content of a tab through its frame.** The
+    child of a tab page is now a frame that the content can leave for the split
+    view, so `page.child()` in the tests became `shown(&page)`, which unwraps the
+    frame. The assertions check the same widgets and texts as before; none was
+    weakened.
+130. **Step 17: tunnels listen on the loopback address only** (confirmed by the
+    user). The dialog has no field for a bind address; ssh gets `localhost:PORT`,
+    which is the loopback address of both IPv4 and IPv6. For local and dynamic
+    tunnels that holds on this computer. For a port on the server, the server
+    decides: with `GatewayPorts yes` in its sshd_config it listens on all
+    addresses whatever the client asks for. Lotse cannot prevent that; the dialog
+    says so. What is typed must be a
+    port from 1 to 65535 and `host:port` with a plain host name, an IPv4 address or
+    an IPv6 address in brackets; nothing else reaches the arguments of ssh. A
+    remote port 0 ("let the server choose") is not offered.
+131. **Step 17: saved tunnels are in ~/.config/lotse/tunnels.toml** (confirmed by
+    the user), one `[[tunnel]]` table each with the alias of the session. A tunnel
+    is kept only when the user turns "Keep for this session" on, and starts with
+    a connection only with `auto = true`, which has its own switch per tunnel and
+    is off by default (decided by the user). Turning "Keep" off and on again
+    turns `auto` off. The file is rewritten as a whole for now: comments, entries
+    that are not valid and anything else in it are lost with the first change
+    made in the dialog. Step 21 makes saving keep them and reports what is wrong
+    with file and line. A file that is no TOML, or that cannot be written, is
+    reported in the dialog and never overwritten. Tunnels are kept by the alias
+    of the session only; deleting or renaming a session (step 22) has to take its
+    tunnels along, so that an automatic tunnel never starts on another server
+    that later gets the same name.
+132. **Step 17: tunnels belong to the shared connection, not to a tab.** They are
+    asked for with `ssh -O forward` and ended with `ssh -O cancel` on the control
+    path, by an ssh that cannot connect by itself. They end with the connection,
+    that is with its last tab. The list in the dialog is what this process
+    started; forwardings from the user's own ssh configuration are not shown,
+    and they are forgotten where the connection is ended, or when it did not
+    answer `ssh -O check` twice in a row (once may be a slow moment). A start
+    whose answer comes after that is not listed. A start that ran out of time is
+    followed by a cancel, because the connection may still carry it out. The
+    button "Tunnel" is for SSH tabs only, like SFTP.
+133. **Step 17: a tunnel that is set to start by itself is tried once per
+    connection and session**, when the connection first answers `ssh -O check`,
+    however many tabs or windows use it. One that the user stopped by hand stays
+    stopped. A failure is shown as a message in the window and not repeated.
+134. **Step 18: the clipboard setting of a profile counts for pictures as it does
+    for text.** "both" lets the server read a picture in the local clipboard
+    while its image is in use, "from-server" only brings its pictures here, "off"
+    opens no channel. There is no setting for pictures alone; the status line
+    says "Clipboard: text and pictures". The README warns about screenshots.
+135. **Step 18: pictures are exchanged as CF_DIB only**, which Windows offers for
+    every bitmap in its clipboard. Read are uncompressed pictures of 24 or 32
+    bits per pixel (with byte masks), up to 16384 pixels a side and 64 MiB of
+    pixels; anything else is no picture. The server's data is taken apart in the
+    worker (core/src/rdp/dib.rs, every size checked, tested with noise), and the
+    main process gets plain pixels in a sealed memfd whose size it checks again.
+    Locally it is offered as image/png, encoded off the main thread when
+    somebody pastes. To the server, transparency is laid over white. PNG and
+    other registered formats of the protocol are not used; pictures above the
+    limit are not passed on, without a message.
+136. **Step 18: one clipboard request to the server at a time.** The shim keeps
+    only the newest answer, so the session queues a request for the other kind
+    until the first is answered or 10 s have passed. A clipboard manager that
+    reads text and picture at once gets both.
+137. **Step 18: the test server's F7 now copies a format that is neither text
+    nor a picture** (CF_METAFILEPICT instead of CF_DIB). The assertion "something
+    else than text on the server ends our text" in rdp_control_clipboard stays
+    word for word; with pictures supported, a CF_DIB is no longer "something
+    else". Pictures have keys of their own (F4 to F6).
+138. **Step 18: "GPU" means the hardware decoding of FreeRDP, and Debian 13's
+    FreeRDP has none.** FreeRDP 3.15 decodes with hardware only for H.264
+    through VA-API and only when built with WITH_VAAPI; Debian builds without
+    (freerdp/config.h; its VA-API switch covers encoding only). So on Debian 13
+    every setting decodes on the CPU on the path that was there before: H.264
+    is not even negotiated, and nothing changes for existing profiles. The shim
+    asks for H.264 only if FreeRDP was built with VA-API and /dev/dri/renderD128
+    can be opened, for "auto" and "gpu" alike. "gpu" without hardware connects
+    on the CPU and says so in the status line instead of failing. Open: with
+    such a FreeRDP the status line says "GPU decoding (H.264)" from the setup
+    alone, because FreeRDP falls back to software by itself without telling
+    (its option H264_CONTEXT_OPTION_HW_ACCEL only returns what was asked for),
+    and an error while decoding ends the connection instead of falling back.
+    That path is not compiled here and has never run.
+139. **Step 18, after the review.** Changed: a picture for the server is not
+    queued while another memfd still waits (a worker that asks without reading
+    is stopped, as for text); the shim remembers what an answer was asked as,
+    and skips answers to requests it gave up when the server offered something
+    new; a request that ran out of time takes those waiting behind it along.
+    Left as it is and for the user to decide: "auto" asks for the hardware
+    wherever FreeRDP has it, as the assignment says, although that path is
+    untested and an error while decoding ends the connection instead of falling
+    back; the safer choice would be to use hardware only for "gpu" until
+    somebody has seen it work. Known and left: converting a local picture for
+    the server runs on the main thread (up to 64 MiB, no I/O) and makes about
+    four copies; a picture that is being converted when the focus leaves is
+    still sent; only PNG and texture offers of other programs count as a local
+    picture. Changed after the acceptance run, on a note of the second review:
+    answers that the server still owes are forgotten when the next request
+    comes more than 10 s after the last one, so that a server that drops an
+    answer does not shift all later ones. Checked after that: build without
+    warnings, clippy, the clipboard tests against the test server; not a full
+    acceptance run. No test makes a server drop an answer.
+140. **Step 19: the package is linked with thin LTO** (debian/rules). The
+    library dependencies that were not needed (libcairo-gobject2,
+    libgdk-pixbuf-2.0-0) came from crates whose code is not used; --as-needed
+    does not remove them (rustc passes it already), thin LTO does, at the same
+    build time. Development builds are unchanged.
+141. **Step 19: the signing key is only ever named.** scripts/release.sh and
+    scripts/apt-repo.sh take the key ID as a parameter, stop if gpg has no
+    secret key for it, and never create one. Neither the signing nor reprepro
+    has run here: there is no key, none was made for a test, and reprepro is
+    not installed. The .sources file uses Signed-By with the path
+    /usr/share/keyrings/lotse-archive-keyring.gpg (option -k for another one).
+142. **Step 19: open, for the user.** Maintainer in debian/control and the
+    homepage URL in the metainfo are unchanged; debian/control has no Homepage
+    field because the only address is not reachable from outside. The ITP
+    number is missing (lintian: initial-upload-closes-no-bugs). The CI file has
+    never run; whether the UI tests work in a container is unknown. The
+    metainfo has no screenshots because there is no public address for them.
+143. **Step 19, after the review.** The scripts accept a key only as 16 or 40
+    hex digits, sign with the fingerprint of its primary key, and check the
+    result against that key: release.sh by the fingerprint in gpg's status
+    output, apt-repo.sh with gpgv and the exported keyring alone, for
+    Release.gpg and InRelease. SHA256SUMS covers all architectures of the
+    version in the output directory. The CI does not keep the checkout token.
+    Left and known: a rebuilt package of the same version is refused by
+    reprepro (needs a new version); whether reprepro takes the .buildinfo of a
+    binary-only .changes is unknown; signing needs a terminal for the
+    passphrase; a failed run of apt-repo.sh can leave a repository without
+    keyring and .sources until it is run again; /usr/share/keyrings is the
+    default place for the key, /etc/apt/keyrings would be the usual one for a
+    key installed by hand (option -k). If Actions is enabled on the Gitea
+    server, it will pick up .github/workflows and queue the macOS and Windows
+    jobs without runners. These changes were checked with sh -n, the dry run
+    and the run without a key; the signing and reprepro paths never ran.
+144. **Step 20: the Windows job of the CI may fail.** lotse-core stops the build
+    on Windows with a compile_error, because its file functions (private files,
+    ownership) exist for Unix only; writing them belongs to the Windows port and
+    cannot be compiled here. The job stays, marked continue-on-error, so that it
+    turns green when the port gets there. macOS builds the Unix code.
+145. **Step 20: documents.** README is the user guide; docs/ARCHITECTURE.md
+    describes processes, crates, threads, the RDP channel and what is treated
+    as hostile; CHANGELOG.md has one "Unreleased" section because nothing was
+    released; docs/PORTING.md section 11 plans the crate structure and
+    recommends no further crates for now. DESIGN.md still names a latency in
+    the status bar, which does not exist (decision 81). Unix calls outside
+    src/platform that the porting plan now lists: process_group in src/io.rs
+    and src/sftp/client.rs, glib directories in src/sftp_browser.rs and
+    src/forwards.rs, a cfg(unix) branch in core/src/remote.rs.
+146. **Step 21: toml_edit is a direct dependency of lotse-core** (0.25, features
+    parse and display). It is what keeps comments, order and formatting when a
+    file is changed; the toml crate writes a file anew. crate-scout: it was in
+    Cargo.lock already through proc-macro-crate, so no package is added; it
+    builds with rustc 1.85 and for wasm32; trixie has 0.22 (vendored, as the
+    other crates), testing and sid have 0.25.
+147. **Step 21: every change is applied to the file as it is at that moment**
+    (core/src/document.rs): read, parse, change the value, write a new file,
+    rename. So a hand edit made while Lotse runs is not lost, and a file that
+    cannot be parsed is reported as FILE:LINE and not written. Line ends (CRLF),
+    a byte order mark and a missing newline at the end are kept, which
+    toml_edit alone does not do. An unchanged file is not written. A file that
+    exists keeps who may read it; new ones are private. This holds for
+    settings.toml, tunnels.toml and rdp_known_hosts.toml, the three files Lotse
+    changes. sessions.toml and the ssh files are not written by Lotse so far;
+    rdp.d files are only created. Step 22 uses the same module for them.
+148. **Step 21: problems carry file and line.** Syntax errors of all TOML files,
+    and wrong values or entries in settings.toml, sessions.toml, rdp.d and
+    tunnels.toml. A missing key has no line. The texts go through gettext,
+    except those of rdp.d profiles, which were English before and stay so.
+149. **Step 21: "Refresh" replaces "Reload sessions"** (same action and
+    shortcut, Ctrl+Shift+R) and also reads the settings and the saved tunnels
+    again. A tunnels.toml that could not be read or written is tried again with
+    it, which also ends the state "nothing is saved until the next start" of
+    step 17. Not done: watching the files; an open tunnel dialog shows the new
+    state with its next change, not at once.
+150. **Step 21: the comment at the top of tunnels.toml survives forgetting the
+    first tunnel.** TOML attaches it to the first entry; it is moved to the next
+    one or to the end of the file. Everything up to the last empty line counts
+    as the comment of the file, the lines directly above an entry as its own,
+    which go with it.
+151. **Step 21, after the review.** A file that is not UTF-8 is a file with a
+    mistake (reported with the line of the first bad byte, never written):
+    reading it with replacement characters and saving would have damaged it.
+    A symbolic link stays a link; the file it leads to is replaced. The
+    temporary file carries the process id. A value that already says the same
+    is not rewritten, so its quoting stays. A read that is older than a write
+    in progress no longer replaces the list of tunnels; after a write that
+    failed, the list is what the file holds again and the dialog says why.
+    tunnels::save (a whole-list merge) is for tests only now, and
+    known::write_private is gone. Left: a file with mixed line ends is
+    normalised where Lotse writes a line; two Lotse processes (the application
+    is single-instance) could still overwrite each other's change of the same
+    value; "Refresh" while the settings are being written skips the settings.
+152. **Step 21, second review (after the acceptance run; checked with clippy,
+    the unit tests and the tunnel window test).** A change that tunnels.toml
+    refuses while the file itself is usable (the limit of 1000, a list written
+    in one line) is said once and no longer blocks later changes. Temporary
+    files of a process that was killed while writing (NAME.new.PID) are not
+    cleaned up by a later one. vendor/.Cargo.lock was renewed from the local
+    cargo cache without network, since Cargo.lock gained two edges.
+153. **Step 22: hosts from ~/.ssh/config can only be moved.** Editing, copying
+    or deleting them would mean changing ~/.ssh/config, which CLAUDE.md rules
+    out. Their menu entries are shown and greyed out. Moving lists them in
+    sessions.toml.
+154. **Step 22: editing an SSH session changes lines, not the file**
+    (core/src/ssh_file.rs). Only the first block is touched, and only if it is
+    `Host ALIAS` with this one name; otherwise the file is refused as "changed
+    in a way that Lotse cannot edit". A line whose value is already the wanted
+    one stays byte for byte. Of an option that is there several times the
+    first one is managed, as for ssh. New lines go behind the last option of
+    the block. A forwarding counts as Lotse's only in the notation
+    `localhost:PORT [host:port]`; all others stay untouched and are not shown.
+155. **Step 22: the options are plain ssh options**: IdentityFile, ProxyJump,
+    ForwardX11, ForwardAgent, ServerAliveInterval, RemoteCommand (with
+    RequestTTY yes, which goes again with the command unless it was there
+    without one), LocalForward, RemoteForward, DynamicForward. Forwardings
+    listen on the loopback address only, as the tunnels of step 17. A percent
+    sign in the command is escaped; in the key file it is not, so that %d and
+    the like work. Values are refused if they contain control characters, and
+    key file and jump host if they could be read as an option or a second
+    argument. Checked against `ssh -G` with hostile values.
+156. **Step 22: deleting a folder deletes no session.** The folder and the
+    folders in it go; all sessions in them move to the folder above. At the
+    top level a host of ~/.ssh/config has no place then and is found under
+    "SSH configuration" again.
+157. **Step 22: a stored RDP password stays when its profile is deleted.** It
+    is stored for host, port, user and domain, not for the profile, so another
+    profile may use it, and there is no function yet that removes one. The
+    question before deleting says so.
+158. **Step 22: renaming and deleting follow through** (decision 131):
+    tunnels.toml and sessions.toml are updated. The steps are separate files
+    and not one transaction: if one fails, the earlier ones are done, the
+    error is shown and the tree is read again. Open tabs keep running under
+    the old name.
+159. **Step 22: a favorite set in sessions.toml shows as one in the dialog**;
+    switching it off removes it there as well. Switching it on for such a
+    session writes no second mark.
+160. **Step 22: the type list shows a symbol and a text** (terminal, computer),
+    from the icon theme. Buttons added in this step carry symbol and text;
+    the only symbol-only one is "Choose a file" in the key file row, with a
+    tooltip, because the row has no room.
+161. **Step 22, after the review.** ssh checks the quotes of every line of a
+    file and refuses the whole file, for every host, if one is wrong. So a key
+    file with a quote or a backslash and a command with an open quote or a
+    leading "=" or "#" are refused in the dialog; a key file with a space, a
+    "#" or a leading "=" is written in quotes. Checked with `ssh -G`, also for
+    a second host. Further: a change over several files (rename, delete, move,
+    folders) first checks that tunnels.toml, sessions.toml and every session
+    file concerned can be changed, and does nothing otherwise; it is still no
+    transaction once it has started. A session file with further Host blocks
+    is not deleted by the program. The folder comments count only above the
+    Host line, for the tree as for the dialog. A comment behind a value is not
+    part of the value. Switching X11 or the agent off removes every "yes" of
+    it. RequestTTY goes with the command only if it says "yes", and is not
+    added to a command that the user wrote without it and did not change.
+    Saving an RDP profile unchanged writes nothing. "Move" on a favorite
+    starts from the folder the session is in. Left as it is: a file with mixed
+    line ends is written with one kind; on Windows the names "con" and "nul"
+    would need a check (docs/PORTING.md).
+162. **Step 22, second review.** The jump host is parsed as ssh parses it
+    ([user@]host[:port], several divided by commas, IPv6 in brackets, no part
+    starting with "-"): ssh refuses a file with a ProxyJump it cannot parse,
+    for every host. ssh:// addresses are not offered there. Accepted values
+    go through `ssh -G` in the test. Folder and favorite comments are read by
+    one function for the tree and the dialog. Moving and folder changes no
+    longer depend on tunnels.toml.
+163. **Step 22, known and left (third review, after the acceptance run; text
+    only).** A jump host that is the session itself is accepted; ssh then
+    refuses that one session with a loop error, other hosts are not affected.
+    "none" as a jump host means no jump to ssh. A malformed address in
+    brackets fails only when connecting.
+164. **Step 23: window buttons.** The setting "window-buttons" is "system"
+    (default: the layout of the desktop) or "all" (minimize, maximize and
+    close on the right, nothing on the left). It sets the layout of the two
+    GtkWindowControls of the toolbar. Dialogs are not windows of their own:
+    the session dialog has no such buttons, the tunnel dialog has the close
+    button of its header bar, which stays where the desktop puts it. Whether the window manager honours a button (a
+    tiling one may ignore "maximize") is its matter. The key is written to
+    settings.toml only once it was changed.
+165. **Step 23: symbol plus text.** Every button of the window and the dialogs
+    shows both (src/widgets.rs), with three exceptions that have no room and
+    carry a tooltip: the "+" and the "x" of the tab strip, the tools of the
+    SFTP browser (six in a sidebar of 250 pixels) and "Choose a file" inside
+    the key file row. Not changed: the answers of question dialogs
+    (AdwAlertDialog shows text only), menu entries, switches and check boxes,
+    and the column headers of the file list, which show their sort arrow. The
+    symbols come from the icon theme (Adwaita names); a theme that lacks one
+    shows the text alone or a placeholder.
+166. **Step 23, after the review (after the acceptance run; checked with
+    clippy and the tests design_elements, rdp_control and sshd_sftp).** "All"
+    puts the three buttons on the right, also on a desktop that has them on
+    the left; the menu entry says what, not where. Five symbols that the
+    Breeze theme of KDE does not have were replaced by ones that both Adwaita
+    and Breeze have. Left: "view-reveal-symbolic" of the SFTP browser (from
+    step 14) is missing in Breeze; whether GTK then falls back to Adwaita was
+    not checked.
+167. **Step 24: where the terminal functions are.** A "Terminal" menu in the
+    toolbar (Find, Record the Output / Stop, Colors and Font). Colors and font
+    are settings and are stored in settings.toml ("terminal-colors",
+    "terminal-font"); they are not in the "Settings" menu, because a font needs
+    a dialog and the two belong together. Four fixed color sets (dark as
+    before, light, Solarized dark and light); no editor for colors.
+168. **Step 24: the recording has no pipe of its own.** VTE owns the PTY, and a
+    second reader is not possible without replacing it (a proxy PTY between
+    the process and VTE was considered and left: it would sit in the path of
+    every terminal, for one function). The recording therefore reads completed
+    lines of the normal screen from the terminal as plain text, 300 ms after
+    output arrived, and the line of the cursor at the end. Measured with VTE
+    0.80: the rows of the normal screen are numbered onwards for as long as
+    the terminal lives, also across "clear" and a reset; the screen of
+    full-screen programs has numbers of its own; no function says which screen
+    is shown; with history (more rows kept than the screen has) it is the
+    normal one. Three attempts were needed (two reviews found pre-start
+    content in the file, then lost lines). The rules now: the position is
+    never moved back; without history the screen counts as the normal one only
+    while a remembered line above the position (the anchor) still reads the
+    same, else nothing is written and nothing is guessed; the lines follow
+    when the anchor is back or there is history. If a recording that began
+    without history finds, once there is history, neither its first anchor
+    nor the current one, it cannot know its position: it notes "[Lotse: output
+    may be missing here]" and goes on with what the screen shows. The same
+    note is written where a wait ends after the screen was cleared, and at the
+    end where rows are passed over: what was written and erased during a wait
+    cannot be seen any more (third review: "clear", ten lines, "clear" lost
+    them without a word). This took a fourth round; the stop rule of three
+    attempts was not applied to it, because the round only adds notes where
+    the third review asked for them and changes no rule. Consequences,
+    all in the README: no colors; full-screen programs are not recorded,
+    except possibly their last screen if the recording is stopped while one
+    runs on a terminal without history; begun on a terminal without history
+    and then "clear", or "clear" twice with little output between, also with
+    history: writing is delayed until a screenful is there, and what was
+    erased or left the screen before that is lost, with the note; begun inside a full-screen program: the screen that comes back,
+    with what was on it before, is recorded, with the note; begun on an empty
+    terminal: delayed in the same way; a rewritten line is recorded as it
+    first was; a wrapped line is one line; after a change of the width the
+    recording goes on at the cursor (lines of that moment can be lost, none
+    twice); the start of a gap after more than 10,000 lines can be off by up
+    to one screen. The file is written by a thread of its own; it replaces
+    an existing file (the file chooser asks "replace?"), is opened without
+    following a symbolic link, a new one has mode 0600, anything but a regular
+    file is refused. When the window closes, the last lines are handed to the
+    writer and the application is held until they are written, at most two
+    seconds; the main thread does not wait.
+169. **Step 24: pasting.** Text with a line feed or carriage return is pasted
+    only after a question that shows the number of lines (a lone carriage
+    return counts) and the first eight, cut at 100 characters, with control
+    characters made visible; "Cancel" is the default. The middle click is
+    taken also from programs that track the mouse (tmux, mc): VTE does not
+    say whether one does. The window
+    reads the clipboard itself and hands the text to the terminal, for
+    Ctrl+Shift+V as for Shift+Insert, Ctrl+Shift+Insert and the middle mouse
+    button, which are taken from VTE before it sees them. There is no setting
+    to switch the question off. The existing test
+    terminal_tabs_copy_paste_and_end pasted "pasted\n" and expected the
+    process to get it; its assertions are unchanged, the test now answers the
+    question first. The platform test called `paste()`, which no longer
+    exists; it calls `paste_text("pasted\n")` with the same assertion.
+170. **Step 24: connecting again.** Only SSH tabs offer it (local tabs close
+    with their shell, as before; RDP had it). The same command runs again in
+    the same terminal, so the output before stays above. The tab keeps its
+    entry for the shared connection.
+171. **Step 24: activity.** A tab whose terminal content changes while it is
+    neither selected nor shown in the second pane is marked (bold, accent
+    color) until it is selected. Every change counts, also a resize that
+    reflows the lines.
+172. **Step 24: the search** takes the text literally and ignores case; no
+    regular expressions, no option for case. It wraps around.
+173. **Step 24: test lines that changed without changing what they check.**
+    Settings holds the font as text and can no longer be copied, and `save`
+    takes a reference: the lines `save(&dir, settings)` and
+    `assert_eq!(load(&dir), Ok(settings))` in the settings test now pass a
+    reference or a clone, with the same values. The test of the stylesheet
+    colors asks the new `terminal_look` for the same three facts (16 colors,
+    the foreground and the background of the dark set). The test helper that
+    finds the terminal in a tab looks through the bars that now surround it.
+174. **Step 24: the keyboard and the bars around the terminal.** A tab now
+    shows a box with the terminal and its bars. The first acceptance run
+    failed in the_view_splits_both_ways: giving the keyboard to the box did
+    not reach the terminal. The box takes the keyboard and passes it on. The
+    acceptance was run again in full after that; the review was not, the
+    change is these few lines in src/terminal_view.rs.
+175. **Step 25: MultiExec, how it is turned on and off.** Only through the
+    "Terminal" menu and a dialog that lists the terminal tabs, none ticked,
+    "Cancel" as the default; it needs two. No shortcut, no setting, nothing in
+    any file: the state lives in the window. It ends with the button in the
+    band, with the window, and when one of the terminals that take part is
+    closed or its session ends (the whole of it, not only for that terminal:
+    the set that was agreed to is no more; a toast says so). At first a
+    session that ended in a tab that stayed did not end it; the review
+    measured that keys typed there still went to the others, and "Connect
+    again" would have sent a password typed at the new prompt to them. A
+    terminal without a running session is not offered in the dialog either.
+    Tabs opened later never join by themselves. RDP tabs cannot take
+    part.
+176. **Step 25: what is passed on.** VTE has one signal ("commit") for
+    everything that goes to the process: keys, pastes, what the program sends
+    with `send`, and the terminal's own answers to queries of programs
+    (measured: a cursor position report arrives there). Passing all of that on
+    would type such answers into the other terminals. So only what arrives
+    while a key press is being handled counts as typed; a flag is set when the
+    key arrives and cleared before the next event. Pastes go another way: the
+    window hands the text to every terminal as a paste of its own, so that
+    each wraps it as its program asked. Text that an input method commits
+    after the key press (dead keys on a German layout, compose) would be lost
+    by that rule, and the other terminals would silently get another command;
+    so text without control characters that arrives in the terminal with the
+    keyboard, and not from `send` or a paste, counts as typed too. None of the
+    terminal's own answers is such text (they begin with ESC; the answer to
+    ENQ is empty in VTE). The reviewer sent real key presses under X11 (keys,
+    arrows, Ctrl+C, repeat, 1.86 million replies beside 300 keys: none taken
+    for typed); Wayland and a real input method were not tried. Not passed
+    on, and said in the README: mouse reports and dropped text.
+    The terminals get the bytes that the first terminal made of the keys; a
+    terminal in another mode (application cursor keys) would have made others.
+177. **Step 25: what shows it.** A band above the tabs in orange with white
+    bold text, the count and the titles, and the stop button; an orange frame
+    and a bar on every terminal that takes part; an orange tab. The colors are
+    fixed, the same in the dark and the light scheme.
+
+## Run of 2026-12-02 (branch m4-complete, steps 26 to 31, without the user)
+
+178. **Step 26: telnet and serial run in the same binary,** as `lotse --telnet
+    HOST PORT` and `lotse --serial DEVICE BAUD BITS PARITY STOP FLOW` inside the
+    VTE terminal, started through `/proc/self/exe` like the RDP worker. Reason:
+    the terminal interface, search, recording, MultiExec and reconnecting stay
+    the same as for SSH, and no client is needed that Debian may not install
+    (picocom and minicom are not installed here; `telnet` is, but is not in
+    every installation). Alternative: the system `telnet` and picocom.
+179. **Step 26: the telnet protocol is our own and small** (core/src/telnet.rs):
+    yes to ECHO and SUPPRESS-GO-AHEAD from the server, yes to SGA and
+    TERMINAL-TYPE from us, no to everything else; every option is answered at
+    most once per change, so that no answer starts an exchange without end.
+    No NAWS: the window size is not passed on. Subnegotiations are cut off at
+    256 bytes. The terminal is raw while the server echoes and in line mode
+    otherwise; Enter goes as CR NUL, a line typed in line mode as CR LF.
+    No new dependency.
+180. **Step 26: serial lines are set with stty,** run as a program with the
+    device as argument (`stty -F`), not with termios through libc. Reason: no
+    `unsafe` and no new FFI; stty knows every speed of the system and says
+    why a setting fails. The device is opened with O_NOCTTY after `clocal`, so
+    that opening does not wait for a carrier. Speeds are limited to the
+    usual list from 300 to 4000000.
+181. **Step 26: telnet, serial and SFTP sessions are files in
+    `~/.config/lotse/sessions.d/`,** one TOML file per session with a `type`,
+    like the RDP profiles. Not ~/.ssh/lotse_config.d/: ssh would not know what
+    to do with them; and not sessions.toml, which holds only the tree. In
+    sessions.toml they are named by name or file name, or as `KIND:FILE`
+    (`telnet:core-switch`); a name that an SSH host or RDP profile has as well
+    means that one, and the program then refers to such a session only by
+    `KIND:FILE`. Names are free text, like RDP names; the file name is made
+    from the name. The kind of a stored session cannot be changed in the
+    dialog.
+182. **Step 26: an SFTP tab logs in with a terminal of its own.** It runs
+    `ssh -N` with the shared connection settings in a terminal inside the tab;
+    once the master answers, the tab shows the SFTP browser instead and the
+    terminal is hidden. Reason: passwords, host key questions and second
+    factors need a terminal, and ssh does not leave its prompts to us
+    otherwise (no SSH_ASKPASS dialog of our own). Measured: with
+    ControlPersist ssh -N leaves as soon as the master is in the background;
+    from then on the master's answer counts for the dot and for what the tab
+    shows, not the process. If the master goes, the terminal is shown again
+    with the offer to connect again. Without shared connections an SFTP tab
+    shows no files; the message about that is the one of SSH tabs.
+183. **Step 26: the badges are TEL, SER and SFTP** in their own colors, in
+    tabs and in the tree, without translation like SSH and RDP.
+184. **Step 26: on a socat pseudo terminal only 8N1 can be set;** 7 data bits
+    and parity fail there with the reason from stty. The tests use 8N1 and
+    test the stty arguments for all settings on their own. Other settings
+    on a real adapter are untested.
+185. **Step 26, after the review: the terminal mode of telnet.** At the start
+    the helper keeps what `stty -g` says. Line mode (no echo from the server)
+    is exactly that state with `-isig`: Ctrl+C, Ctrl+Z and Ctrl+\ are then
+    characters of the line and go with Enter, instead of ending the helper and
+    with it the session (Ctrl+D as well since step 27, see 189). Character mode is `raw -echo`. At the end the saved
+    state comes back. No IAC IP for Ctrl+C: servers that want interrupts
+    negotiate echo, and then the key goes as it is.
+186. **Step 26, after the review: a serial line is set while Lotse holds it
+    open** (non-blocking, O_NOCTTY), and `raw` comes first in the arguments
+    of stty, because it clears the input flags of the software flow control
+    and the parity check. Otherwise "software" flow control had no effect.
+    A test reads the settings back from a socat pseudo terminal (speed, stop
+    bits, both flow controls); 7 bits and parity are refused there.
+187. **Step 26, after the review: names are unique over all kinds.** New SSH,
+    RDP, telnet, serial and SFTP sessions, renames and copies check the names
+    and file names of all others, and a name that begins like `telnet:`,
+    `serial:`, `sftp:`, `rdp:`, `ftp:` or `ftps:` is refused, because
+    sessions.toml would read it as kind and file name.
+188. **Step 26, after the review: a typed `sftp://` address marks no row** in
+    the tree and starts no automatic tunnels of an SSH session of the same
+    name; a stored SFTP session marks its own row. When the connection of an
+    SFTP tab comes back, the folder is read again.
+189. **Step 26, open points of the second review, done in step 27:** a session
+    file in sessions.d whose name begins like `telnet:` is refused with file
+    and line, like the dialog refuses such a name; in telnet line mode Ctrl+D
+    is a character of the line (`eof undef`), as Ctrl+C is.
+190. **Step 27: the FTP protocol is our own** (core/src/ftp.rs for replies,
+    passive answers and listings; src/ftp.rs for the connections), with TLS
+    from tokio-rustls 0.26 (ring, TLS 1.2 and 1.3) and the certificates of the
+    system through rustls-platform-verifier 0.6. New dependencies, checked by
+    crate-scout with cargo 1.85.1: tokio-rustls 0.26.6, rustls 0.23.46, ring
+    0.17.14, rustls-platform-verifier 0.6.2 and their dependencies; all in
+    Debian sid, rustls 0.23.26, tokio-rustls 0.26.1 and
+    rustls-platform-verifier 0.5.1 in trixie (built there from vendor/).
+    tokio gets its feature "net". Not suppaftp: not packaged in Debian and 25
+    new crates. Not OpenSSL or native-tls: libssl-dev as a build dependency,
+    and native-tls cannot check a certificate by its fingerprint. The lock
+    file lists crates for Windows and macOS as well (security-framework,
+    schannel, windows-sys); they are not built on Linux and are vendored as
+    stubs like the others. scripts/vendor-finish.py now knows the licences
+    ISC, BSD-3-Clause and CDLA-Permissive-2.0 and reads copyright lines from
+    the C and assembler files of ring as well; ring 0.17 is Apache-2.0 and
+    ISC (the old OpenSSL licence is gone from it).
+191. **Step 27: FTPS is explicit only** (AUTH TLS, then PBSZ 0 and PROT P for
+    the data). Without the answer 234 to AUTH TLS the connection ends before
+    the user name is sent. Implicit FTPS (port 990) is not supported.
+192. **Step 27: certificates of FTPS.** First the system decides; a
+    certificate that it refuses can be accepted by the user by its SHA-256
+    fingerprint, once or for good (`ftp_known_hosts.toml`, same rules as for
+    RDP). The signatures of the handshake are always checked. All connections
+    of a tab use one TLS configuration, so that data connections can resume
+    the session of the control connection, as many servers require. The
+    dialog shows the reason of the system, but not subject and issuer: there
+    is no X.509 parser in the program, and adding one was not worth it.
+193. **Step 27: passive mode only, to the address of the control
+    connection.** The address in the answer to PASV is ignored (EPSV first,
+    PASV second), so that a server cannot direct the data connection
+    elsewhere. Active mode would need incoming connections through firewalls.
+194. **Step 27: up to three connections per tab,** each logged in on its own,
+    so that a transfer does not stop the browsing. An idle connection is
+    asked with NOOP before it is used again. The password stays in memory
+    for these logins as long as the tab exists (wiped when dropped).
+195. **Step 27: what FTP cannot do like SFTP.** `stat` and `lstat` are the
+    same (FTP does not tell links); an upload that must not overwrite asks
+    first, which is not atomic; the time of an uploaded file is set with MFMT
+    where the server has it; LIST is read only in the Unix form (`ls -l`),
+    and its times without a year are left out.
+196. **Step 27: passwords of FTP servers have their own schema** in the
+    password store (`io.github.der_felix.lotse.Ftp`), so that a password of
+    one never answers for the other. Without a user the login is
+    "anonymous" (with the password `anonymous@`, see 199) and nothing is
+    stored.
+197. **Step 27: the FTPS test server is our own** (tests/ftps_server.py, the
+    ssl module of Python only, 127.0.0.1): pyftpdlib needs python3-openssl
+    for TLS, which is not installed. FTP without TLS is tested against
+    pyftpdlib as the user asked. Missing package for testing FTPS against
+    pyftpdlib: python3-openssl.
+198. **Step 27: the warning before FTP without encryption comes each time the
+    tab connects** (when it opens and with its button "Connect"), not once
+    per server: it is the moment when the password would go over the network
+    readable. The further logins of the same tab use that answer without
+    asking again: the connections for transfers and the new login after a
+    dropped connection send the same password unencrypted. "Cancel" is the
+    default; the tab then says why it is not connected and has a button to
+    connect.
+199. **Step 27, after the review:** a year in a LIST line outside 1970 to 9999
+    is no year (a huge one overflowed the calculation); S and T in the
+    permissions are not executable. The folder of PWD is taken as bytes, so
+    that a name that is not UTF-8 can be opened. At most 8 preliminary
+    replies and 1 MiB after the end of a data connection are read, so that a
+    hostile server does not keep a connection forever. An anonymous login
+    sends `anonymous@` as its password. A server that answers 421 to one
+    more login gets the next free connection instead (waited for up to 2
+    minutes). A login under way ends when the tab closes, and a closed tab
+    asks nothing more.
+200. **Step 28: ping, port check and "open all" are not in the menus of the
+    tree rows, as the step asked, but in a "Tools" menu of the toolbar that
+    works on the selected row.** The existing test
+    session_tree_menu_manages_sessions_and_folders asserts the exact entries
+    of these menus (four labels, `[false, false, true, false]`, `[true; 4]`).
+    Every new entry changes these assertions; by the rules they stay as they
+    are and this part is skipped. The tools are wired so that moving them is
+    small: add `("ping", ...)`, `("check-port", ...)` to `host_menu` and
+    `("open-all", ...)` to `folder_menu` in src/sidebar.rs, map them in
+    `request` to `Request::Ping`, `CheckPort` and `OpenAll` (the window
+    handles these already), and extend the three assertions. For the user
+    to decide.
+201. **Step 28: `lotse --connect NAME` checks the name in the process that
+    was started,** in `handle-local-options`, before it hands over to a
+    running Lotse or opens a window: GApplication reports the exit status of
+    a local call only while the program does not go on running, and an
+    unknown name should end with status 1 and a message on standard error.
+    Reading the configuration there blocks no window, since none is shown
+    yet. The running program then reads it again on a worker thread and
+    opens the session; if it has gone meanwhile, a message says so. NAME
+    follows the rules of sessions.toml (alias, profile name, `rdp:file`,
+    `telnet:file`, ...). URLs as in quick connect are not taken: names only,
+    as asked.
+202. **Step 28: ping is the system's `ping` (iputils), run with LC_ALL=C** and
+    four packets, `-n` and `-W 2`, the host after `--` and refused if it
+    begins with `-` or has spaces. The summary lines are parsed. For SSH and
+    SFTP sessions host name and port come from `ssh -G` (no connection is
+    made), so aliases, `HostName` and `Port` apply; with `ProxyJump` the
+    ping and the port check go straight to the host anyway, which is said in
+    the README. A serial line has nothing to check.
+203. **Step 28: the port check opens a TCP connection and closes it,** with 5
+    seconds for all addresses of the name; "refused" and "no answer" are
+    told apart. Nothing is sent, so no service sees a login attempt.
+204. **Step 28: "open all" takes the folder and its folders,** each session
+    once, in the order of the tree (folders before sessions, as shown). From
+    11 sessions on it asks, with "Cancel" as the default.
+205. **Step 28: the passphrase of a new key goes to ssh-keygen through a
+    pipe.** `-N` would put it into the arguments, which other users can read
+    in /proc. Lotse runs ssh-keygen with `SSH_ASKPASS` set to itself,
+    `SSH_ASKPASS_REQUIRE=force` and `LOTSE_ASKPASS=1`; as askpass program it
+    reads one line from its input, unbuffered and a byte at a time, so that
+    the second question gets the second line. The path is
+    `/proc/<pid of Lotse>/exe`: `/proc/self/exe` would be ssh-keygen in the
+    process that ssh-keygen starts (found by the review; the tests had used
+    the path of the built program). ssh-keygen takes an empty passphrase
+    when the helper fails, so a key that was to have a passphrase is checked
+    with `ssh-keygen -y -P ""` and not kept if it opens without one. An empty
+    passphrase is `-N ""`. A passphrase with a line break or longer than
+    1023 bytes is refused: ssh-keygen would cut it at 1023 bytes without a
+    word.
+206. **Step 28: keys are never written over.** ssh-keygen writes into a new
+    folder with mode 0700 next to the target, where it finds nothing to
+    replace (it would ask on its input, which is the passphrase pipe), and
+    the two files are then linked into place with link(2), which fails
+    instead of replacing a file; the private part goes first, and goes again
+    if the public part cannot be placed. The scratch folder goes with what
+    it holds; only if Lotse is killed while a key is made, a folder
+    `.lotse-key-<pid>-<time>` (0700, the key in it 0600) stays behind. The dialog suggests the first free `~/.ssh/id_TYPE`,
+    `id_TYPE_2`, ... A missing `~/.ssh` is made with mode 0700; another
+    missing folder is an error. RSA has 4096 bits, ECDSA 521; Ed25519 is the
+    default.
+207. **Step 28: the FTP test servers check their port first,** and that their
+    server still runs while they wait for it (review of step 27): two test
+    runs at the same time had connected to each other's server.
+208. **Step 28, after the review:** the port check gives the name lookup 5
+    seconds of its own and measures only the connection; ping is
+    recommended by the package (`iputils-ping`); the man page now also
+    describes telnet, serial lines, FTP and FTPS of steps 26 and 27.
+209. **Step 29: VNC through libvncclient, in the RDP worker binary.** A VNC
+    connection is a worker process like RDP (`lotse --rdp-worker`, the first
+    message `ConnectVnc` instead of `Connect`), over the same channel, memfd
+    buffers and `Surface`; the tab is the RDP tab in a VNC mode. libvncclient
+    0.9.15 (Debian: libvncserver-dev, runtime libvncclient1) is reached through
+    a slim C layer `csrc/vnc.c`, like FreeRDP through `csrc/shim.c`. No new
+    crate. Sizes, rectangles and text lengths from the server are checked in
+    C (desktop at most 8192 on each side, clipboard text at most 16 MiB);
+    the text is converted and checked as UTF-8 in Rust.
+210. **Step 29: only password logins, and a schema of their own.** The tab
+    asks for a password only (the login dialog hides the user row when it
+    gets no user); the password goes to the worker over the channel, like
+    for RDP. Kept passwords use the libsecret schema
+    `io.github.der_felix.lotse.Vnc` with host and port and empty user and
+    domain, so that an RDP or FTP password never answers for VNC. Logins
+    that want a user (VeNCrypt plain, Apple/MS logon) and TLS are not
+    offered (decision 219).
+211. **Step 29: VNC is not encrypted, and says so.** No certificate and no
+    TOFU: classic VNC has none (and TLS is not taken, decision 219). The status bar shows "VNC · not encrypted";
+    the README names SSH tunnels as the way to protect it. There is no
+    question before each connection as there is for FTP: the password is
+    not sent in the clear by VNC authentication (challenge and DES), only
+    image and keys are.
+212. **Step 29: keys as keysyms.** VNC wants keysyms, not scan codes; the
+    tab sends the keyval that GTK gives at the press, and the release with
+    the same keysym (kept per keycode), so that Shift released first does
+    not leave "A" pressed on the server. Keys held when the focus goes are
+    released with their keysyms.
+213. **Step 29: SetDesktopSize written by Lotse.** `SendExtDesktopSize` of
+    libvncclient 0.9.15 sends a garbled screen (seen with socat between it
+    and TigerVNC, which logs "Invalid screen layout requested by client").
+    The C layer writes the message itself after the RFB specification: one
+    screen with the id the server gave, at 0,0, of the full size. It is sent
+    once the server has shown with an ExtendedDesktopSize rectangle that it
+    can take one (libvncclient does not mark SetDesktopSize as supported
+    then, so `client->screen` is the sign).
+214. **Step 29: clipboard text only, sent when it changes.** VNC has no
+    offers: the server gets the local text when it changes while the image
+    is in use (the rule of the RDP tab), UTF-8 if the server has the
+    extended clipboard, else Latin-1 with "?" for the rest. The server's
+    text is offered locally like RDP text. Pictures over VNC are not
+    supported.
+215. **Step 29: test against TigerVNC on 127.0.0.1.** `Xvnc :47 -rfbport 3411
+    -localhost -interface 127.0.0.1 -SecurityTypes VncAuth` with a password
+    file made by `vncpasswd -f` in a throwaway folder; the test sees the
+    server's side through a second GDK connection to `:47` (keys, buttons,
+    wheel and the clipboard there). Found on the way: `scripts/ui-test.sh`
+    unlocks the throwaway keyring only for tests with "keyring" in the
+    name; otherwise gcr-prompter opens a window and takes the focus away,
+    so the test is called `vnc_tab_with_tigervnc_and_keyring`. Not tested:
+    another VNC server, a server without ExtendedDesktopSize or without the
+    extended clipboard (the Latin-1 path is covered by unit tests only),
+    VNC through a real network.
+216. **Step 26 and 27, tests added later:** FTP and FTPS sessions had no tests
+    of their own for saving, reading, changing and deleting in the core;
+    `ftp_and_vnc_sessions` and `ftp_and_vnc_sessions_are_edited_copied_and_deleted`
+    cover both with VNC.
+217. **Step 30 skipped:** `tests/fixtures/mobaxterm/` does not exist, so there
+    is no file that shows the format of .mxtsessions or MobaXterm.ini. As the
+    assignment says, nothing was guessed. Nothing of the import was built.
+218. **Step 29, mutations:** 14 mutations of the VNC code; all but one fail a
+    test. The one that survives drops the wait for the server's
+    ExtendedDesktopSize before SetDesktopSize is sent: TigerVNC has sent its
+    first rectangle before the tab asks for a size, so the wait is never
+    needed against it. It is kept for servers without ExtendedDesktopSize,
+    which would end the connection at an unknown message type; no such
+    server was at hand. The worker's own handling of a cancelled password
+    was removed as it never reached the user (the tab shows its own text).
+219. **Step 29, after the review: no TLS for VNC.** The reviewer found that
+    libvncclient 0.9.15 takes VeNCrypt with TLS when TigerVNC offers it, as
+    it does by default; the status bar would then have said "not encrypted"
+    wrongly. Two ways were possible: allow TLS, or allow only the VNC
+    password and no login (`SetClientAuthSchemes` with rfbVncAuth and
+    rfbNoAuth). Lotse takes the second for now: with TLS, libvncclient reads
+    ahead into GnuTLS, which poll does not see (handling that needs
+    `gnutls_record_check_pending`, a direct link to GnuTLS), and the TLS of
+    VeNCrypt is anonymous or checks the certificate only against a CA file,
+    so it would need a TOFU question of its own to be worth its name. A
+    server that offers TLS only gets the message "the server offers no login
+    that Lotse supports". **For you to decide:** whether VNC over TLS is
+    wanted later. The test now runs TigerVNC with its default security types
+    and once with TLS only.
+220. **Step 29, after the review, further:** a refused password is no longer
+    found by searching the log for "uthentication" (that also matched
+    "VNC authentication succeeded"); the layer notes whether a password was
+    given and whether libvncclient logged its success, comparing only
+    libvncclient's own format strings. A connection lost right after the
+    password counts as refused, so that a stored password is not tried
+    again. The password buffer is cut to the 8 characters that VNC uses and
+    the rest is wiped before libvncclient gets it, because libvncclient
+    wipes only up to the first NUL. Ctrl+Alt+Del of the bar sends keysyms in
+    a VNC tab. The guard of the key dialog test that the review saw
+    changed keeps its old condition next to the new one.
+221. **Decision 200 settled by the user: the helpers are also in the menus of
+    the tree rows.** A session's menu ends with "Ping" and "Check Port", a
+    folder's with "Open All Sessions"; the Tools menu keeps all three. The
+    helpers come last so that the free area, which shows the first two
+    entries of a folder's menu, stays as it was. Ping and port check are
+    greyed out for a serial line (no host), and usable for hosts of
+    ~/.ssh/config too, since they change nothing. The user named the change
+    of session_tree_menu_manages_sessions_and_folders an extension: its
+    label list and the enabled lists now include the new entries, every old
+    entry keeps its place and state. tree_helpers_check_hosts_and_open_sessions
+    also runs port check, ping and "open all" from the row menus against
+    socat on 127.0.0.1, and checks that a serial line has them greyed out.
+222. **Decision 219 settled by the user: VNC over TLS comes after 1.0.**
+    Until then the README tells how to lead VNC through an SSH tunnel of
+    Lotse (local port to `127.0.0.1:590N` on the server, then
+    `vnc://127.0.0.1:590N`), and to let the server listen on 127.0.0.1 only.
+    The status bar keeps saying "not encrypted" in that case: the tab cannot
+    see that the way runs through a tunnel, and saying less than is known is
+    safer than saying more.
+223. **"Gtk-WARNING: Unknown key gtk-modules in ~/.config/gtk-4.0/settings.ini"
+    is not Lotse's.** KDE's GTK settings module writes `gtk-modules=` into
+    the GTK 4 settings file (GTK 3 knew the key, GTK 4 does not and warns
+    when it reads the file). Lotse neither writes that file nor sets
+    `GTK_MODULES` or any GTK setting from a file: the sources, scripts and
+    debian/ contain no reference to gtk-4.0/settings.ini or gtk-modules. It
+    is listed under known messages in STATUS.md; nothing to change.
+
+# Milestone 5: design round (branch m5-design, from m4-complete)
+
+224. **Step 32: when the sidebar follows the tab.** It acts on two events
+    only: a tab is selected, and the connection of the selected SSH tab
+    stands for the first time (once per connection; a lost connection may
+    switch again when it comes back). In between it leaves the sidebar as
+    the user set it, so the periodic check of the connections never undoes
+    a click. A connected SSH tab shows its files; an SSH tab that is not
+    connected yet keeps the view: if files were shown, its own browser is
+    shown, and when its connection stands the browser lists again (until
+    then it can only say that it needs the connection; found by the
+    review). Every other tab, SFTP and FTP tabs included, shows the
+    sessions. In a split view the half that the keyboard enters counts as
+    the selected tab. "Sessions" clicked by hand is kept
+    per tab; "SFTP" clicked by hand clears that, so the tab follows again.
+    A sidebar hidden with Ctrl+Shift+B is not shown by an automatic switch
+    (also not by the older path that turns to the files of another SSH tab
+    while files are shown), only by the user's own choice, as before.
+    Switching the setting on again follows the selected tab at once.
+225. **Step 32: the setting is `sftp_sidebar_auto`, with underscores,** as
+    the user named it, although the other keys of settings.toml use dashes
+    (`show-ssh-hosts`). The name is a constant in core/src/settings.rs and
+    documented in docs/FORMATS.md. Like the other newer keys it is written
+    only once it differs from the default (true) or is in the file already.
+    In the program it is "Sidebar follows the tab" in the settings menu
+    (the settings dialog is that menu).
+226. **Step 32: the SFTP button of the toolbar is gone, and with it two
+    assertions of sftp_is_offered_for_ssh_tabs_only.** They said that the
+    toolbar button had the same sensitivity and tooltip as the switch of
+    the sidebar. The user asked to remove the button, so there is nothing
+    left to assert them of; this is not a weakening of what Lotse does. In
+    their place the test asserts that no widget of the window carries
+    `win.sftp` any more, and the other assertions of that test (the switch,
+    its tooltip, the action, the browsers per tab) stay as they were. The
+    action `win.sftp` stays: it is what the switch does, and it is a
+    manual choice like a click on the switch.
+227. **Step 32: the browser's toolbar got "New folder", not "Delete".** The
+    user listed both. CLAUDE.md says "SFTP nur Up-/Download", and
+    docs/FEATURES.md lists deleting remote files as "not planned, would need
+    your decision". Making a folder is what an upload of a folder does
+    already (`make_dir`), it destroys nothing, and a name that could be a
+    path (`/`, `.`, `..`, control characters, empty, over 255 bytes) is
+    refused before anything is sent. Deleting remote files would change the
+    rule of the project and is irreversible, so it is not built; it is in
+    STATUS.md under "Offene Fragen". "Home" goes to where the session
+    started (`realpath .`), as the first listing does.
+228. **Step 32: symbols of the browser's toolbar.** Only names that both
+    Adwaita and Breeze have were chosen (checked in /usr/share/icons):
+    go-up, go-home, view-refresh, send-to (upload), folder-download,
+    folder-new, find-location (follow), go-jump (sync). For hidden files
+    Adwaita has view-reveal and Breeze view-visible; `widgets::themed_icon`
+    takes the first that the current theme has. "Follow terminal folder" is
+    a toggle button with symbol and text instead of a checkbox; pressed it
+    has the accent color, so its state is visible at a glance.
+229. **Step 32, a test that needed setup, not other assertions:**
+    sshd_sftp_browser_follows_the_terminal opens a second tab only to keep
+    the shared connection while the first tab closes, and asserts that no
+    SFTP server process is left. With the sidebar following tabs, the
+    second, connected tab now has an SFTP browser and a server process of
+    its own, as the user asked. The assertions stay unchanged; the test
+    switches the setting off (and asserts that it is off) and chooses
+    "Sessions" before it opens the second tab, so that it still checks what it was written for: the SFTP
+    process goes with its tab.
+230. **Step 33: the left column is the same browser on the files of this
+    computer.** `Client` got a third kind, `Local`, that lists, stats and
+    makes folders with tokio::fs on the runtime of `crate::io`, never on the
+    thread of GTK. So both columns have the same path field, toolbar, sorting
+    and look without a second implementation. The local column has no
+    transfers of its own (upload and download buttons hidden); the transfer
+    functions of `Local` return an error and are never called. Its start is
+    the home folder, as "." is on a server. No new protocol and no new
+    dependency.
+231. **Step 33: the transfers of a files tab are a list.** The queue of the
+    server's browser (one transfer at a time, as before) is moved to the
+    bottom of the tab into a GtkExpander, and shown as rows: direction with
+    symbol, file (the first name and "and N more"), progress bar, speed, and
+    a cancel button that ends that transfer only; a waiting one is taken out
+    of the queue. The heading counts what runs and waits. In the sidebar of
+    an SSH tab the panel keeps its old, compact form. `connect_changed` and
+    `connect_finished` of the panel now take several listeners, so that the
+    browser and the tab both hear them.
+232. **Step 33: how files move between the columns.** The arrows, a double
+    click on a file and a drop all go into the folder that the other column
+    shows. A drop on the server's column takes files as before (also from
+    the file manager). The left column takes drops from the server's column
+    only, with a GtkDropTargetAsync that does not read the dragged content:
+    reading it would first download the files into the drag cache. Files of
+    the file manager dropped on the left column are refused: that would be a
+    copy on this computer, which is not Lotse's job. A double click on a
+    file in the sidebar browser of an SSH tab still does nothing.
+233. **Step 33: the divider** is stored as pixels from the left
+    (`files-divider` in settings.toml, written once it was moved, 0 to
+    100000), 400 ms after it last moved, so that dragging it does not write
+    the file for every pixel. One value for all files tabs; a new tab starts
+    there, 420 px if none was stored.
+234. **Step 33: AdwButtonContent only inside buttons.** Using it for the
+    column headings and the direction of a transfer gave Gtk-CRITICAL
+    messages (it looks for its button when it is put into a window); those
+    places use `widgets::icon_label`, a box with symbol and text.
+235. **Step 33, after the review:** the left column keeps its width in
+    pixels when the window changes size (`resize-start-child` off), so the
+    divider moves, and is stored, only when the user moves it; a position
+    that GTK only clamped to a narrow window is not stored. The arrows are
+    insensitive without a selection. A double click on a file outside the
+    selection sends that file alone; Enter on a selection sends all of it;
+    the sidebar browser of an SSH tab no longer changes its selection on a
+    double click. The local column lists a folder in one blocking task
+    instead of one per entry, and its messages speak of this computer, not
+    of a server. A double click on a link to a file sends nothing (as
+    before for links); select it and use the arrow.
+236. **Step 34: where the new fields go.** A session's symbol, terminal font
+    and colors, recording folder and "follow the terminal folder" are stored
+    in the session's own file: as keys `icon`, `terminal-font`,
+    `terminal-colors`, `record-to` in sessions.d (and `icon` in rdp.d), and
+    as comment lines `# lotse-icon:`, `# lotse-follow-folder: yes`,
+    `# lotse-terminal-font:`, `# lotse-terminal-colors:`, `# lotse-record-to:`
+    above the Host line of an SSH session, like `# lotse-folder:`. Nothing new
+    in settings.toml or sessions.toml. A value that is not understood counts
+    as not set, without a message: these keys change only the look, never
+    where a session connects. The tree carries them in memory, so that
+    opening a tab reads no file on the main thread.
+237. **Step 34: no compression switch (conflict with an existing assertion).**
+    `session_tree_menu_manages_sessions_and_folders` writes `Compression yes`
+    by hand and asserts that the dialog's SSH options do not contain it. A
+    switch would make the dialog read that line, so the assertion would have
+    to change. It stays as it is and the switch is skipped (STATUS.md,
+    "Offene Fragen").
+    **Answered by the user:** build the switch (Compression yes, or no line).
+    The test may change only in this: the option written by hand is now
+    `IPQoS throughput` instead of `Compression yes`; it still asserts that an
+    option the dialog does not know stays unchanged on saving, and the
+    expected SSH options of the dialog are the same. Switching it off removes
+    every `Compression` line of the block, as for X11 and the agent.
+238. **Step 34: the jump host is in the "Network" tab only.** The step lists
+    it under "Advanced" and "Network"; one field cannot be in two tabs, and
+    it belongs with the forwardings. A proxy (ProxyCommand) is not built: it
+    is a shell command ssh runs, and which forms to offer is open (STATUS.md).
+    **Answered by the user:** no proxy field in this round. A `ProxyCommand`
+    in the file is shown as a row that cannot be changed ("ProxyCommand, set
+    by hand"), its line is never written, and a jump host next to it is
+    refused (Field::JumpWithProxy). HTTP and SOCKS proxies come later. After the review: saving checks the file
+    again, so a ProxyCommand written while the dialog was open also keeps a
+    jump host away; `ProxyCommand none` counts as no proxy, as for ssh. A
+    file in which both were written by hand cannot be duplicated (the copy
+    goes through the same check); the general message says so.
+239. **Step 34: "Mitschnitt" is a folder.** Recording by hand exists per tab
+    (file chooser). For a session, a folder is stored; every terminal tab of
+    the session records from its start into a new file there
+    (`lotse-TAB-TIME.log`, never overwriting), and the folder is created with
+    mode 0700 where it is missing. Font and colors are "as in the settings"
+    until chosen; the font button has "Default" to go back.
+    **Confirmed by the user**, with: empty means no recording and is the
+    default (it was); the file is named after the session, not the tab
+    (`lotse-SESSION-DATE-TIME.log`), and a second tab in the same second gets
+    `-2` and so on instead of no recording (found in the review); one sentence
+    in the Terminal tab says that a recording holds input and output as plain
+    text.
+240. **Step 34: tabs per kind.** SSH: all four. RDP: Advanced (clipboard and
+    decoding) and Bookmark. Telnet and serial: Terminal and Bookmark. SFTP,
+    FTP, VNC: Bookmark. The name is under "Bookmark" as the step says, so
+    "Bookmark" is in front for a new session; editing shows the first tab
+    that holds something set (Advanced, Network, Terminal), otherwise
+    Bookmark. FTP and FTPS share one tile; a switch "Encrypted (FTPS)",
+    on by default, chooses. Editing keeps the kind (tiles and switch
+    insensitive), as the drop-down did. VNC, FTP without encryption and
+    telnet get one sentence under the tiles.
+241. **Step 34: test helpers.** `more_shown()` now says whether the Advanced
+    tab is shown and whether it is in front, the same question as before for
+    the folded "More SSH options"; the existing assertions are unchanged
+    and hold. `rows_shown()` counts a row as shown when it and everything
+    around it is visible (before: the row and its parent), because rows now
+    sit in tabs that are hidden as a whole. The bottom button is "OK" (was
+    "Save").
+242. **Step 34, after the review:** the choice of no symbol is "No symbol"
+    (the shared "None" was translated "Keine", which does not fit "Symbol").
+    A `# lotse-` line or an `icon` whose value Lotse does not understand is
+    dropped when the file is written again (it counts as not set, as
+    FORMATS.md says); a later version with more symbols would lose them in
+    an older one. Accepted: these lines only change the look.
+243. **Step 35: own symbols as a GResource.** The SVGs in data/icons/lotse
+    (14 drawings, 11 of them with a simplified 16 px one) are compiled by
+    build.rs with `glib-compile-resources` and included with
+    `gio::resources_register_include!`; the icon theme finds them through
+    `add_resource_path`. No new crate, nothing to install, and tests see
+    the same symbols as the package. Names carry the app id
+    (`io.github.der_felix.lotse.kind-ssh`, `...symbol-star`). Colored SVG
+    needs the SVG loader of gdk-pixbuf: `librsvg2-common` becomes a Depends
+    (GTK only recommends it); `libgio-2.0-dev-bin` (glib-compile-resources)
+    a Build-Depends. A unit test checks that every name has a drawing in
+    the bundle under the project license.
+244. **Step 35: what the tree shows.** A session shows the symbol of its kind,
+    or the symbol chosen for it instead (the kind stays in the tooltip and
+    the tab). A folder shows the colored `folder` of the icon theme and,
+    behind it, its symbol if one is chosen. FTPS has the FTP symbol; the
+    tooltip says FTPS.
+245. **Step 35: symbols of folders.** Stored as `icon` in the `[[folder]]`
+    table of sessions.toml (docs/FORMATS.md); a folder that exists only
+    through the place of a session is written there when it gets one.
+    Chosen with "Tools", "Symbol of the Selected Folder…". Not in the menu
+    of the folder rows: the test `session_tree_menu_manages_sessions_and_folders`
+    asserts that menu with exactly five entries, so an entry there would
+    change an assertion (STATUS.md, "Offene Fragen").
+246. **Step 35: symbols of files.** Folders in the file browser (both
+    columns of a files tab and the sidebar) have the colored `folder` of the
+    icon theme; files the symbol of their content type, which Gio guesses
+    from the name alone, so nothing of a file is read and a name from a
+    server is only matched against the patterns of shared-mime-info. Links
+    keep their symbolic link symbol.
+247. **Step 35: toolbar.** Every button of the toolbar (New session, Tunnel,
+    Tools, Terminal, Split, Settings) is made by one function: a 16 px
+    symbol beside the text, the same CSS class, the same height (asserted).
+248. **Step 35: the drawings,** as the user accepted them: SFTP has a lock so
+    that it differs from FTP not only by color; FTP at 16 px one bold
+    double arrow; the globe has a dark rim for light grounds; the penguin is
+    a neutral penguin of its own and no copy of Tux; "Windows" is a generic
+    window, no trademark. `scripts/icon-sheet.py` draws
+    docs/design/icons-sheet.png (16, 24 and 48 px, dark and light ground).
+    License and author are in debian/copyright.
+249. **Step 35, after the review:** FTPS has a drawing of its own (FTP folder
+    with the lock of SFTP; before, it shared the FTP symbol and only the
+    tooltip told encrypted from not encrypted). A file name that is not a
+    plain name gets the generic file symbol without asking Gio, whose path
+    conversion would panic on a NUL byte; names from servers are checked
+    where they arrive already. The symbol drop-down of the dialog and of the
+    folder question share one factory (`widgets::with_icons`); the CSS of
+    the old badges and of the symbolic folder is gone.
+250. **Step 36: the start page is no page of the tab view.** A fixed first
+    tab in the strip shows it in place of the tabs (a GtkStack around the
+    split view). As a page it would count: many tests assert the number of
+    pages (`n_pages()`, `strip.len()`), from the one local terminal at the
+    start on. While it is shown no tab is worked in (`active_page()` is
+    none): the status bar is empty and the sidebar shows the sessions.
+    Choosing a tab (click, Enter on it, next or previous tab) or a new tab
+    leaves it; a tab that closes behind it does not. With no tab left it is
+    shown. Lotse still starts with a local terminal, which
+    an existing assertion requires (STATUS.md, "Offene Fragen").
+251. **Step 36: sessions opened last.** Their keys (those of the tree) in
+    `$XDG_STATE_HOME/lotse/recent.toml`, newest first, at most 12: state,
+    not configuration, so not in ~/.config/lotse. Plain TOML, mode 0600,
+    written on a worker thread. A session counts when it is opened from
+    the tree, a favorite, a folder or a tile; a typed address is no
+    session. Keys of sessions that are gone stay in the file (a broken
+    configuration must not wipe the list) and are not shown. The state
+    folder is a new method of `platform::Paths`.
+252. **Step 36: the status bar of SSH tabs** is filled from what Lotse knows
+    on this computer: the answer of `ssh -O check` (state of the
+    ControlMaster, as before), the output of `ssh -G`, which Lotse runs
+    anyway to learn the control path (host, port, user; printable only),
+    the tunnels that Lotse started on the connection, and the time since
+    the shared connection answered first (where it cannot be asked: since
+    ssh started). No query reaches the server. The text "shared
+    connection" stays the first part while it answers; the other states
+    do not contain it, as tests wait for it.
+253. **Step 36: lists and empty states.** One CSS rule for the rows of the
+    session tree, the file lists, the transfers and the suggestions (26 px,
+    one hover and one selection color), one focus frame for rows and
+    buttons. Empty: the file list ("This folder is empty." or "Only hidden
+    files are here."), the tunnels of a connection, the tree (with a
+    symbol now), the recent sessions, as before the transfers.
+254. **Step 36a: the way through an SSH gateway.** An RDP or VNC tab with a
+    gateway logs in with the system ssh (`-N`, ControlMaster=auto) in a
+    terminal inside the tab, like the login of an SFTP tab. That keeps
+    passwords, host keys and the ProxyJump chain of a gateway session with
+    ssh, and the terminal's ssh holds the shared connection as long as the
+    tab is there (with ControlPersist alone the master could end under an
+    active forwarding). The tab counts as a user of the master in
+    `ssh_masters` like an SSH tab. The forwarding is `ssh -O forward -L
+    127.0.0.1:PORT:HOST:PORT` on a port that the system gives for
+    127.0.0.1 (bound and let go); a port taken in between is given up for
+    another one, five times. It is cancelled when the tab closes, and
+    before every new attempt.
+255. **Step 36a: no tab "Network" for RDP and VNC.** The request puts the
+    gateway into the tab "Network" of the session dialog. The test
+    `new_session_dialog_has_tiles_and_tabs` asserts the tabs of each kind,
+    RDP with "Advanced" and "Bookmark", VNC with "Bookmark" only. Showing
+    "Network" there changes that assertion, so that part is left out: the
+    gateway rows exist, are filled from the file and saved again, but stay
+    hidden (STATUS.md, "Offene Fragen"). Until then the gateway is written
+    into the file.
+256. **Step 36a: the certificate of the real desktop.** The worker gets a new
+    message `Through { name, port }` before `Connect`: FreeRDP connects to
+    127.0.0.1:PORT with `UserSpecifiedServerName` set to the name (TLS,
+    Kerberos), the certificate question names the host and port of the
+    profile, and TOFU and the password store use those. A server
+    redirection is refused while tunneled: FreeRDP would follow it past the
+    gateway.
+257. **Step 36a: failures told apart.** The login terminal's output, when its
+    ssh ends before the shared connection answers, says "not reachable"
+    (connection refused, timed out, name unknown and the like) or "login
+    refused" (Permission denied and the like); other output is shown as it
+    is. Whether the gateway reaches the desktop is asked only when the
+    desktop was not reached: a connection to the forwarding that the
+    gateway closes at once means it could not open the channel.
+258. **Step 36a: `ssh_masters::resolved` once per tab.** It forgets a tab
+    that is resolved a second time; "Connect again" of a gateway tab
+    therefore does not resolve again.
+259. **Step 36a: no stored passwords through a gateway.** Passwords in the
+    store are kept by service, host and port. Behind different gateways the
+    same name (127.0.0.1, localhost, an inner address) can be different
+    desktops; a VNC password, which has no certificate in front of it, would
+    go to each of them. Until the gateway is part of that key, a tab through
+    a gateway neither takes a password from the store nor offers to save
+    one (STATUS.md, "Offene Fragen"). TOFU stays with the real desktop as
+    the request says.
+260. **Step 36a: after the review.** A tab closed while it logs in or while
+    the forwarding is started marks its way as closed: the login terminal
+    goes, no forwarding stays (one that ssh opens just then is cancelled at
+    once) and no worker is started. One attempt at a time; a second "Connect
+    again" waits for none. A gateway session must be a session of the tree,
+    otherwise the tab says so instead of letting ssh look the name up as a
+    host; renaming or deleting that session does not change the profiles
+    that name it. Names of gateways follow the rule of `Target::parse` (no
+    shell characters). Whether the gateway could not reach the desktop is a
+    guess: a desktop that closes a new connection at once looks the same.
+    The local port of the forwarding is open to every user of this computer
+    while the tab is there, as any `ssh -L` is. An attempt that fails before its
+    shared connection is known gives its place in `ssh_masters` up
+    (`NotShared`), so that a tab with an error holds no other master back;
+    "Connect again" takes it up again (`Masters::again`).
+261. **Step 37: a comment for each session.** The request takes the comment
+    of MobaXterm over, and Lotse had no place for one. It is a new optional
+    key `comment` (one line, at most 500 characters) next to `icon` and the
+    other keys that only describe a session: in rdp.d and sessions.d, and as
+    `# lotse-comment:` in the SSH session files. The dialog shows it in the
+    tab "Bookmark", the tree in the tooltip of the row.
+262. **Step 37: what is read from MobaXterm.** Only the sections, fields and
+    type numbers that the request names and the fixture shows. Symbol
+    numbers of sessions and folders are not mapped (no mapping is known):
+    the symbol of the kind. Other sections of MobaXterm.ini, where passwords
+    are kept, are skipped unread. The text is taken as Windows-1252; a UTF-8
+    byte order mark switches to UTF-8. An SSH name with characters that an
+    alias cannot have is changed (spaces to "-", umlauts written out) and
+    the preview says so; RDP names stay as they are. The RDP user
+    `.\Administrator` is written as it is, which profiles read as domain `.`.
+    The SSH gateway of an RDP session (fields 13/14/15) is taken over in full
+    since step 36a.
+263. **Step 37: the export format.** TOML, one `[[folder]]` and one
+    `[[session]]` table each, with the keys of the session files, the
+    forwardings as `[[session.forward]]` and the kept tunnels as
+    `[[session.tunnel]]`. The sessions are read through `manage::read` and
+    written through `store::save`, the same ways as the dialog, so an import
+    checks every value like the dialog does. Not exported: passwords (never
+    in files), the key file (`IdentityFile`; it names a file of this
+    computer, and the request says "ohne Schlüssel"), a hand-written
+    `ProxyCommand` (the dialog never writes one), the keyboard layout of an
+    RDP profile (not in the dialog), and hosts of ~/.ssh/config that Lotse
+    did not make.
+264. **Step 37: names that are taken.** Checked as `store::save` checks
+    them, against the sessions that exist and those before in the same file.
+    Skip is the default; Rename finds `name-2` (SSH) or `name (2)`; Replace
+    deletes the old session with `manage::delete` first and is refused for
+    hosts of ~/.ssh/config itself. The Include line is asked for before
+    anything is written, with the question of the session dialog.
+265. **Step 37: the start page keeps its two buttons.** The test of the
+    start page asserts that the buttons below quick connect are "New
+    session" and "Local terminal". The import is therefore not among them
+    but in its own row "Bring sessions along" below the recent sessions.
+266. **Step 37: after the review.** Replace reads the old session and its
+    kept tunnels first, deletes it, and writes it back if the new one cannot
+    be written; it is refused where more than one session has the name,
+    since deleting one would not free it. SSH sessions of a file are written
+    first, so that a desktop that names one as its gateway follows a rename;
+    the report still follows the order of the file. An RDP session of
+    MobaXterm whose gateway has several stations is left out with a reason:
+    Lotse has one gateway host or an SSH session with jump hosts, and making
+    up such a session would be guessing. A value of the wrong type in an
+    exported file leaves its session out. What a session from a file would
+    do beyond connecting is shown as notes in the preview and the report, as
+    the file may come from someone else; `record-to` stays in the export (it
+    can be a folder that exists on both computers) but is named. An export
+    reports the sessions that go without their key file or ProxyCommand.
+    While an import or export writes, its dialog cannot be changed or closed.
+267. **Step 37, follow-up after the second review.** Replace keeps the bytes
+    and modes of the session's file, sessions.toml and tunnels.toml before
+    it deletes, and writes them back if the delete or the new session fails:
+    reading and saving again would lose a hand-written ProxyCommand,
+    unknown lines and the keyboard layout of an RDP profile. Tunnels that
+    cannot be kept become a note on a session that was written. An unknown
+    symbol or terminal colors in an exported file still leave the session
+    out: the test of step 37 asserts that for `icon = "cat"`, while the
+    session files count such a value as not set. Following the rule for
+    assertions, the test stays and FORMATS.md says how the export behaves;
+    making both the same is in STATUS.md, "Offene Fragen". The export dialog
+    cannot be changed while its file is chosen. After the third review: a file of the
+    snapshot that cannot be read refuses the replace before anything is
+    deleted (only a missing file counts as none), and a session with a value
+    that cannot be used is refused before the delete. The snapshot is not
+    taken under the lock of the session files; another change to
+    sessions.toml in the same milliseconds of a failed replace would be
+    undone, which is accepted.
+268. **End of the design round: pictures.** The round asks for pictures under
+    GNOME and KDE Plasma (Wayland). This run may open no window on the real
+    display, so the pictures come from a UI test that draws the window
+    content with GTK's own renderer into PNG files (no screen grabber, no
+    new package): under Xvfb now, in a real session with
+    scripts/screenshots.sh, which runs the same test through
+    scripts/ui-test.sh with LOTSE_UI_DISPLAY=session. The picture is the
+    content of the window with its dialogs, without the frame and shadow of
+    the compositor; Lotse draws its own title bar, so nothing of its own is
+    missing. The size is that of every test window (1100 x 700), drawn with
+    the scale factor of the screen. Pictures taken under Xvfb are kept
+    apart in docs/design/xvfb/, so that they are not mistaken for those of
+    a desktop. After the review: in the session only this one test may run,
+    because the others type and use the clipboard, which would reach the
+    desktop. The test keeps its throwaway HOME, keyring and bus; the
+    settings of the desktop that change the look (fonts, text scaling,
+    color scheme, accent, icons, cursor, button layout of
+    org.gnome.desktop.interface and wm.preferences, which Plasma mirrors)
+    are read with gsettings and given to it as a key file. What the
+    pictures cannot show: the frame and shadow of the compositor, a
+    fractional scale (the next whole factor is drawn), and anything that
+    GTK only learns from the portal. While the test waits for the shell it
+    selects the text of the terminal, so in the session the primary
+    selection of the desktop may briefly hold "ready".
+269. **Layout round: pictures before and after.** scripts/screenshots.sh
+    takes a second argument, the folder below docs/design/ (one plain name),
+    so that the same set can be taken as docs/design/before/ and
+    docs/design/after/. The round asks for pictures without a real user and
+    without real hosts. The UI test that draws them still logs in to the
+    own sshd on 127.0.0.1 as the own user; right before each picture is
+    drawn it puts example data into every label and field of the window
+    (and so of its dialogs): "admin" for the login name, /home/admin for the
+    throwaway HOME, /srv and /srv/files for the folder of the run and the
+    files of the test server, server01.example.com for 127.0.0.1. Only the
+    pictures are changed this way, never what the program does; the
+    terminal shows nothing of it. docs/design/xvfb/ of the last round showed
+    the login name and is removed; docs/design/before/ is the same state with
+    example data.
+270. **Step 38: the symbols of the toolbar are symbolic icons of the icon
+    theme, drawn in Lotse's colors.** No new picture files and nothing of
+    MobaXterm: `computer` (Session), `applications-utilities` (Tools),
+    `view-grid` (View), `view-dual` (Split), `input-keyboard` (MultiExec),
+    `network-transmit-receive` (Tunneling), `preferences-system`
+    (Settings), `help-about` (Help), each `-symbolic` at 32 pixels and
+    colored by data/style.css with the colors of the kinds of sessions
+    (DESIGN.md). Adwaita has all of them and is the fallback theme of
+    every GTK 4 program. Breeze has its own drawing of each except
+    `network-transmit-receive`, which then comes from Adwaita, so under KDE
+    the row mixes two styles slightly; the colors are the same. "Servers" is left
+    out: Lotse runs no local servers. The old menu "Terminal" is gone, its
+    entries moved: Find, Record and the MultiExec chooser to "Tools", the
+    colors and font to "Settings" ("Terminal Colors and Font…"); the color
+    scheme moved to the new menu "View" with the sidebar, the size of the
+    toolbar and how the view is split. The CSS class is `main-toolbar`,
+    since `toolbar` is a style class of libadwaita. This replaces decision
+    247 (one 16 px row of New session, Tunnel, Tools, Terminal, Split,
+    Settings). The large buttons are all of the same width (a size group)
+    and height.
+271. **Step 38: "Help" got two small new functions,** so that its button is
+    not empty: "Keyboard Shortcuts", a dialog that lists the shortcuts from
+    the same table that sets them (`toolbar::shortcuts`, so the two cannot
+    drift apart), and "About Lotse" (AdwAboutDialog with name, version,
+    a sentence and the license; no web address, since the repository is
+    on an internal server).
+272. **Step 38: Split and MultiExec are toggle buttons on stateful
+    actions** (`win.split-shown`, `win.multi-exec-on`). The state is set
+    where the split view and MultiExec change, so the button shows what
+    is, not what was clicked: Split pressed shows two tabs in the way
+    chosen last in "View" (side by side at first) and pressed again one;
+    MultiExec pressed opens the choice of terminals and is shown pressed
+    only once MultiExec runs; pressed again it stops. The older actions
+    (`win.split::…`, `win.multi-exec`) stay.
+273. **Step 38: title bar and window buttons.** This replaces decision 45
+    ("the toolbar replaces the title bar"). The title bar is a row of
+    its own above the toolbar, with GtkWindowControls at both ends as
+    before, so the buttons follow `gtk-decoration-layout` of the desktop.
+    A UI test sets that setting under Xvfb to GNOME's default
+    (`appmenu:close`: close alone at the right) and to that of KDE Plasma
+    with Breeze (`icon:minimize,maximize,close`: all three at the right)
+    and checks where the buttons are. Not tested in a real GNOME or Plasma
+    session: under Wayland GTK takes the layout from the settings portal,
+    which the test cannot reach (STATUS.md).
+274. **Layout round: older assertions that the request itself contradicts.**
+    The rule of the acceptance is that an assertion that would have to
+    change stays, the conflict is described and that part is skipped. In
+    this round several older tests assert exactly the layout that the
+    request replaces by name (the buttons of the old toolbar, the switch
+    "Sessions | SFTP", the heading "Folders"); skipping those parts would
+    skip the round. So, as in decision 226: where the request names the new
+    behavior and an older assertion says the opposite, the assertion is
+    changed to the requested behavior, with the same strength where there
+    is one, and each changed line is listed here. Where only my way of
+    building something would touch an assertion, it is built another way
+    or skipped. Asked during step 38 and **confirmed by the user**
+    ("Ändern, Zeile für Zeile belegen"); every later step lists its lines
+    in its own decision.
+    Step 38, `own_symbols_everywhere`: the labels of the toolbar
+    `["New session", "Tunnel", "Tools", "Terminal", "Split", "Settings"]`
+    became `["Session", "Tools", "View", "Split", "MultiExec", "Tunneling",
+    "Settings", "Help"]`, the size of the symbols 16 became 32, and the
+    toolbar is found by its class `main-toolbar` instead of `toolbar-row`.
+    The assertion of one height for all buttons stays and is measured with
+    padding and border (a menu button has these inside, a button outside);
+    an assertion of one width was added. The compact form (16 px beside
+    the text) is asserted in `toolbar_large_and_compact_and_window_buttons`.
+275. **Step 39: the rail, and the older assertions it changes** (decision
+    274, confirmed by the user). The switch "Sessions | SFTP" is gone; at
+    the window edge sits a rail with the double arrow and the vertical tabs
+    Sessions, Tools and Sftp (the name as the user wrote it). The tab Sftp
+    is visible only while the selected tab is a connected SSH session
+    (`files_offered`: SSH, its session runs and its shared connection
+    answers), never greyed out; `show_sftp(true)` and a choice of the tab
+    do nothing otherwise. When the shell ends, the tab goes, although the
+    shared connection may stand a while longer for other tabs. Changed lines:
+    - `sftp_is_offered_for_ssh_tabs_only` (stand-in ssh, which never
+      connects): the check that the switch is greyed out with the tooltip
+      "SSH sessions only" became the check that the tab is never insensitive
+      (it is there or not); `assert!(offered() && !window.shows_sftp())`
+      (twice, for the SSH tab that is not connected) became
+      `assert!(!offered() && !window.shows_sftp())`; after `win.sftp` and
+      `show_sftp(true)` on that tab `assert!(window.shows_sftp())` became
+      `assert!(!window.shows_sftp())` and the tab Sessions stays chosen. The
+      parts that need files (the message of a browser without a shared
+      connection, the clicks between the two views, the browser of a second
+      SSH tab, which goes with its tab) cannot happen there any more: the
+      message is asserted in `sftp_browser::tests::without_a_shared_connection_it_says_so`,
+      the rest moved with a real connection into the new test
+      `sshd_sftp_tab_only_for_connected_ssh` (`assert!(other.widget() !=
+      browser.widget())`, the visible browser is that of the second tab,
+      the browser's parent gone after the tab closed). The old
+      `assert!(window.side.sftp.is_active() && !window.side.sessions.is_active())`
+      after `win.sftp` is there in its positive form for a connected tab.
+    - `design_elements_work_together`: the buttons with a symbol alone are
+      now `["Close tab", "Hide sidebar", "New local terminal"]`: the double
+      arrow is one of the narrow places and has its tooltip.
+    - `sidebar::tests::tree_shows_sections_and_opens_hosts`: the heading
+      `"[Folders]"` is now `"[User sessions]"` (twice); order, counts and
+      rows are the same.
+    The test of the screenshots waits for the files to come by themselves
+    instead of asking for them before the connection stands.
+276. **Step 39: how the rail is built.** GTK 4 has no turned labels any more,
+    so a small widget of Lotse (`rail::Turned`) lays its child out with
+    width and height exchanged and draws it turned by a quarter to the left
+    (a transform in `size_allocate`; input follows the transform). Text
+    reads from bottom to top, the symbol stands upright below it. The
+    double arrow is a symbolic drawing of Lotse (two chevrons, both ways,
+    `sidebar-hide-symbolic`, `sidebar-show-symbolic`), with the tooltip
+    "Hide sidebar" / "Show sidebar"; Adwaita has no such symbol. The rail
+    stays when the sidebar collapses and goes with the other parts in
+    fullscreen. A tab chosen on the rail opens a collapsed sidebar; the tab
+    Sftp that appears by itself when a connection stands does not (as
+    before). "Sessions" or "Tools" chosen by hand keeps this tab away from
+    its files; which of the two is shown is the one chosen last in the
+    window. Ctrl+Shift+L (quick connect) opens the sidebar and its view
+    Sessions, since the field is there now; like a click on Sessions, it
+    keeps the current SSH tab away from its files until Sftp is chosen. "Tunnels…" in the tab Tools
+    says "Tunnels belong to an SSH tab." on any other tab.
+    With `sftp_sidebar_auto = false` the tab Sftp appears, but is not
+    chosen.
+277. **Step 39: session tree and quick connect.** "User sessions" is the
+    top node of the folders and sessions: drawn in normal text and bold
+    with the symbol `avatar-default`, where Favorites and SSH configuration
+    keep their small headings. Favorites stay above it: they are a function
+    of Lotse that MobaXterm lacks, and the test of the tree asserts the
+    order of the rows. The folders below "User sessions" are not indented
+    one step further (the tree's own expanders show the depth). Rows are
+    23 pixels high. The quick-connect field moved into the sidebar above
+    the filter; the button "Connect" is gone, Enter connects (as before),
+    the placeholder is "Quick connect…" and the formats are in its tooltip.
+    The start page keeps its own field with a button.
+
+278. **Step 40 (the user's addition): an upload never destroys the file it
+    replaces.** Asked by the user instead of only writing down the limit;
+    reworked after the review (a cancel during the rename, a full disk
+    taken for a locked folder, a readable hidden file).
+    - Every upload over an existing file of the server (SFTP in the sidebar
+      and in a files tab, and FTP; all go through `transfers::put`) writes
+      to `.NAME.lotse-XXXXXXXXXXXX` in the same folder. The tail is 48
+      random bits from getrandom; a long NAME is shortened so that the
+      whole stays within 255 bytes.
+    - The hidden file is made with "create new" and, where the old file's
+      permissions are known, private: SFTP opens it with permissions 0600
+      and fills it through that same handle; FTP makes it empty, sets 0600
+      with SITE CHMOD and then fills it. No other user of the server reads
+      the new content while it goes over. Where the old permissions are not
+      known (and so could not be set at the end), it is not made private:
+      it would stay 0600 for good. FTP servers without MLST tell the
+      permissions in the listing of the folder, which is read for them and
+      also tells links. FTP servers without SITE CHMOD leave the hidden file
+      as they make files (known gap). Only when the upload fails and the
+      hidden file does not exist afterwards (`lstat` says "not found") does
+      Lotse take it as "the folder takes no new file"; any other failure
+      (full disk, quota) is an error of the transfer, and the hidden file
+      is removed. A long name is shortened between characters of UTF-8.
+    - When the content is complete, a task of its own that a cancel does
+      not stop (`Finish`) sets owner and group where they differ (first,
+      because a change of owner clears set-user-ID bits; if both cannot be
+      set, the group alone is tried), then the permissions of the old file
+      (`setstat`, FTP `SITE CHMOD`), the time, and renames: with
+      `posix-rename@openssh.com` where the server offers it; else a plain
+      rename, which replaces on FTP servers on Unix; else the old file goes
+      to a second hidden name, the new one onto its name, and the old one is
+      removed. If the second rename fails, the old file is renamed back; if
+      even that fails, the error names where the old file is. Only in this
+      last way there is a moment without a file under the name; since the
+      task is not cancelled, the name is never left empty. A cancel during
+      this part does not undo it: the file is replaced and the panel says
+      "Transfer cancelled".
+    - What could not be kept is a note in the result, one line per kind
+      with the first file and the number of others: permissions, owner,
+      owner unknown (FTP never tells it), old file not removed. FTP clients
+      now ask for `unix.mode` with `OPTS MLST` where FEAT offers it but does
+      not send it, and the parser takes the form "0o640" that pyftpdlib
+      writes. A server that does not tell the permissions gives the
+      permissions note.
+    - A failed transfer removes the hidden file before it reports. A
+      cancelled one removes it from `Drop` of `RemotePart` (which exists
+      before the hidden file is made). Removal counts as done where the file
+      is not there afterwards (FTP answers 550 for both). What stays is sent
+      as `Event::LeftBehind` on the channel of that transfer; the panel's
+      loop ends only when those senders are gone, and adds the names to the
+      result. Where the connection is gone, the error names the file.
+    - Where the hidden file cannot be made, the old file is a symbolic link
+      (renaming onto it would replace the link, not the file it points to),
+      or the folder refuses the rename with "permission denied" (a sticky
+      folder with a file of somebody else; the old file is untouched then,
+      and the notes of `Finish` are dropped since they do not hold), the
+      transfer asks once (`Event::AskDirect` with the reason `Why`) whether
+      to overwrite in place, with the reason and the risk in the text; the
+      answer holds for the rest of the transfer. No answer (no window, dialog closed) is no. The buttons say
+      "Keep" and "Overwrite": longer labels made GTK warn in the narrow
+      test window. An FTP server that follows links in MLST does not show
+      them; there a link is replaced by a plain file without the question.
+    - A target that disappeared between the question and the replace is
+      written as a new file.
+    - Tests against sftp-server: a_replaced_file_keeps_its_permissions (0640
+      kept, with and without posix-rename via `-P posix-rename`);
+      a_cancelled_replace_leaves_the_old_file_whole (64 MiB over a 300 000
+      byte file, cancelled once the new content is on the server; the
+      hidden file is 0600; the old file is compared byte for byte; a second
+      round locks the folder so that the removal fails and the name must be
+      reported); a_replace_cancelled_at_any_point_keeps_one_whole_file (40
+      cancel points without posix-rename: the file is always there, old or
+      wholly new, both seen, no hidden file left);
+      in_place_only_when_the_user_agrees (link and locked folder, asked
+      once); a_hidden_name_stays_within_255_bytes. FTP against pyftpdlib:
+      replace with RNFR/RNTO keeps 0640 and notes the unknown owner, a
+      cancelled replace leaves the old file, and without MLST the 0640 of
+      the old file is read from the listing and kept (probe: without the
+      listing the test fails). UI: transfers_from_the_browser
+      shows the second question for a link and keeps it on "Keep".
+    - Mutation probes: `put` writing directly over the existing file (the
+      former way) fails a_cancelled_replace_leaves_the_old_file_whole at the
+      byte comparison; `Finish` run inside the cancellable transfer fails
+      a_replace_cancelled_at_any_point_keeps_one_whole_file (a hidden file
+      stays).
+    - Not tested: a different owner and set-user-ID bits (need root or a
+      second user), a sticky folder with a file of another user, a full
+      disk, and FTP servers other than pyftpdlib.
+    - Changed assertion lines: in a_cancelled_download_leaves_nothing_behind,
+      `Event::Ask { .. } => panic!("nothing to ask")` now also panics on
+      `Event::AskDirect` and `Event::LeftBehind`.
+
+279. **Step 40: the file browser of the sidebar.**
+    - Toolbar in the order of the request: up, download, upload, refresh,
+      new folder; then home and hidden files, which the request does not
+      name but which exist. Each a small symbol in a color of its own from
+      the colors of the toolbar (style.css, `.sftp-up` and so on); disabled
+      ones are dimmed. The same browser, so the same order, in SFTP and FTP
+      tabs.
+    - Not built: delete and new file. CLAUDE.md says "SFTP nur Up-/Download"
+      and decision 227 keeps it so; the request names them, but "was es als
+      Funktion nicht gibt, bekommt keinen Knopf". Open question in STATUS.md.
+    - The path field has a button "Go to this folder" (`go-next`), which
+      does what Enter does.
+    - ".." is the first row in the sidebar only (`set_sidebar`), not at "/"
+      and not in an empty folder (which shows its note). It is never part of
+      a selection: download, drag, and the sensitivity of "Download" ignore
+      it; activating it goes up. The files tab keeps its two columns as they
+      were.
+    - "Follow terminal folder" is a check box below the list, with the sync
+      button next to it. It works at once. For an SSH session of Lotse it is
+      stored with `manage::set_follow_folder`, which adds or removes only the
+      line `# lotse-follow-folder: yes` (`ssh_file::with_follow`), on a
+      worker thread, and the tree is read again. For hosts of ~/.ssh/config
+      and quick connects it holds for the tab; nothing is written.
+      Programmatic changes (`set_following`) are not stored.
+    - Double click on a file (sidebar only; the files tab still sends it to
+      the other column), as the user added:
+      - The cache folder is `~/.cache/lotse/open/<uuid>`, one per browser
+        (that is, per SSH tab), made with mode 0700 including the folders
+        above it that are missing; each opened file gets a numbered folder
+        of its own in there (0700), so that opening twice never asks to
+        replace. The name of the folder begins with the process ID; it is
+        named and registered before it is made, so that two opens at once
+        share it and a close meanwhile removes it. What arrived is checked
+        to be a plain file before it is set to 0600, so it is never
+        executable.
+      - It is opened with `gtk::FileLauncher`. `always-ask` is set where a
+        program might run the file instead of showing it (`opened::may_run`,
+        on a worker thread since it reads the MIME database and program
+        settings): first a list of types that programs run, text or not
+        (programs, libraries, Java archives and Java Web Start, Windows
+        programs, installers, batch, PowerShell, VBScript, registry,
+        shortcut and URL files, AppImages, Flatpak and Snap, packages, shell
+        scripts, desktop launchers); then any other non-text type that the
+        MIME database calls executable; and a text type opens without asking
+        only where its default program is that of plain text, an editor. So
+        YAML or a configuration file open at once where the editor is their
+        program, and ask where something else (Wine, javaws) is set. Python,
+        Perl, JavaScript and csh scripts always ask: the MIME database files
+        them under `application/x-executable`, which is in the list. Asking
+        for every text file would ask always. A type unknown to the desktop has no program; the
+        failure is shown above the list. Under test the launch is recorded
+        instead; `may_run` has a test of its own under scripts/ui-test.sh
+        (it needs shared-mime-info, which a package build may lack).
+      - The numbered folder is watched (`gio::FileMonitor` on the folder, so
+        that editors that save by rename are seen); 600 ms after the last
+        event, size and time are compared with what was downloaded or last
+        answered. If they differ, `adw::AlertDialog` asks "Upload the
+        changed file?", naming file, folder and the server as the tab names
+        it, with "Not Now" (default) and "Upload". Only "Upload"
+        uploads, as `Request::WriteBack` (the answer was the question about
+        replacing, so `Policy::Always`), which goes through the safe replace
+        of decision 278. Before asking, the file of the server is looked at;
+        if its size or time differ from those at download (or at the last
+        write-back), the question says that writing back replaces that
+        change. "Not Now" or a finished upload makes the state at the
+        question the new base; a failed upload keeps the old one, so the
+        next change asks again. A change saved while the question is open
+        or the upload runs is looked at afterwards and asks again. No
+        window: no upload. Closing the tab closes an open question
+        (`force_close`), which counts as no.
+      - `SftpBrowser::close` (tab closed) removes the folder of the browser
+        on a thread, which takes it out of the register only once it is
+        gone; `opened::remove_all` in `main` after the main loop removes
+        all still registered when Lotse ends, those of closed tabs
+        included. Folders inside are made writable first, so that a server
+        cannot leave one that cannot be emptied. At the start,
+        `opened::clear_left` removes folders whose process no longer runs
+        (after a crash) and sets the base folder to 0700.
+      - A link in the sidebar: entered if it leads to a folder, opened if
+        to a file (the download follows it once); the file of the server is
+        compared with `stat` (followed) in both places, so no false warning;
+        writing back over a link asks whether to overwrite in place
+        (decision 278), a second question that is meant.
+      - Whether a session is Lotse's comes from the tree in memory
+        (`SessionList::is_own_ssh`) at the time of the click, not from the
+        disk on the main thread, and not at the time the browser was made
+        (the tree may not be read yet). Writes of the check box run one at a
+        time; a click meanwhile is written after it, so that quick clicks
+        end with what is shown.
+      - `clear_left` takes a folder for left over when no process of its
+        number runs. A number that another process took since keeps the
+        folder until a later start; it is 0700 in the user's cache.
+    - **Conflict with CLAUDE.md:** "kein Remote-File-Edit im SFTP" is a
+      non-goal. The user asked for writing back explicitly; it is built
+      only with the question before every upload, never by itself, and
+      recorded here as an exception that the user decided.
+    - Tests: the_sidebar_opens_files_and_writes_back_only_when_asked
+      (sftp-server: "..", selection, modes 0700/0600 of an executable file,
+      "Not Now" uploads nothing, the warning when the server's file
+      changed, the server's name, "Upload" replaces and keeps 0640, no
+      second question after its own upload, a change during the question
+      asks again, a link opens its file, closing the tab closes the
+      question without upload, folders removed on close, by `remove_all`
+      and, for a process that is gone, by `clear_left`);
+      only_what_might_run_asks_for_the_program;
+      sshd_sftp_browser_follows_the_terminal (a double click over the
+      shared connection, the cache folder goes with the tab);
+      new_session_dialog_has_tiles_and_tabs (the check box writes and
+      removes exactly the line of an own session, the tree follows, nothing
+      is written for another session); core
+      following_is_turned_on_and_off_with_one_line. Mutation probes:
+      uploading without the yes, and leaving out the chmod to 0600, each
+      fail the sidebar test.
+    - Changed assertion lines: `assert!(browser.0.follow.is::<gtk::ToggleButton>())`
+      is now `is::<gtk::CheckButton>()` (the request asks for a check box);
+      the tooltip order of toolbar_goes_home_and_makes_folders follows the
+      request (that list has no grep match, it is noted here for
+      completeness); `assert!(window.browser_of(&session).is_following())`
+      and its negation now go through a variable (`follower`, `other`) to
+      click the check box afterwards, same strength.
+    - Not tested: the real launch through the desktop (portal or default
+      application) and its "always ask" for executable types; editors that
+      replace the file in other ways than writing or renaming in the folder.
+
+280. **CLAUDE.md: SFTP may change and delete on the server, with
+    confirmation.** Decided by the user after step 40. The non-goals "SFTP
+    nur Up-/Download" and "kein Remote-File-Edit im SFTP" are gone. The new
+    rule, on all three systems: every action that changes or deletes
+    something on the server needs an explicit confirmation and goes, where
+    possible, through a temporary file and a rename. Writing back an opened
+    file (decision 279) stays as built; it is no longer an exception.
+    Decisions 227 (no delete in the browser) and the "conflict" bullet of
+    279 are replaced by this one. What the user asked to come next: delete,
+    new file, rename and change permissions (step 40c).
+
+281. **Step 40c: delete, new file, rename and permissions in the file
+    browser.** As the user answered after step 40 (decision 280).
+    - Where: toolbar of the browser in the order up, download, upload,
+      refresh, new folder, new file, delete, then home and hidden files
+      (colors #3d6fd0 and #c23b3b); a right-click menu on rows
+      (`gtk::PopoverMenu` with the action group "files": Download, Rename…,
+      Permissions…, Delete…, then New File…, New Folder…). A right click
+      selects its row unless it is selected already. Keys: Delete, F2.
+      The same browser serves the Sftp tab, the SFTP tab and the FTP tab;
+      the Files tab of this computer gets none of it.
+    - Delete: always an `adw::AlertDialog` with "Cancel" as default; the
+      heading names one entry or the count, the body the first five names,
+      "and N more", and that the server has no trash. If folders are among
+      them, the entries below them are counted first (without going into
+      links, at most 200,000 entries and 64 levels; above that nothing is
+      deleted and the browser says so), and if there are any, a second
+      question "Delete Everything in Them?" names that number ("one entry"
+      for one), with the destructive "Delete All". The count is kept per
+      entry: a folder that was empty when counted is then only removed if
+      it still is (`rmdir`, not the deep delete), also when chosen together
+      with one that has content, so content that came meanwhile was not
+      confirmed and stays. The shown folder is the start of all paths; if
+      its real path is no longer itself, nothing is deleted.
+      ".." is never in a selection, and the folder shown is never one of
+      its rows, so neither can be deleted. No answer, closing, or a closed
+      tab is no.
+    - Not through links (`remote_ops::delete`, `enters`): paths start from
+      the real path of the shown folder. A folder is entered only where
+      the listing and an `lstat` right before call it a folder and its real
+      path (SFTP realpath, FTP CWD and PWD) is the path itself; each folder
+      is checked once more right before it is listed and emptied, and a
+      change there stops the delete. The real-path check catches FTP
+      servers that list links as folders (and whose CWD follows them),
+      which listing and `lstat` alone would not. Everything else, links to
+      folders included, is removed with `remove` (SFTP) or DELE (FTP),
+      which removes the link itself. A folder goes with `rmdir`/RMD once
+      empty. Names that are not a single component are left. The first
+      error stops the delete and is shown; what went is gone.
+      A server whose PWD writes the path differently (case, Windows form)
+      sees no folder entered: the delete then fails on the folder, safe.
+    - Not covered, as SFTP version 3 has no removal relative to an open
+      folder: a folder above that is swapped for a link between the check
+      and a removal inside it. The check right before each listing keeps
+      the window small. Likewise `set_mode` (setstat) follows a link put in
+      place between its `lstat` and the change.
+    - New file: `upload_new` with CREATE|EXCLUDE and no content, so an
+      existing file is never touched; on FTP `upload` with `new_only`
+      looks first (a race in between stays possible). New folder already
+      refused existing names.
+    - Rename: within the folder, after an `lstat` of the new name; SFTP v3
+      refuses an existing target itself, FTP's RNTO might replace, hence the
+      look first. A race in between on FTP stays possible; without MLST a
+      dangling link counts as free there. The field shows the name as far
+      as it can be shown; left unchanged, nothing is renamed, so a name
+      with unprintable bytes is never renamed to its shown form.
+    - Permissions: a grid of nine check boxes; set-user-ID, set-group-ID
+      and sticky are taken from an `lstat` right before and kept. Not
+      offered for links (the action is off; `set_permissions` refuses a
+      link as well). Where the server does not tell the mode (FTP without
+      MLST `unix.mode`), no dialog opens and `set_permissions` refuses:
+      empty boxes would take rights away and drop the special bits.
+    - Keys Delete and F2 work with Caps Lock or Num Lock on; Ctrl, Alt,
+      Shift, Super and Meta turn them off. The Files tab of this computer
+      opens no menu on a right click.
+    - Closing the tab closes an open question with `close()`, not
+      `force_close()`: only `close()` gives the close response that ends
+      `choose_future`. The same fix in `opened::Opened::close` (step 40b),
+      where the waiting answer otherwise kept the file and its owner
+      alive. A delete that runs when the tab closes runs to its end.
+    - The menu of a right click is a popover on the root of the browser
+      and is detached when the root is destroyed, as in the session tree.
+      Without that, one of three full UI runs of the acceptance crashed in
+      sshd_sftp_uses_the_shared_connection (SIGSEGV after "object_ref:
+      assertion '!object_already_finalized' failed"); the test alone passed
+      23 times. That the missing detach was the cause is likely, not shown:
+      the crash could not be brought about on purpose.
+    - The second heading was first "Delete the folders with all they
+      hold?"; in a narrow window GTK warned that the heading label did not
+      fit, so it is shorter.
+    - Tests: the_sidebar_changes_the_server_only_when_asked (sidebar,
+      local sftp-server): ".." not deletable; seven files with five names,
+      "and 2 more" and no trash, cancel keeps all; a link to a folder goes
+      as a link and its target stays; a folder with content asks again
+      with "4 entries" (its link inside not followed), cancel keeps it;
+      an empty folder asks once; a new file is empty and never replaces;
+      right click selects and opens the menu; rename to a taken name is
+      refused; permissions change nine bits and keep set-user-ID; cancel
+      changes nothing; a link has no permissions action; closing the tab
+      closes the question and deletes nothing.
+    - Mutation probes, each run and the code restored after:
+      - A: `confirm` says yes without asking: fails at "timeout: question".
+      - B: `enters` follows links (`stat`, no listing or real-path check)
+        and the check before listing is off: fails at the link to a
+        folder, which then stays (a folder removal is tried on it).
+      - B2: only the inside of `delete` follows links (`stat`, check
+        before listing off): fails with "deleted through the link inside".
+      - C, a counter-probe: `enters` ignores the listing and uses `stat`,
+        leaving only the real-path check: the test passes, so that check
+        alone keeps links out, as needed for FTP servers that list links
+        as folders.
+      Not tested: these over FTP (no UI test against pyftpdlib; no FTP
+      server at hand that lists links as folders).
+    - Changed assertion line: in toolbar_goes_home_and_makes_folders
+      `assert_eq!(colors.len(), 7, ...)` became 9, for the two new buttons;
+      its list of tooltips got "New file" and "Delete the selection".
+
+282. **Step 41a: tabs, connection notice and fields of the status bar.**
+    - Tabs: the start tab (house only), symbol and name, "+" were there
+      since step 38. The active tab gets a 3 px accent stripe (was 2 px).
+      DESIGN.md also said bold; left out after the review, as bold text
+      widens the active tab and moves the tabs after it at every change;
+      DESIGN.md says so now. The MultiExec stripe of the active tab is 5 px,
+      to stay 2 px above the others.
+    - Connection notice: `lotse_core::ssh::connection_notice` makes the
+      text, a pure function with a test: "Lotse: SSH connection", then
+      target (host and port not 22), user ("as ssh decides" where none is
+      known), file browser (on over the shared connection, or off, as it
+      needs one), shared connection yes/no, jump hosts of `ProxyJump` or
+      "none". Framed with "#" only, every line the same width (counted in
+      characters), with "\r\n" for the terminal. All values pass through
+      `printable` and lose line breaks, so that a configuration cannot
+      steer the terminal; the test feeds escape sequences. Where `ssh -G`
+      did not answer, the jump hosts are "unknown, ssh -G did not answer",
+      not "none set"; a jump host by `ProxyCommand` is not named (only
+      `ProxyJump` is read). The values are written as "used"/"not used"
+      and "none set", not as a bare "yes", "no" or "none", which gettext
+      without contexts would share with other texts.
+    - Where the values come from: `ssh -G`, now asked for every SSH tab,
+      shared or not (`Launcher::resolve` takes the control folder as an
+      `Option`; the control path is only read with one). Without an answer
+      the typed target, with the user of the session from the tree where
+      none was typed.
+    - Order: the tab is there at once (`open_tab_later`); ssh starts after
+      `ssh -G` has answered and the notice is written (it waits at most the
+      10 seconds `ssh -G` may take plus one second for its output, as
+      before for the control path; keys typed meanwhile are lost, where
+      they used to reach ssh). A tab closed meanwhile starts nothing.
+      Because ssh now starts later, the first check of the shared
+      connection came before it stood, and the next one only after the 2
+      second interval: the Sftp tab appeared up to 2 seconds late, and the
+      acceptance run failed in sshd_sftp_browser_follows_the_terminal
+      (`window.shows_sftp()` right after the login). `check_until_up` now
+      asks every 250 ms after the start until the connection stands, for
+      at most 10 seconds. That leaves up to 250 ms between the shell's
+      first output and the confirmed connection; the test helper
+      `open_shared` therefore also waits until the tab's connection is
+      confirmed (a wait, no assertion changed). The notice is written into the
+      terminal with `feed`, never to ssh or the server, and again when the
+      session starts again in the tab ("Reconnect") while the setting is
+      on. A recording of the tab (`record_to`) contains it, as it starts
+      before. Only for SSH tabs, not
+      for the login terminal of SFTP tabs.
+    - Setting: `connection-notice` in settings.toml, true by default,
+      written only once it is false or was in the file; a wrong value is
+      reported and counts as true. Settings menu: "Connection Notice in SSH
+      Tabs" (a check item next to the terminal settings).
+    - Status bar: for SSH and SFTP tabs fields with a ground, border and
+      rounded corners of their own: dot with host (and port), "User …",
+      "Connected 0:00:00", "Tunnels: N" (tooltip lists them; shown with 0
+      too, as the request lists the field). Each field is shown while its
+      label is (`bind_property` on "visible"). The rest
+      (kind of connection, "SFTP follows", transfers) stays as text after
+      the fields. Other tabs keep the dot with their target and their text.
+    - Changed assertion lines, as the request names the new behavior (host
+      and user as separate fields; decision 274):
+      - design_elements_work_together: `assert_eq!(window.status_target
+        .label(), "admin@web1");` became `"web1"`, plus
+        `assert_eq!(window.status_user.label(), "User admin");`.
+      - sshd_status_bar_shows_the_connection: `until("endpoint", ||
+        details().contains("Host 127.0.0.1:3391"))` became the host field
+        `== "127.0.0.1:3391"`; `assert!(details().contains(&format!("User
+        {user}")))` became `assert_eq!(window.status_user.label(), …)`;
+        `assert!(!details().contains("Tunnels"))` became the tunnels field
+        `== "Tunnels: 0"` (no tunnel counted); `until("counted", || details().contains("Tunnels:
+        1"))` and `until("back", …)` became the tunnels field `== "Tunnels:
+        1"`; the tooltip is read from the tunnels field instead of the
+        details. Added: each field has the class "status-field" and is
+        shown; on the start page the user, tunnels and time fields are
+        hidden.
+    - Tests: the_connection_notice_is_framed_and_printable,
+      the_connection_notice_is_on_until_switched_off (core);
+      sshd_connection_notice_comes_first (the notice is first, before the
+      shell's "ready", with target, user, file browser, shared connection
+      and jump hosts; switched off, the next tab has none).
+    - Not tested: the notice with jump hosts against a real jump host (the
+      core test reads `proxyjump` from `ssh -G` text); a wide character in
+      a host name may shift the right "#" edge, as only characters are
+      counted.
+
+283. **Step 41b: the load of the server in the status bar.**
+    - What: CPU and memory in percent, network (bytes in and out per
+      second on all real interfaces), and how full / is, as four more
+      fields of the status bar of SSH tabs ("CPU 20 %", "Memory 75 %",
+      "Network 800 kB/s", "Disk / 40 %"). Not for SFTP tabs.
+    - How: one command over the shared connection (`ssh -S … -T -- lotse
+      COMMAND`, `ssh::load_command`, no second login, checked in the UI test
+      by the log of the test sshd):
+      `env LC_ALL=C df -P /; head -n 1 /proc/stat; cat /proc/meminfo
+      /proc/net/dev`. Only `;` between the commands, so that sh, bash, zsh,
+      fish and csh run it alike; `env LC_ALL=C` instead of `LC_ALL=C df` for
+      csh and fish. `df` first, as the end of a long answer (hosts with
+      hundreds of container interfaces) is cut off at 64 KiB. It only reads.
+      What the login shell prints by itself (an echo in .bashrc) is ignored
+      like everything not understood. Each question starts the login shell
+      with its start files; a forced command (`ForceCommand`, `command=`)
+      or a session recording on the server sees every question; each takes
+      a channel of the connection for a moment (`MaxSessions`). Said so in
+      the README.
+    - Reading (`lotse_core::server_load`, tests): only numbers are taken; at
+      most 64 KiB and 4 seconds per answer (`io::output`). CPU = busy ticks
+      (all of user..steal minus idle and iowait) between two answers;
+      memory from MemTotal and MemAvailable (older kernels: free, buffers
+      and cached; sums saturate, so that numbers near the end of u64 do not
+      overflow, which the review found and a test now feeds); network from
+      two answers, nothing where a counter went back, not counting loopback
+      and virtual interfaces (veth, docker, br-, virbr, vnet, cali,
+      flannel, cni, tun, tap, wg), whose traffic also passes another one;
+      bonds and VLANs may still count twice; disk from the `df -P` line
+      whose last word is "/" (a file system
+      name with spaces does not matter), clamped to 100. So CPU and network
+      appear with the second answer, 5 seconds after the first.
+    - When: every 5 seconds (checked by the 1 second timer of the window),
+      only for the tab that is worked in, only while its connection stands,
+      one question at a time. A server without /proc (BSD) still answers
+      `df`, so it shows the disk field only. An answer with nothing
+      understood at all shows "Server load not available" with a tooltip
+      and is not asked again over that connection. A server without a
+      POSIX shell writes its errors to standard error only: an empty
+      answer, asked again every 80 seconds, nothing shown. The fields are
+      checked every second against their age, so old values go on time.
+      ssh's own failure (exit 255, the
+      connection), an empty answer, or no answer within 4 seconds count as
+      failed: asked again, waiting twice as long after each failure in a
+      row, up to 16 times the interval (80 seconds). The review found that
+      at first such a failure (the master ending, `MaxSessions`) marked the
+      tab as without /proc for good. A new connection in the tab
+      (`Session::since`) starts anew. The fields show only while the
+      connection stands that was asked, and only an answer of the last 19
+      seconds; counters older than 15 seconds are not used, so that a tab
+      chosen again after an hour shows no average of that hour.
+    - Switching: `server-load` in settings.toml, false by default, written
+      once true or once in the file; Settings menu "Server Load in the
+      Status Bar". Per session `# lotse-server-load: yes|no` above the block
+      (none: as the settings say), in the session dialog on the tab
+      Advanced as a choice "As in the settings / On / Off", and
+      `server-load = true|false` in the exchange file (SSH only; another
+      kind of value leaves the session out with its reason, as for every
+      key). The session's choice is read when the tab opens.
+    - Tests: the_answer_is_read_and_the_load_counted,
+      what_is_not_understood_is_left_out, rates_are_short,
+      the_server_load_is_off_until_switched_on,
+      the_server_load_of_a_session_is_a_mark_with_yes_or_no,
+      the_server_load_of_a_session_is_exchanged (core);
+      the_server_load_is_shown_as_the_session_and_settings_say (which tab
+      kinds, session over settings, the answer states);
+      sshd_status_bar_shows_the_server_load_when_switched_on (off by
+      default: 7 seconds without a question; switched on: memory and disk,
+      then all four, in fields; still one login; switched off: gone).
+      Mutation probe: `server_load: true` as the default fails the UI test
+      at "assertion failed: !window.settings.borrow().server_load".
+    - Not tested: servers other than Linux (only the parser sees a server
+      without /proc), csh and fish as login shells, the per-session choice
+      through the dialog in a UI test (the core tests cover the file and
+      the exchange, the unit test the choice).
+
+
+284. **Step 42: the session dialog in two columns.**
+    - Size: `content-width` 860 and `content-height` 640, fixed; the tab in
+      front fills the rest of the height, so its frame reaches down to the
+      buttons and nothing jumps when another kind is chosen.
+    - Tiles: 48 px symbols above their text (32 px before); the chosen tile
+      keeps the accent ground.
+    - Basic settings: a framed block (`dialog-block`, panel ground, 1 px
+      border, 8 px radius) with a heading per kind ("Basic SSH settings",
+      ..., "Basic serial line settings"). Host, the check box "Specify user"
+      with its field, domain (RDP), port and the switch "Encrypted (FTPS)"
+      (FTP) in one line; a serial line has device and line settings in a
+      grid of two lines of three. A field a kind does not have goes with its
+      label. The user is written only where "Specify user" is ticked; its
+      field is insensitive until then. The port shows the port of the kind
+      as placeholder (22, 21, 3389, 5900, 23).
+    - Tabs: `adw::ViewSwitcher` with symbol and text as before. The rows of
+      libadwaita (EntryRow, SwitchRow, ComboRow, ExpanderRow) became plain
+      GTK fields (Entry, Switch, DropDown) in a new `form::Form`: two
+      columns, each label right-aligned before its field, 12 px between
+      columns and 8 px between lines. A hidden field takes its label with it
+      and the fields after it close up, so no gap remains; wide fields
+      (ProxyCommand, port forwardings, the note on recordings) take a line of
+      their own; their label stands level with their first line. "(optional)"
+      and the examples moved from the labels into the placeholders
+      ("Optional, e.g. Office/Floor 1"). The subtitles of switches and of
+      the server load became small notes below their fields, always in
+      sight, the warning about the agent above all; the screen reader
+      reads them with their field (`DescribedBy`), and their labels stand
+      level with the field, not with field and note. The buttons to choose a
+      key file and a folder for recordings stay buttons of their own,
+      joined to their field (`linked`), so that the keyboard and the screen
+      reader reach them; the review rejected a first try with icons inside
+      the field, which take no focus. The list of port forwardings is hidden
+      while empty. The same spacing everywhere: 12 px between a label and
+      its field and between fields, 8 px between lines, also in the basic
+      block and the grid of the serial line.
+    - Keyboard: Alt+U ticks "Specify user" and goes on to its field (a
+      click does too); the check box is the accessible label of the field.
+      The focus starts in the host field, for a serial line in the device
+      field. The line of host and port is hidden with the host, so that a
+      serial line gets no empty line.
+    - Buttons: "OK" and "Cancel", each with symbol and text, centered, OK
+      first.
+    - Without a host OK stays insensitive (as before, through `problem()`)
+      and the host field is now marked from the start; a serial line needs
+      none.
+    - New tests: `form::tests::the_shown_fields_close_up` and
+      `session_dialog_is_laid_out_in_two_columns` (size, heading per kind,
+      marked host, "Specify user", positions in both columns, RDP without
+      gaps, Alt+U, focusable choosers, the focus and the hidden line of a
+      serial line). Mutation probes: hidden fields keeping their places
+      fails both tests; an empty host left unmarked fails the dialog test;
+      Alt+U that does not move on to the field (the first version, moving
+      on only when the check box had the focus) fails it too.
+    - The empty area below a short tab (Bookmark) stays: the size is fixed
+      so that nothing jumps, and the tab fills it with its frame. Asked in
+      STATUS.
+    - The screenshots of the design (`sshd_screenshots_for_design`) take
+      the tab Advanced of SSH as well, with example values.
+    - Changed assertions (decision 274), all in `src/window.rs`, because
+      the labels lost "(optional)" and their examples:
+      - `"Port (optional)"` became `"Port"` (three lists);
+      - `"Folder (optional), e.g. Office/Floor 1"` became `"Folder"` (four
+        lists);
+      - `"Device, e.g. /dev/ttyUSB0"` became `"Device"`;
+      - `rows_shown().contains("User (optional)")` became
+        `contains("Specify user")`, and `"User (optional)"` in the FTPS list
+        became `"Specify user"`: the check box is the label of the user;
+      - `!rows_shown().contains("Domain (optional)")` became
+        `contains("Domain")`, still negated.
+      `rows_shown` itself now reads the labels of the fields instead of the
+      titles of the rows, in the same order.
+
+285. **End of the layout round: the pictures against DESIGN.md.**
+    - docs/design/after/ holds the pictures of the round, taken under Xvfb
+      by `scripts/screenshots.sh xvfb after`, with example data only. The
+      notice in the terminal is no label that the pictures can change: the
+      screenshot test writes it again with `connection_notice` and an
+      example endpoint, so that its "#" frame stays aligned. A picture of
+      the tab Advanced of SSH with example values is new.
+    - The UI tests the user asked for exist: the tab Sftp only for an SSH
+      tab (`sshd_sftp_tab_only_for_connected_ssh`,
+      `sftp_is_offered_for_ssh_tabs_only`), the check box "Follow terminal
+      folder" (`new_session_dialog_has_tiles_and_tabs` clicks it and finds
+      it stored, `sshd_sftp_browser_follows_the_terminal` follows), the
+      collapsing sidebar and both forms of the toolbar
+      (`toolbar_large_and_compact_and_window_buttons`). Mutation probe again
+      on this state: a tab Sftp that stays while an RDP tab is selected
+      fails `sshd_sftp_tab_only_for_connected_ssh` at the RDP check.
+    - The review of the pictures found these, now changed:
+      - Dialogs used libadwaita's 34 px controls, its blue and its ground.
+        Lotse's accent now replaces `--accent-bg-color`, `--accent-color`,
+        `--accent-fg-color`, the window ground `--dialog-bg-color` and
+        `--window-bg-color` (dialogs draw with the latter); every entry and
+        list of choices has the input ground and its border, 28 px with the
+        border; buttons at the bottom of the session dialog and its tabs
+        are 28 px (libadwaita gives the switcher itself 34 px),
+        buttons in its forms 26 px, those joined to a field get the border
+        of the field.
+      - The sidebar grew from 250 to 304 px for good once the tab Sftp had
+        been shown: the row of SFTP tools asked for that much (nine buttons
+        of 28 px and a spinner that took its room also when it stood
+        still). The tool buttons are 24 px wide now, and the spinner sits in
+        the line of the path and takes room only while it turns.
+      - The "+" after the tabs was never styled (the strip is a scrolled
+        window, the box lies in a viewport): selector fixed, it stands on
+        the line of the tabs.
+      - The session dialog moved down by the sentence of an unencrypted
+        kind and by the two lines of a serial line: the sentence stands
+        beside the heading, and the basic lines lie in a stack that always
+        has the height of the serial lines: two fields and the 8 px between
+        them, from the height of a field when the dialog is mapped (the
+        stack measures only what a kind shows, and before the dialog is in
+        the window the fields still have libadwaita's 34 px). The layout
+        test asserts 28 px for fields and tabs and 64 px for this room.
+      - The fields of the tabs began at different places: the labels of all
+        forms share one width, and so do their fields (two `gtk::SizeGroup`;
+        a switch keeps its own size), so both columns begin at the same
+        place in every tab; the reset of the font is a symbol with a
+        tooltip, as the line of the font is the widest field and the
+        dialog stays 860 px wide (the layout test asserts that); "Files follow the
+        terminal folder" became "Follow terminal folder" (as in the
+        sidebar) and "Server load in the status bar" became "Server load";
+        the state of the font is a note below it, so that the tab Terminal
+        does not make the dialog wider than 860 px.
+      - The headers of the SFTP lists stand over their columns (same widths
+        and sides as the rows; the room of the sort arrow is before the
+        right-aligned headers, not after them), the row of tools has room
+        above it.
+      - The import buttons of the start page have the height of the others;
+        the text of buttons with a symbol follows the weight of its button
+        (libadwaita made it bold).
+      - The title of a tab is left-aligned in the room kept for bold text.
+      - The rail: the chosen tab reaches the sidebar and is not bold.
+      - An empty transfer list is one line; the arrows between the columns
+        are round on the panel ground; headings are 11 px with 0.6 px
+        spacing and not in capitals ("Favorites").
+      - The dropdowns of the serial line fill their columns, except parity,
+        which shares its column with the device.
+    - The release notes of 1.2.0 were read against the round; docs/
+      ARCHITECTURE.md lists the modules of this round and those that were
+      missing from earlier ones.
+    - Left as they are: the buttons in the header of the import dialog
+      (34 px, as libadwaita makes the buttons of a header bar); the wording
+      of the status bar ("User admin",
+      "Connected 0:00:00", "Tunnels: 0"), a matter of text, not of layout;
+      the extra spacing of the check box "Specify user" (its own inner
+      space).
+    - DESIGN.md now says what is built: the title of the dialog, the
+      fields everywhere, the headings, the status bar of SFTP tabs, the
+      transfers, the arrows, the example data of the pictures.
+    - Changed assertions (decision 274), both in the new test of step 42
+      `session_dialog_is_laid_out_in_two_columns`: the labels
+      `"Files follow the terminal folder"` and
+      `"Server load in the status bar"` in the expected positions became
+      `"Follow terminal folder"` and `"Server load"`.
+
+286. **Correction round 1.2.1: Lotse's own symbols, the file browser.**
+    - Findings of the user's window test under KDE Plasma with Breeze: no
+      symbols in the rows of the file browser, the replacement picture at
+      "Tunneling". Cause: the symbols were names of the icon theme. Breeze
+      has no `network-transmit-receive-symbolic`, and draws folders and
+      files at 16 px in one color (its text color for a light desktop),
+      which does not show on Lotse's dark ground.
+    - No symbol of the interface depends on the theme any more. Every name
+      Lotse uses is in `src/icons.rs` and starts with the application ID,
+      so no theme can cover it; the drawings are Lotse's own (GPL, like
+      those of step 35; none is taken from a theme) and compiled in.
+      One-colored ones (`-symbolic`, painted in the text color) for the
+      small controls; several colors for the toolbar, the toolbar of the
+      file browser, folders, files and the mark of a link, readable on the
+      dark and the light ground. The application symbol is bundled as
+      well, for the about dialog.
+    - Folders and files: the theme is asked first (the content type's
+      names, GTK's one-colored ones left out), and its symbol is taken only
+      if it draws in more than one color at 16 px; this is found out once
+      per theme and name by drawing it with a Cairo renderer. Otherwise
+      Lotse's colored folder or page. With Adwaita the theme's are shown,
+      with Breeze and without a theme Lotse's. When the theme changes
+      while Lotse runs, what was found out is forgotten; rows already shown
+      keep their symbol until they are shown again.
+    - Symbols that GTK and libadwaita draw themselves stay theirs: they
+      bring spares for all but the pencil of `AdwEntryRow`
+      (`document-edit-symbolic`), of which Lotse bundles a spare under
+      that name; a theme that has one wins.
+    - A link shows the symbol of a file of its name (what it points to is
+      not known before it is opened) with a small arrow on the lower left.
+      The sort arrow of a column that does not sort is hidden, not an
+      empty image; "No symbol" in the choice of symbols has no empty image
+      either, its text keeps the room.
+    - Tools of the file browser: 16 px (`-gtk-icon-size`), each button as
+      wide (homogeneous, 24 px) with 2 px between them, in the sidebar and
+      in the SFTP tab; locked: `-gtk-icon-filter: grayscale(1)
+      opacity(0.55)` instead of Adwaita's dimming of the whole button on
+      top of a dim color.
+    - The button beside "Follow terminal folder" goes to the folder of the
+      terminal once; it never opened the transfers. Own symbol (a terminal
+      and its folder) and the tooltip "Go to the folder of the terminal
+      now, once".
+    - Size column: `remote::size_text`, steps of 1024: "4 B", "2.2 K",
+      "35 M", "2.1 G", one decimal below 10, rounded across a step (1023.6
+      K is "1.0 M"); the separator is translated ("{whole},{tenth} {unit}"
+      in German). Tabular digits. The transfers keep GLib's sizes.
+    - Test: three UI tests (Adwaita, Breeze, an empty theme as the only
+      search path) walk every shown image of all windows in many views
+      (see STATUS); they check the symbol GTK found (Lotse's under exactly
+      its name: GTK shortens an unknown name at its last dash and tries
+      again), that it draws, that a colored one has several colors, that
+      the tools are 16 px. Not visited: FTP, Telnet and serial tabs, a
+      transfer in the list, the note of a recording, the empty state of
+      the hosts of ~/.ssh/config, the hint with "Copy line", the questions
+      of delete, permissions and rename, folder symbols in the tree; their
+      names are checked by the static test only. A switch's
+      own images are skipped (Adwaita hides them). A static test checks
+      that every name is drawn, bundled, under the license, and one-colored
+      or colored as its name says. Probes: a typo in a name, tools of 12 px.
+    - Changed assertions (decision 274), line by line:
+      - `sftp_browser::tests::rows_show_folders_and_types`: the expected
+        first names `"folder", "text-plain", "image-png",
+        "application-octet-stream"` became `"folder", "text-x-generic",
+        "image-x-generic", "application-x-generic"`: Adwaita has no
+        colored symbol of these types themselves, and the first name is
+        now the one that is drawn.
+      - `sftp_browser::tests::browsing_sorting_and_hidden_files`:
+        `.any(|t| t.starts_with("2.3") && t.ends_with("kB"))` became
+        `.any(|t| t == "2.2 K")` (2300 bytes in steps of 1024).
+      - `sftp_browser::tests` (row texts): `assert!(texts[1].starts_with('0'),
+        ...)` became `assert_eq!(texts[1], "0 B", ...)`.
+      - `assert_eq!(browser.shown_icons()[0][0], "go-up-symbolic")` became
+        `crate::icons::FILES_UP`; `Some("folder-symbolic")` of the empty
+        folder became `Some(crate::icons::FOLDER_SYMBOLIC)`;
+        `Some("utilities-terminal-symbolic")` of a local tab became
+        `Some(crate::icons::TERMINAL)`: the same symbols under Lotse's
+        names.
+
+287. **Step 44: a clean state for publication.**
+    - The public repository (https://github.com/Der-Felix/lotse) starts from
+      a branch `main` without history (`git checkout --orphan`) with one
+      first commit; it is the branch of development from now on. The
+      private Gitea keeps the old branches and their whole history as an
+      archive. The commits of `main` carry no link to a work session.
+    - Searched in every tracked file (and in vendor/ for the internal
+      names): the internal domain and Gitea address, the internal range of
+      addresses and the Windows test server, the internal host names (the
+      Dev-VM, the RDS server and its certificate fingerprint), the account
+      name, the company and real mail addresses, paths below real home
+      folders, Windows security identifiers, session links, tokens and
+      private keys; the pictures for embedded metadata and for what they
+      show. Replaced: the RDP test server by 192.0.2.10, the Dev-VM by its
+      role, the fingerprint by an example, the Gitea address by a
+      parameter, homepage, source and bug tracker by GitHub, the maintainer
+      by the public identity. Left: 10.0.0.x and /home/me in tests (made-up
+      examples, not hosts of the network), the addresses of crate authors
+      in debian/copyright and vendor/.
+    - The public name is "Felix", the address GitHub's noreply address. It
+      is set in one place, `packaging/identity`; `scripts/apply-identity.sh`
+      writes it into debian/control, debian/changelog, Cargo.toml (authors)
+      and the metainfo (update_contact). Until the maintainer sets it, the
+      placeholder stands there: a valid address of GitHub's form with
+      NOREPLY-ID instead of the number, so that builds and lintian work;
+      `scripts/check-public.sh -r` refuses it, and the releases of step 46
+      run that check. The commits of `main` are made with the same name and
+      address (git `-c user.name -c user.email`), not with the address of
+      the git configuration of the work machine; once the address is set,
+      the maintainer gives the commits his address before the first push
+      (docs/RELEASING.md of step 46).
+    - `scripts/check-public.sh` searches for what must not be published.
+      The list of internal names is not in the repository (it would publish
+      them): it comes from a private file (`-p`) or the variable
+      `LOTSE_INTERNAL_PATTERNS` (the Gitea secret `INTERNAL_PATTERNS`), it
+      is matched without regard to case, and without it, or with a pattern
+      grep cannot read, the check fails instead of passing. The generic
+      checks are in the script: paths below home folders (Linux, macOS,
+      Windows) other than the made-up examples, session links, tokens,
+      private keys, Windows SIDs, and text chunks in PNG files. vendor/ is
+      not tracked (scripts/vendor.sh makes it), so it is not searched.
+    - Licenses: LICENSE is the GPL 3 (the text of common-licenses), as
+      `Files: *` in debian/copyright; the metainfo CC0, the symbols Lotse's
+      own drawings under the GPL. The three mockups of the design round
+      (1-ssh-tree.png, 2-ssh-sftp.png, 3-rdp.png in docs/design/) show
+      made-up data only, but who drew them is not recorded: they are left
+      out of `main` and stay in the archive, until the maintainer says they
+      may be published under the GPL. DESIGN.md names the pictures of the
+      program instead.
+    - Commit hashes in STATUS.md and DECISIONS.md name commits of the
+      archive in the private Gitea; on `main` they are references, not
+      links.

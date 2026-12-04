@@ -1,0 +1,527 @@
+# The files of Lotse
+
+Lotse keeps its configuration in plain text files that you can read and change
+by hand. This page describes each of them. The rules are the same for all:
+
+- **Your text stays yours.** When Lotse saves, it changes the value in question
+  and leaves comments, the order of the entries, empty lines and line ends as
+  they are. A value that already says the same keeps its notation; one that
+  Lotse changes is written in double quotes. A file that did not need a change
+  is not written at all. A file that is a symbolic link stays one: the file it
+  leads to is changed.
+- **A file with a mistake is never overwritten.** Lotse says what is wrong as
+  `FILE:LINE: message` and leaves the file alone until you have repaired it.
+  That includes a file that is not UTF-8.
+  Where a single value or entry is wrong, the rest of the file is still used
+  and the problem is shown: for sessions and profiles under "Configuration
+  problems" in the sidebar, for settings as a message in the window, for
+  tunnels when the tunnel dialog opens.
+- **Changes made outside are taken over** at the start and with "Refresh"
+  (Ctrl+Shift+R, or the menu at the top right). A change made in the program
+  is applied to the file as it is at that moment, so a hand edit made in
+  between is not lost.
+- New files are written whole and then renamed, so that a crash leaves either
+  the old or the new file.
+
+All files are TOML (https://toml.io), except the ssh configuration files.
+Unknown keys are ignored and kept. Lotse reads files of up to 1 MiB; names,
+hosts and the like may have up to 511 bytes.
+
+## ~/.config/lotse/settings.toml
+
+    # Settings of Lotse.
+    color-scheme = "dark"      # "dark" (default), "system" or "light"
+    show-ssh-hosts = false     # also list hosts from ~/.ssh/config that
+                               # are in no folder
+    window-buttons = "system"  # "system" (default): what the desktop says;
+                               # "all": always minimize, maximize, close
+    terminal-colors = "dark"   # "dark" (default), "light", "solarized-dark"
+                               # or "solarized-light"
+    terminal-font = "Monospace 11"  # a font and its size, as the font
+                               # chooser writes it
+    sftp_sidebar_auto = true   # true (default): the sidebar shows the files
+                               # of a connected SSH tab and the sessions for
+                               # other tabs; false: the tab Sftp appears, but
+                               # only a click on it shows the files.
+                               # The only key with underscores:
+                               # "sftp-sidebar-auto" is not read.
+    files-divider = 420        # where the divider of the two columns of
+                               # SFTP and FTP tabs was left, in pixels from
+                               # the left; written once it was moved
+    toolbar = "large"          # "large" (default): symbols of 32 pixels
+                               # above their text; "compact": 16 pixels
+                               # beside it. One word, as the user named it
+    connection-notice = true   # true (default): an SSH tab first shows a
+                               # notice framed with "#": target, user,
+                               # file browser, shared connection, jump
+                               # hosts; false: no notice
+    server-load = false        # false (default); true: SSH tabs show the
+                               # load of their server (CPU, memory,
+                               # network, disk of /), read every 5 seconds
+                               # over the shared connection from /proc and
+                               # df. A session can say yes or no for itself
+
+A value that is not understood counts as its default and is reported with its
+line.
+
+## ~/.config/lotse/sessions.toml
+
+Puts hosts into folders and marks favorites. A host is the alias of a `Host`
+block of your ssh configuration, or the name of an RDP profile. If both exist
+under one name, the ssh host is meant; `rdp:NAME` means the profile.
+
+    favorites = ["web1", "rdp:Office PC"]
+
+    [[folder]]
+    name = "Production"
+    hosts = ["web1", "web2"]
+
+    # A folder inside "Production", with a symbol (since 1.1).
+    [[folder.folder]]
+    name = "Databases"
+    hosts = ["db1"]
+    icon = "database"
+
+    [[folder]]
+    name = "Lab"
+    hosts = ["lab-router"]
+
+A name that matches no host, a folder without a name, or a list that is not a
+list is reported with its line; the rest of the file is used. Sessions made in
+the "New session" dialog carry their folder themselves (see below) and need no
+entry here.
+
+`icon` is one of the symbols below; one that is not understood counts as none,
+without a message.
+
+Lotse writes this file when you make, rename or delete a folder in the tree,
+when you choose a symbol for a folder ("Tools", "Symbol of the Selected
+Folder…"; a folder that exists only through the place of a session is then
+written here as well),
+when you move a host of `~/.ssh/config` into a folder, and when a session that
+is named here is renamed or deleted. Folders have to be written as `[[folder]]`
+tables as above; a list in one line (`folder = [{ ... }]`) is read, but cannot
+be changed by the program, which says so.
+
+## ~/.config/lotse/rdp.d/NAME.toml
+
+One file per RDP session. The file name without `.toml` identifies the profile.
+
+    name = "Office PC"            # shown in the tree; default: the file name
+    host = "pc17.example.org"     # required
+    port = 3389                   # default 3389
+    user = "me"                   # optional; "DOMAIN\\me" is understood too
+    domain = "EXAMPLE"            # optional
+    folder = "Office/Floor 1"     # place in the tree, folders divided by "/"
+    favorite = true               # default false
+    keyboard-layout = 0x0407      # Windows layout; default: the local one
+    clipboard = "both"            # "both" (default), "from-server" or "off"
+    decode = "auto"               # "auto" (default), "gpu" or "cpu"
+    icon = "windows"              # symbol in the tree, see "Symbols" below
+    gateway = "bastion"           # optional SSH gateway, see below
+    comment = "Room 4"            # optional note, one line (since 1.1)
+
+A profile with a wrong `host`, `port`, `clipboard` or `decode`, or with a text
+that is too long, cannot be opened, so that it never connects with other
+settings than you meant; the problem is listed with file and line. A `favorite`
+or `keyboard-layout` that is not understood counts as its default without a
+message. At most 1000 profiles are read. No password
+is ever stored here: passwords are in the password store of the system.
+
+The "New session" dialog creates such a file and never overwrites one. Editing a
+profile in the program changes its keys in place; comments and keys that Lotse
+does not know stay.
+
+### SSH gateway (RDP and VNC)
+
+An RDP profile or a VNC session may be reached through an SSH gateway:
+either an SSH session by its alias, or a host with port and user.
+
+    gateway = "bastion"           # alias of an SSH session; its ProxyJump
+                                  # chain is followed as ssh follows it
+    # or instead:
+    gateway-host = "jump.example.org"
+    gateway-port = 22             # optional; default what ssh says
+    gateway-user = "alice"        # optional; default what ssh says
+
+`gateway` and `gateway-host` exclude each other; `gateway-port` and
+`gateway-user` need `gateway-host`. A wrong value makes the session
+unusable, with file and line, as for `host`. On connecting, Lotse logs in to
+the gateway with the system ssh in a terminal inside the tab (which asks
+for a password or a host key where needed), shares that connection
+(ControlMaster), starts `ssh -O forward -L 127.0.0.1:PORT:HOST:PORT` on a
+port that the system finds free, and connects the worker there. The
+certificate of an RDP server is checked and stored for `host` and `port`
+of the profile, not for 127.0.0.1; a server that redirects the client to
+another host is refused. The forwarding ends with the tab; the shared
+connection ends when no tab needs it any more. While it stands, the local
+port is open to every user of this computer, as with any `ssh -L`. A
+`gateway` must be an SSH session of the tree; renaming or deleting that
+session does not change the files that name it. Through a gateway no
+password is taken from or saved in the password store (decision 259). Not
+set in the "New session" dialog yet (decision 255): write it into the
+file; the dialog keeps it when the session is edited.
+
+## ~/.config/lotse/sessions.d/NAME.toml
+
+One file per telnet, serial, SFTP, FTP, FTPS or VNC session. The file name without `.toml`
+identifies the session; `type` says which kind it is.
+
+    # A switch with telnet
+    type = "telnet"
+    name = "Core switch"          # shown in the tree; default: the file name
+    host = "10.0.0.2"             # required
+    port = 23                     # default 23
+    folder = "Network"            # place in the tree, folders divided by "/"
+    favorite = false              # default false
+
+    # A serial console
+    type = "serial"
+    name = "Console"
+    device = "/dev/ttyUSB0"       # required: a path from the root
+    baud = 115200                 # default 9600; 300 to 4000000, the usual steps
+    data-bits = 8                 # 5 to 8, default 8
+    parity = "none"               # "none" (default), "even" or "odd"
+    stop-bits = 1                 # 1 (default) or 2
+    flow = "none"                 # "none" (default), "hardware" (RTS/CTS)
+                                  # or "software" (XON/XOFF)
+
+    # Files over SFTP, in a tab without a terminal
+    type = "sftp"
+    name = "Backups"
+    host = "files.example.org"    # an alias of ~/.ssh/config works as well
+    user = "me"                   # optional
+    port = 22                     # optional; default: what ssh says
+
+    # Files over FTP with TLS ("ftp" for FTP without encryption)
+    type = "ftps"
+    name = "Web space"
+    host = "ftp.example.org"      # required
+    port = 21                     # default 21, for both
+    user = "me@example.org"       # optional; empty means "anonymous"
+
+    # A desktop over VNC (not encrypted)
+    type = "vnc"
+    name = "Lab screen"
+    host = "192.0.2.5"            # required
+    port = 5900                   # default 5900
+    gateway = "bastion"           # optional, as for RDP profiles above
+
+Every kind may also have these keys (since 1.1); none is required:
+
+    icon = "network"              # symbol in the tree, see "Symbols" below
+    # telnet and serial only: the terminal of the session
+    terminal-font = "Monospace 13"   # default: the font of settings.toml
+    terminal-colors = "light"     # "dark", "light", "solarized-dark" or
+                                  # "solarized-light"; default: settings.toml
+    record-to = "~/recordings"    # every tab of the session is recorded into
+                                  # a new file in this folder
+    comment = "Rack 3"            # a note of yours, one line of at most 500
+                                  # characters; shown in the tooltip of the tree
+
+A value of these keys that Lotse does not understand counts as not set,
+without a message: they change only how the session looks, never where it
+connects. `record-to` is a path from the root or from the home folder (`~/`);
+the folder is created for you alone (mode 0700) if it is missing, and the file
+is named `lotse-SESSION-YYYYmmdd-HHMMSS.log` after the name of the session,
+with `-2`, `-3` and so on behind it for further tabs that start in the same
+second. An existing file is never overwritten. Without `record-to` (the
+default) nothing is recorded. A recording holds what is typed and shown in
+the terminal as plain text; it starts a moment after the tab opens, so the
+very first output may be missing.
+
+A file with a wrong or missing `type`, `host`, `device`, number or word cannot
+be opened; the problem is listed with file and line, and Lotse does not write
+to that file. At most 2000 files are read. No password is stored here: an SFTP
+session logs in like ssh does, with keys, the agent or a password typed into
+the login terminal; the password of an FTP or VNC server is asked for and,
+if you say so, kept in the password store of the system.
+
+In sessions.toml such a session is named by its name or file name, or always
+by its kind and file name, such as `"telnet:core-switch"`; therefore a name
+that begins like that (`telnet:`, `serial:`, `sftp:`, `rdp:`, `ftp:`, `ftps:`, `vnc:`)
+is refused by the dialog. A name that an SSH
+host or an RDP profile has as well means that one.
+
+The "New session" dialog creates such a file and never overwrites one. Editing
+in the program changes its keys in place; comments and keys that Lotse does
+not know stay.
+
+## ~/.config/lotse/tunnels.toml
+
+Tunnels that are kept for an SSH session.
+
+    # Reach the database of the server on local port 5432.
+    [[tunnel]]
+    session = "web1"          # alias of the SSH session
+    kind = "local"            # "local", "remote" or "dynamic"
+    listen = 5432             # port that listens (1 to 65535)
+    host = "localhost"        # target, for "local" and "remote"
+    port = 5432
+    auto = true               # start with every connection; default false
+
+    # A SOCKS proxy, started by hand in the tunnel dialog.
+    [[tunnel]]
+    session = "web1"
+    kind = "dynamic"
+    listen = 1080
+
+`local`: a port of this computer leads to `host:port` as seen from the server.
+`remote`: a port of the server leads to `host:port` as seen from this computer.
+`dynamic`: a SOCKS proxy on a port of this computer; it has no target. Tunnels
+listen on the loopback address.
+
+At most 1000 tunnels are read. They have to be written as `[[tunnel]]` tables as
+above; a list in one line (`tunnel = [{ ... }]`) is read, but the dialog cannot
+change it and says so.
+
+A tunnel starts by itself only with a plain `auto = true`. An entry that is not
+valid is left out, reported with its line, and stays in the file. When the last
+tunnel is forgotten in the dialog, comments at the top of the file stay; a
+comment directly above an entry belongs to it and goes with it.
+
+## ~/.config/lotse/rdp_known_hosts.toml
+
+Certificates of RDP servers that you accepted, as SHA-256 fingerprints. Only
+you can read the file.
+
+    "pc17.example.org:3389" = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+Remove a line to be asked again at the next connection. Upper and lower case of
+the host do not matter. An entry that is not a fingerprint counts as a changed
+certificate, never as an unknown host.
+
+## ~/.config/lotse/ftp_known_hosts.toml
+
+Certificates of FTPS servers that the system does not trust and that you
+accepted, as SHA-256 fingerprints, in the same form as rdp_known_hosts.toml:
+
+    "ftp.example.org:21" = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+A certificate that the system trusts is not written here.
+
+## ~/.ssh/lotse_config.d/ALIAS.conf
+
+SSH sessions made in the "New session" dialog: ordinary ssh configuration, one
+file per session, read by ssh itself through the one `Include` line that Lotse
+adds to the top of `~/.ssh/config` after asking. Two comment lines tell Lotse
+where the session belongs in the tree:
+
+    # Managed by Lotse.
+    # lotse-folder: Office/Floor 1
+    # lotse-favorite: yes
+    Host web1
+        HostName web1.example.org
+        User me
+        Port 2200
+
+Since 1.1 further comment lines above the `Host` line hold what ssh does not
+know; each is optional, and the values are those of the keys of sessions.d
+above:
+
+    # lotse-icon: linux
+    # lotse-follow-folder: yes          the file browser follows the terminal
+                                        (also set by its check box)
+    # lotse-server-load: yes            "yes" or "no": the load of the server
+                                        in the status bar, whatever the
+                                        settings say; without the line, as
+                                        the settings say
+    # lotse-terminal-font: Monospace 13
+    # lotse-terminal-colors: solarized-dark
+    # lotse-record-to: ~/recordings
+    # lotse-comment: Rack 3, room 2
+
+The dialog knows these options; all of them are ordinary ssh configuration:
+
+    Host web1
+        HostName web1.example.org
+        User me
+        Port 2200
+        # key file and jump host
+        IdentityFile ~/.ssh/id_web
+        ProxyJump me@bastion
+        ForwardX11 yes
+        ForwardAgent yes
+        Compression yes
+        # keepalive in seconds
+        ServerAliveInterval 30
+        # command at login; RequestTTY is added with it
+        RemoteCommand tmux attach
+        RequestTTY yes
+        LocalForward localhost:8080 db:5432
+        RemoteForward localhost:9000 localhost:22
+        DynamicForward localhost:1080
+
+You can add any other ssh option by hand. When you edit the session in the
+program, only the lines of the options above are changed, and only those whose
+value is different; everything else stays, with its comments. Details:
+
+- Write a value with spaces in double quotes; single quotes and `\ ` are
+  understood by ssh, but not shown right in the dialog.
+- The jump host is `[user@]host[:port]`, several divided by commas, an IPv6
+  address in brackets.
+- Put comments on lines of their own. Behind a value Lotse ignores them, but
+  ssh makes them a part of a `RemoteCommand`.
+- A percent sign in the command is written as `%%`, because ssh would read it
+  as a token; a token that you wrote by hand (`%h`) stays one until you change
+  the command in the dialog. In `IdentityFile` tokens such as `%d` keep their
+  meaning.
+- The key file may not contain quotes or backslashes, and the quotes of a
+  command must be closed: ssh refuses a file with such a line, and with it
+  every host.
+- The comments `# lotse-folder:`, `# lotse-favorite: yes` and the other
+  `# lotse-` lines count only above the `Host` line. One that Lotse does not
+  understand counts as not set.
+- Deleting a session in the program deletes its file. If the file holds further
+  `Host` blocks, Lotse refuses and leaves that to you.
+- A forwarding is shown in the dialog only if it is written as above, with
+  `localhost:` in front. Others (another address, a socket) stay in the file
+  and are not touched.
+- If an option is there several times, the first one is shown and changed, as
+  it is the one that counts for ssh.
+- A `ProxyCommand` that you wrote by hand is shown in the dialog (tab
+  "Network") but cannot be changed there, and saving leaves its line as it
+  is. The dialog does not set a jump host next to it.
+- Lotse edits a file only if its first block is `Host ALIAS` with exactly this
+  one name. Further blocks below it are never looked at.
+- Renaming a session renames the file; its saved tunnels and its entries in
+  sessions.toml follow. Deleting it deletes the file and its saved tunnels.
+
+## Symbols
+
+The symbol of a session (`icon` and `# lotse-icon:`) or of a folder (`icon` in
+sessions.toml) is one of a small set that comes with Lotse: `linux`,
+`windows`, `database`, `web`, `network`, `container`, `star`. In the tree the
+symbol of a session takes the place of the symbol of its kind (the tooltip
+still names the kind, and its tabs show the kind); a folder shows its symbol
+behind the folder. The drawings are Lotse's own (data/icons/lotse,
+GPL-3.0-or-later), compiled into the program.
+
+## Import from MobaXterm
+
+Lotse reads a `.mxtsessions` file or `MobaXterm.ini` (Tools, "Import from
+MobaXterm…", or the start page). Only what is known for sure is read:
+
+- Sections `[Bookmarks]`, `[Bookmarks_1]` and so on. `SubRep=` is the
+  folder (empty: the top level; folders below it divided by backslashes).
+  `ImgNum=` is the symbol of the folder; no Lotse symbol is known to
+  match one, so folders get none.
+- Every other line of such a section is a session:
+  `Name= #symbol#fields#terminal#number#comment#-1`, the fields divided by
+  `%`. Field 0 is the type: `0` SSH, `4` RDP. Other types are left out.
+- SSH: field 1 host, 2 port, 3 user, 7 command at the start, 8/9/10 the jump
+  hosts with their ports and users, several divided by `__PIPE__`. They
+  become `ProxyJump` in the same order, `user@host:port` each.
+- RDP: field 1 host, 2 port, 3 user, 13/14/15 an SSH gateway with port and
+  user. The gateway becomes `gateway-host`, `gateway-port` and
+  `gateway-user` of the profile. A gateway of several stations (`__PIPE__`
+  in these fields) is left out with the session and named: Lotse leads a
+  desktop through one gateway host, or through an SSH session with jump
+  hosts, which you make and name as `gateway`. A user like `.\Administrator` is kept as
+  it is written; the profile reads it as domain `.` and user
+  `Administrator`.
+- The symbol number of a session is not used: no match is known, so each
+  session gets the symbol of its kind.
+- The text is Windows-1252, the lines end with CRLF or LF; a file that
+  starts with a UTF-8 byte order mark is read as UTF-8.
+
+Passwords, keys and host keys are never read, whatever else the file holds:
+other sections of `MobaXterm.ini` are skipped unread. A line that cannot be
+read, a cut-off line and a session of another type are left out and named
+with their number in the preview and the report; the rest is imported. An
+SSH name that is not one word (spaces, umlauts) is changed into one
+(`RDS Host` becomes `RDS-Host`, `ü` becomes `ue`), which the preview says.
+
+## Exported sessions
+
+Tools, "Export Sessions…" writes the chosen sessions and folders into one
+TOML file, by default `lotse-sessions.toml`, for you alone (mode 0600). Tools
+or the start page, "Import Sessions…", reads it with the same preview as an
+import from MobaXterm. It holds no password and no key, not even the name of
+a key file (`IdentityFile`), which belongs to the computer it was made on. A
+hand-written `ProxyCommand` is not exported either; only SSH sessions that
+Lotse made are exported, not hosts of ~/.ssh/config itself.
+
+    # Sessions of Lotse. No passwords and no keys are in this file.
+    lotse-sessions = 1                # format version; required
+
+    [[folder]]                        # also folders without sessions
+    path = "Prod"                     # folders divided by "/"
+    icon = "star"                     # optional, see "Symbols"
+
+    [[session]]
+    type = "ssh"                      # ssh, rdp, vnc, telnet, serial, sftp,
+                                      # ftp or ftps
+    name = "db1"
+    folder = "Prod/Data"
+    favorite = true
+    host = "db1.example.org"
+    port = 2222
+    user = "me"
+    jump = "a@j1.example.org:22,j2.example.org"
+    command = "tmux attach"
+    x11 = true
+    agent = true
+    compression = true
+    keepalive = 30
+    icon = "database"                 # and terminal-font, terminal-colors,
+    comment = "Main database"         # record-to, follow-folder as above
+    server-load = true                # true or false; missing: as the
+                                      # settings say (SSH only)
+
+    [[session.forward]]               # forwardings of the session itself
+    kind = "local"                    # "local", "remote" or "dynamic"
+    listen = 5432
+    host = "localhost"
+    port = 5432
+
+    [[session.tunnel]]                # tunnels kept in tunnels.toml
+    kind = "dynamic"
+    listen = 1080
+    start = true                      # starts with every connection
+
+An RDP session has `domain`, `clipboard`, `decode` and the gateway keys of
+its profile, a VNC session the gateway keys, a serial line `device`, `baud`,
+`data-bits`, `parity`, `stop-bits` and `flow` instead of host and port. The
+values follow the same rules as in the files above; a session with a value
+that cannot be used is left out and named with the line of its
+`[[session]]`; so is a value of the wrong type, such as `port = "2222"`
+instead of `port = 2222`, and, unlike in the session files, a symbol or
+terminal colors that this Lotse does not know (decision 267). Tunnels that
+cannot be kept do not keep the session out; the report says so. A file
+with another `lotse-sessions` than 1, or one that is no valid TOML (the line is named), is refused. The preview names
+what a session would do beyond connecting: jump hosts, a command at the
+start, agent and X11 forwarding, forwardings and kept tunnels, and a folder
+that its tabs are recorded into. The file is written beside the chosen one
+first and then put in its place, so an old file stays whole until the new
+one is.
+
+## Import: names that are taken
+
+The preview has one row for each session: a check box (all checked), name,
+type, host, folder and notes. Where a session of that name exists, or one
+before it in the file has it, the row offers "Skip" (the default), "Rename"
+(`name-2` for SSH, `name (2)` for the rest) or "Replace" (the old session is
+deleted first; if the new one cannot be written, its file, sessions.toml
+and tunnels.toml are written back exactly as they were; a host of
+~/.ssh/config itself is never replaced, nor a name that more than one
+session has). A desktop whose gateway is an SSH session of the same file
+follows it when that is renamed; where the session that was there is kept,
+the report says that the desktop uses it. A folder that has a symbol keeps
+it. Sessions
+are written into the same files as from the "New session" dialog; for SSH
+sessions ~/.ssh/config gets the Include line after the usual question, and
+nothing else; if you refuse the line, nothing is imported. The report names
+what was imported, renamed, replaced and left out, the notes of each
+session, and the lines of the file that were left out or changed.
+
+## Files that are not configuration
+
+- `~/.cache/lotse/`: downloads for drag and drop, removed after a day.
+- `$XDG_STATE_HOME/lotse/recent.toml` (else `~/.local/state/lotse/`): the
+  sessions opened last from the tree or the start page, newest first, at most
+  12, as `sessions = ["web1", "rdp:Office PC"]` (the keys of the tree).
+  Lotse writes it, mode 0600; without it the start page shows no tiles.
+  Sessions that are gone stay in the file but are not shown.
+- `$XDG_RUNTIME_DIR/lotse/`: control sockets of the shared ssh connections and
+  a lock file.

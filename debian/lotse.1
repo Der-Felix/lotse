@@ -1,0 +1,217 @@
+.TH LOTSE 1 2026-12-03 "lotse 1.2.1" "User Commands"
+.SH NAME
+lotse \- native remote client with SSH, SFTP, FTPS, RDP and VNC tabs
+.SH SYNOPSIS
+.B lotse
+.RB [ \-\-connect
+.IR NAME ]
+.RI [ "GTK option" " ...]"
+.SH DESCRIPTION
+.B lotse
+is a graphical remote client.
+It shows sessions in a sidebar tree and opens them in tabs, which can be
+shown side by side in a split view.
+Sessions are opened from the sidebar, with the quick connect entry, which
+accepts
+.IR user @ host : port
+for SSH and
+.BI rdp:// host
+for RDP among others, or with
+.BR \-\-connect .
+.SS SSH
+SSH sessions run the system
+.BR ssh (1)
+in a terminal tab, so that
+.I ~/.ssh/config
+and everything it configures (keys, agents, jump hosts) apply unchanged.
+The hosts of that configuration appear in the session tree.
+Each connection is shared through an OpenSSH control socket below
+.IR $XDG_RUNTIME_DIR/lotse ;
+without
+.B XDG_RUNTIME_DIR
+connections are not shared.
+A tab can also run a local shell.
+.SS SFTP
+Vertical tabs at the window edge switch the sidebar between the sessions, the
+tools and, while the current tab is a connected SSH session, a file browser
+for that session.
+The file browser is chosen by itself once the connection stands; this can be
+switched off in the settings.
+It uses the shared connection of that tab and needs no second login.
+Files and folders can be uploaded and downloaded; running transfers are
+listed and can be cancelled.
+An upload that replaces a file writes a temporary file next to it first and
+renames it onto the old name only when it is complete.
+Files and folders on the server can be deleted, created, renamed and given
+other permissions; each of these asks first.
+A double click opens a file with the program of the desktop, without running
+it; when the copy is changed,
+.B lotse
+asks before writing it back to the server.
+The browser follows the working directory of the remote shell if that shell
+reports it with the OSC 7 escape sequence and "Follow terminal folder" is
+checked; otherwise there is a button to synchronise by hand.
+.SS Tunnels
+Port forwardings can be added to and removed from a running SSH session:
+local ports, remote ports and SOCKS proxies.
+They use the shared connection as well.
+Tunnels can be saved for a session.
+A saved tunnel is only set up by itself when the session is opened if that is
+turned on for this very tunnel.
+.SS RDP
+RDP sessions use FreeRDP 3 and run in a worker process of their own, one for
+each connection.
+Network Level Authentication is supported.
+The remote desktop follows the size of the tab.
+Text and pictures in the clipboard are exchanged with the server unless the
+profile restricts that with its
+.B clipboard
+key
+.RB ( both ,
+.B from\-server
+or
+.BR off ).
+While the RDP image has the keyboard focus, the server can read the
+clipboard without anything being pasted.
+Passwords are kept in the Secret Service (for example GNOME Keyring), never
+in a file.
+A server certificate is shown for confirmation when it is first seen and
+again when it has changed.
+.SS Telnet, serial lines, FTP and FTPS
+Telnet sessions and serial lines run in a terminal tab.
+FTP and FTPS servers open in a tab with the same file browser as SFTP.
+SFTP and FTP tabs show two columns, this computer and the server, with
+arrows, drag and drop between them and a list of the transfers below.
+FTP without encryption is only used after a warning; FTP passwords are kept
+in the Secret Service as well.
+.SS VNC
+A VNC server opens in a tab like an RDP desktop, through libvncclient and a
+worker process of its own.
+VNC is not encrypted.
+Until VNC over TLS is supported, lead it through an SSH tunnel to the server
+when the network is not trusted.
+Only the password is asked for; it can be kept in the Secret Service.
+Clipboard text goes both ways.
+.SS Tools
+The tools menu pings the session that is selected in the session tree,
+checks whether its port answers, opens all sessions of the selected folder,
+and makes a new SSH key with
+.BR ssh\-keygen (1).
+The passphrase of a new key is handed to
+.B ssh\-keygen
+through a pipe, never in an argument or a file.
+Ping, the port check and opening all sessions of a folder are also in the
+menu of a row of the session tree.
+.SH OPTIONS
+.TP
+.BR \-c ", " \-\-connect =\fINAME\fR
+Open the session of this name, as the session tree names it: an SSH alias,
+the name of an RDP profile or of another session, or its kind and file name,
+such as
+.BR rdp:office " or " telnet:switch .
+If
+.B lotse
+runs already, the session opens in its window.
+An unknown name is reported on standard error, and the exit status is 1.
+.PP
+The options of GTK and GLib applications are accepted as well, among them:
+.TP
+.BR \-h ", " \-\-help
+Show the help options and exit.
+.TP
+.B \-\-help\-all
+Show all options, including those of GTK, and exit.
+.TP
+.B \-\-gapplication\-service
+Start in D-Bus service mode.
+.TP
+.B \-\-rdp\-worker
+Internal.
+As the first argument, this makes the program the worker process of one RDP
+connection, which talks to its parent over an inherited socket.
+.B lotse
+starts it by itself; it is of no use on a command line.
+.SH FILES
+.TP
+.I ~/.config/lotse/sessions.toml
+Favorites and folders of the session tree.
+.TP
+.I ~/.config/lotse/rdp.d/*.toml
+RDP profiles, one file for each.
+They hold no passwords.
+.TP
+.I ~/.config/lotse/sessions.d/*.toml
+Telnet, serial, SFTP, FTP, FTPS and VNC sessions, one file for each.
+They hold no passwords.
+.TP
+.I ~/.config/lotse/ftp_known_hosts.toml
+Fingerprints of FTPS server certificates that were accepted.
+.TP
+.I ~/.config/lotse/tunnels.toml
+Tunnels saved for sessions.
+.TP
+.I ~/.config/lotse/settings.toml
+Settings such as the colour scheme.
+.TP
+.I ~/.config/lotse/rdp_known_hosts.toml
+Fingerprints of the RDP server certificates that were accepted.
+.TP
+.I ~/.ssh/lotse_config.d/*.conf
+SSH sessions created in
+.BR lotse ,
+in the format of
+.BR ssh_config (5).
+.TP
+.I ~/.ssh/config
+Read through
+.BR ssh (1).
+.B lotse
+changes this file in one way only: it adds the line
+.RS
+.IP
+.EX
+Include lotse_config.d/*.conf
+.EE
+.RE
+.IP
+at its top, once, after showing the line and the path of the backup copy and
+after the user has agreed.
+.TP
+.I ~/.cache/lotse/
+Temporary copies of remote files that are dragged out of the SFTP browser.
+.TP
+.I $XDG_RUNTIME_DIR/lotse/
+Control sockets of the shared SSH connections.
+.PP
+The directories
+.I ~/.config
+and
+.I ~/.cache
+stand for
+.B XDG_CONFIG_HOME
+and
+.BR XDG_CACHE_HOME .
+.SH ENVIRONMENT
+.TP
+.B LOTSE_LOCALEDIR
+Directory with the translation catalogs, instead of the built-in one.
+.TP
+.B SHELL
+The program of a local terminal tab.
+.TP
+.B XDG_RUNTIME_DIR
+Where the control sockets of SSH connections are created.
+.TP
+.BR XDG_CONFIG_HOME ", " XDG_CACHE_HOME
+See
+.BR FILES .
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+Besides the language of the user interface, these help to choose the
+keyboard layout that is announced to an RDP server.
+.SH SEE ALSO
+.BR ssh (1),
+.BR ssh_config (5),
+.BR sftp (1),
+.BR xfreerdp3 (1),
+.BR secret\-tool (1)

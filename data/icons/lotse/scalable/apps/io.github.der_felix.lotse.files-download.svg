@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: an arrow down into a tray. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<rect x="6.25" y="1" width="3.5" height="5" fill="#45a866"/>
+  <path d="M3 5.5h10L8 10.5z" fill="#2e7d45"/>
+  <path d="M1.5 10h2v3h9v-3h2v5h-13z" fill="#7d8796"/>
+</svg>

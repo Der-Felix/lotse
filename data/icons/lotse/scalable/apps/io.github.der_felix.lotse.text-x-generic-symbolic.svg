@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a page with lines. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M3 1h6.5L13 4.5V15H3zM4.5 2.5v11h7V5.5H8.5v-3z" fill="#222222" fill-rule="evenodd"/>
+  <path d="M6 8h4v1H6zm0 2h4v1H6z" fill="#222222"/>
+</svg>

@@ -1,0 +1,4 @@
+name = "Desk PC"
+host = "192.0.2.41"
+folder = "Office/Floor 1"
+favorite = true

@@ -1,0 +1,273 @@
+/* Lotse stylesheet, see DESIGN.md. Colors are variables on the window; the
+   light scheme only replaces these. The terminal is always dark, and its
+   --term-* values are also read by src/theme.rs. */
+
+window.lotse {
+  --ground: #1b1e24;
+  --panel: #20242b;
+  --content: #0f1115;
+  --input: #14161b;
+  --border: #2c313a;
+  --input-border: #343a45;
+  --text: #d7dae0;
+  --text-dim: #9aa3b2;
+  --hover: #262a32;
+  --selected: #2b3340;
+  --accent: #4fb3d9;
+  --accent-text: #0f1115;
+  --connected: #5fd38a;
+  --term-fg: #cfd4dc;
+  --term-bg: #0f1115;
+  --term-0: #1b1e24;
+  --term-1: #e06c75;
+  --term-2: #7fd88f;
+  --term-3: #e5c07b;
+  --term-4: #7fb4f0;
+  --term-5: #c792ea;
+  --term-6: #6fd0d8;
+  --term-7: #cfd4dc;
+  --term-8: #5c6675;
+  --term-9: #f08a92;
+  --term-10: #9ae6a8;
+  --term-11: #f2d59b;
+  --term-12: #a3cbf7;
+  --term-13: #d9b3f2;
+  --term-14: #95e2e8;
+  --term-15: #f2f4f7;
+  /* libadwaita draws dialogs, check boxes, switches and suggested
+     buttons with these: Lotse's accent instead of its blue. */
+  --accent-bg-color: var(--accent);
+  --accent-color: var(--accent);
+  --accent-fg-color: var(--accent-text);
+  --dialog-bg-color: var(--ground);
+  --window-bg-color: var(--ground);
+  background: var(--ground);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+/* Fields and lists of choices everywhere: the input ground with its
+   border, 26 px high, as the quick-connect field. */
+window.lotse entry, window.lotse dropdown > button { min-height: 26px; background: var(--input); border: 1px solid var(--input-border); border-radius: 4px; box-shadow: none; outline: none; color: var(--text); }
+window.lotse entry:focus-within, window.lotse dropdown > button:focus-visible { border-color: var(--accent); }
+window.lotse entry.error { border-color: #e06c75; }
+window.lotse dropdown > button { padding: 0 8px; font-weight: normal; }
+/* libadwaita makes the text of a button with a symbol bold by itself; it
+   follows its button instead. */
+window.lotse buttoncontent > box > label { font-weight: inherit; }
+
+window.lotse.light {
+  --ground: #e9ebef;
+  --panel: #f4f5f7;
+  --input: #ffffff;
+  --border: #d0d4dc;
+  --input-border: #c2c7d0;
+  --text: #22262e;
+  --text-dim: #5d6675;
+  --hover: #e2e5ea;
+  --selected: #d3e4ee;
+  --accent: #1f8ab5;
+  --accent-text: #ffffff;
+  --connected: #2a9d58;
+}
+
+/* Title bar and toolbar */
+.title-row { background: var(--ground); min-height: 32px; padding: 0 6px; }
+.app-name { font-weight: bold; }
+.app-icon { color: var(--accent); }
+.main-toolbar { background: var(--panel); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 3px 6px; }
+.main-toolbar > button.flat, .main-toolbar > menubutton > button { background: none; color: var(--text); font-weight: normal; box-shadow: none; border-radius: 5px; }
+.main-toolbar.large > button.flat, .main-toolbar.large > menubutton > button { min-width: 64px; min-height: 54px; padding: 2px 6px; }
+.main-toolbar.large label { font-size: 11.5px; }
+.main-toolbar.compact > button.flat, .main-toolbar.compact > menubutton > button { min-height: 26px; padding: 0 8px; }
+.main-toolbar > button.flat:hover, .main-toolbar > menubutton > button:hover { background: var(--hover); }
+.main-toolbar > button.flat:checked { background: var(--accent); color: var(--accent-text); }
+.main-toolbar > button.flat:disabled { color: var(--text-dim); opacity: 1; filter: none; }
+.main-toolbar > button.flat:disabled label, .main-toolbar > button.flat:disabled image { opacity: 0.5; }
+/* The symbols are Lotse's own colored drawings (src/icons.rs), the same in
+   both schemes; nothing here paints them. */
+
+/* Quick connect, above the session tree */
+.quick-connect { padding: 8px 8px 4px; }
+.quick-connect entry, .filter { min-height: 26px; background: var(--input); border: 1px solid var(--input-border); border-radius: 4px; box-shadow: none; outline: none; color: var(--text); padding: 0 8px; }
+.quick-connect entry { font-family: monospace; }
+.quick-connect entry:focus-within, .filter:focus-within { border-color: var(--accent); }
+.quick-connect entry.error { border-color: #e06c75; }
+.quick-connect button { min-height: 26px; padding: 0 14px; background: var(--accent); color: var(--accent-text); border-radius: 4px; font-weight: bold; box-shadow: none; }
+.quick-connect button:hover { filter: brightness(1.08); }
+.suggestions contents { background: var(--panel); border: 1px solid var(--border); padding: 2px; }
+
+/* Lists: one row height, one hover and one selection color everywhere */
+.session-list > row, .sftp-list > row, .transfer-list > row, .suggestions row { min-height: 26px; padding: 0 6px; border-radius: 4px; color: var(--text); background: none; }
+.session-list > row:hover, .sftp-list > row:hover, .transfer-list > row:hover, .suggestions row:hover { background: var(--hover); }
+.session-list > row:selected, .sftp-list > row:selected, .transfer-list > row:selected, .suggestions row:selected { background: var(--selected); }
+.suggestions row { font-family: monospace; }
+
+/* Focus: a visible frame wherever the keyboard is */
+.session-list > row:focus-visible, .sftp-list > row:focus-visible, .transfer-list > row:focus-visible, .suggestions row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+window.lotse button:focus-visible, window.lotse menubutton > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Sidebar */
+.sidebar { background: var(--panel); }
+paned > separator { background: var(--border); min-width: 1px; border: none; box-shadow: none; }
+/* Rail of vertical tabs at the window edge */
+.rail { background: var(--ground); border-right: 1px solid var(--border); padding: 4px 0 4px 2px; }
+.rail > button { min-width: 24px; padding: 6px 2px; background: none; border: none; box-shadow: none; border-radius: 4px 0 0 4px; color: var(--text-dim); font-weight: normal; }
+.rail > button:hover { background: var(--hover); color: var(--text); }
+/* Not bold, as tabs are not: bold text would move the tabs below. */
+.rail > button.rail-tab:checked { background: var(--panel); color: var(--text); box-shadow: inset -3px 0 var(--accent); }
+.rail > button.rail-collapse { min-height: 24px; padding: 0 2px; margin-bottom: 6px; border-radius: 4px; }
+.tool-list { background: none; padding: 6px; }
+.tool-list > row { min-height: 26px; padding: 2px 6px; border-radius: 4px; color: var(--text); }
+.tool-list > row:hover { background: var(--hover); }
+.tool-list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.filter { margin: 0 8px 4px; }
+.session-list { background: none; padding: 0 6px; }
+.heading { color: var(--text-dim); font-weight: bold; font-size: 11px; letter-spacing: 0.6px; padding-top: 6px; }
+.heading image { -gtk-icon-size: 12px; }
+/* The session tree is compact; "User sessions" is its top node. */
+.session-list > row { min-height: 23px; }
+.heading.tree-root { color: var(--text); font-size: 12.5px; letter-spacing: 0; padding-top: 4px; }
+.heading.tree-root image { -gtk-icon-size: 16px; }
+/* Names in the lists of import and export; .heading is that of the sidebar. */
+.entry-name { font-weight: bold; }
+.count { color: var(--text-dim); }
+.kind-icon { -gtk-icon-size: 16px; }
+.dot { color: var(--connected); font-size: 12px; }
+.status-off { color: var(--text-dim); }
+.empty-state { padding: 16px 12px; color: var(--text-dim); }
+.empty-state image { opacity: 0.8; }
+.empty-state button { min-height: 26px; padding: 0 6px; font-weight: normal; color: var(--text); }
+
+/* SFTP browser */
+.sftp-tools { margin: 6px 8px 2px; }
+/* Colored symbols of 16 px (src/icons.rs), each button as wide. */
+.sftp-tools button { min-height: 24px; min-width: 20px; padding: 0 2px; background: none; box-shadow: none; color: var(--text); -gtk-icon-size: 16px; }
+.sftp-tools button:hover, .sftp-tools button:checked { background: var(--hover); }
+/* Locked: grey and faint, but its shape still to be seen. Adwaita's own
+   dimming of the whole button comes on top otherwise. */
+.sftp-tools button:disabled, .sftp-follow button:disabled { filter: none; opacity: 1; }
+.sftp-tools button:disabled image, .sftp-follow button:disabled image { -gtk-icon-filter: grayscale(1) opacity(0.55); }
+.sftp-path-row { margin: 2px 8px 4px; }
+.sftp-path { font-family: monospace; min-height: 26px; }
+.sftp-path-row button { min-height: 24px; min-width: 24px; padding: 0 2px; background: none; box-shadow: none; }
+.sftp-path-row button image { color: var(--accent); }
+.sftp-path-row button:hover { background: var(--hover); }
+.sftp-follow { margin: 4px 8px 4px; padding-top: 4px; border-top: 1px solid var(--border); color: var(--text); }
+.sftp-follow button { min-height: 24px; min-width: 24px; padding: 0 2px; background: none; box-shadow: none; color: var(--text); -gtk-icon-size: 16px; }
+.sftp-follow button:hover { background: var(--hover); }
+.sftp-hint, .sftp-message { margin: 2px 8px 6px; padding: 6px 8px; border-radius: 5px; background: var(--input); color: var(--text); font-size: 11.5px; }
+.sftp-hint button { min-height: 22px; padding: 0 8px; font-weight: normal; }
+/* Level with the rows below: 9 px and the 3 px inside a header button are
+   the 6 px of the list and the 6 px inside a row; two times 3 px between
+   two headers are the 6 px between two columns of a row. */
+.sftp-header { margin: 0 9px; border-bottom: 1px solid var(--border); }
+.sftp-header button.size-head { min-width: 56px; }
+.sftp-header button.date-head { min-width: 48px; }
+.sftp-header button { min-height: 20px; padding: 0 3px; background: none; box-shadow: none; border-radius: 3px; color: var(--text-dim); font-size: 11px; font-weight: normal; }
+.sftp-header button:hover { background: var(--hover); }
+.sftp-list { background: none; padding: 0 6px; }
+.sftp-list .size, .sftp-list .date { color: var(--text-dim); font-size: 11.5px; }
+.sftp-list .size { min-width: 56px; font-feature-settings: "tnum"; }
+.sftp-list .date { min-width: 48px; }
+
+.sftp-transfers { margin: 6px 8px 8px; padding: 8px 10px; border-radius: 5px; background: var(--input); color: var(--text); }
+.sftp-transfers .detail { color: var(--text-dim); font-size: 11.5px; }
+.sftp-transfers progressbar trough, .sftp-transfers progressbar progress { min-height: 4px; border-radius: 2px; }
+.sftp-transfers progressbar progress { background: var(--accent); }
+.sftp-transfers button { min-height: 20px; min-width: 20px; padding: 0 4px; background: none; box-shadow: none; color: var(--text-dim); }
+.sftp-transfers button:hover { background: var(--hover); color: var(--text); }
+
+/* Two columns of an SFTP or FTP tab */
+.files-view { background: var(--ground); }
+.files-column { background: var(--panel); }
+.files-heading { margin: 6px 10px 4px; color: var(--text-dim); font-size: 11px; letter-spacing: 0.6px; font-weight: bold; }
+.files-arrows { margin: 0 4px; }
+.files-arrows button { min-height: 28px; min-width: 28px; color: var(--text); background: var(--panel); border-radius: 50%; }
+.files-arrows button:hover { background: var(--hover); color: var(--accent); }
+.files-transfers { border-top: 1px solid var(--border); background: var(--panel); padding: 2px 8px; }
+.files-transfers > box > title { min-height: 24px; color: var(--text-dim); }
+.files-transfers .sftp-transfers { margin: 2px 0 6px; }
+.transfer-list { background: none; }
+.transfer-row .direction { color: var(--text-dim); min-width: 96px; }
+.transfer-row progressbar trough, .transfer-row progressbar progress { min-height: 4px; border-radius: 2px; }
+.transfer-row progressbar progress { background: var(--accent); }
+
+/* Tabs */
+.tab-strip { background: var(--ground); border-bottom: 1px solid var(--border); padding: 4px 6px 0; min-height: 30px; }
+.tab { background: var(--panel); border-radius: 5px 5px 0 0; margin-right: 2px; padding: 0 4px 0 8px; min-height: 24px; border-top: 3px solid transparent; color: var(--text-dim); }
+.tab:hover { background: var(--hover); }
+.tab.active { background: var(--content); border-top-color: var(--accent); color: var(--text); min-height: 26px; }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tab.split { border-top-color: var(--text-dim); color: var(--text); }
+.split-pane { border: 0 solid var(--border); }
+paned.horizontal > .split-pane { border-left-width: 1px; }
+paned.vertical > .split-pane { border-top-width: 1px; }
+/* The strip is a scrolled window: its box lies in a viewport. */
+.tab button, .tab-strip button.new-tab { min-height: 20px; min-width: 20px; padding: 0; background: none; box-shadow: none; color: inherit; }
+.tab-strip button.new-tab { margin: 0 0 2px 2px; }
+.tab button:hover, .tab-strip button.new-tab:hover { background: var(--selected); }
+.light .tab.active { background: var(--panel); }
+.content { background: var(--content); }
+vte-terminal { padding: 6px 10px; }
+
+/* RDP */
+.rdp-bar { background: var(--panel); border-bottom: 1px solid var(--border); padding: 2px 6px; }
+.rdp-bar button { min-height: 24px; padding: 0 10px; background: none; box-shadow: none; color: var(--text); font-weight: normal; }
+.rdp-bar button:hover { background: var(--hover); }
+
+/* Status bar */
+.status-bar { background: var(--panel); border-top: 1px solid var(--border); min-height: 24px; padding: 0 8px; font-size: 11.5px; color: var(--text-dim); }
+.status-bar .target { color: var(--text); }
+/* Fields of the status bar, each on a ground of its own. */
+.status-bar .status-field { background: var(--ground); border: 1px solid var(--border); border-radius: 4px; padding: 0 7px; min-height: 18px; }
+.light .status-bar .status-field { background: var(--content); }
+.forward-add { padding: 6px 12px; }
+.tab.activity { color: var(--accent); font-weight: bold; }
+.terminal-bar { padding: 4px 8px; background: var(--panel); border-top: 1px solid var(--border); }
+.terminal-bar.recording { border-top: none; border-bottom: 1px solid var(--border); }
+.multiexec-band { background: #c2410c; color: #ffffff; font-weight: bold; padding: 6px 10px; }
+.multiexec-band button { color: #ffffff; background: rgba(0, 0, 0, 0.25); }
+.tab.multi { border-top-color: #f97316; color: #f97316; }
+.tab.multi.active { border-top-width: 5px; font-weight: bold; }
+.terminal-bar.multi { background: #c2410c; color: #ffffff; border-top: none; }
+.multiexec { border: 2px solid #c2410c; }
+
+/* Session dialog */
+.kind-tiles > button.kind-tile { padding: 8px 4px; min-height: 64px; border-radius: 8px; }
+.kind-tiles > button.kind-tile:checked { background: var(--accent); color: var(--accent-text); }
+.kind-tiles > button.kind-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dialog-buttons { padding: 8px 12px; }
+.session-dialog { padding: 12px 16px; }
+/* Basic settings and tabs: framed blocks on the panel ground. */
+.dialog-block { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.dialog-block-heading { font-weight: bold; margin-bottom: 2px; }
+/* A label at the top of a field of several lines, level with its first:
+   fields and buttons are 28 px high, a switch 26 px. */
+.form-label.wide { margin-top: 5px; }
+.form-label.over-switch { margin-top: 4px; }
+.form-note { font-size: 11px; }
+/* Buttons in the forms as high as the fields; those at the bottom and the
+   tabs as high as the buttons of the window. */
+.form button, .forward-add button { min-height: 26px; min-width: 26px; padding: 0 6px; }
+.dialog-buttons button { min-height: 28px; padding: 0 14px; }
+/* libadwaita gives the switcher itself 34 px. */
+.session-dialog viewswitcher { min-height: 28px; }
+.session-dialog viewswitcher button { min-height: 28px; }
+/* A button joined to a field: as high as the field with its border. */
+.form .linked > button { border: 1px solid var(--input-border); }
+.kind-hint { margin-left: 12px; }
+/* A transfer list without transfers: one line. */
+.empty-line { padding: 6px 12px; color: var(--text-dim); }
+
+/* Start page */
+.tab.home-tab { padding: 0 9px; }
+.home { padding: 24px 16px; }
+.home-heading { color: var(--text-dim); font-weight: bold; font-size: 11px; letter-spacing: 0.6px; margin-top: 10px; }
+.quick-connect.home-quick { padding: 0; background: none; border: none; }
+.home-actions button, .home-imports button { min-height: 28px; padding: 0 12px; font-weight: normal; }
+.recent-tiles > flowboxchild { padding: 0; }
+button.recent-tile { padding: 10px 6px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); color: var(--text); font-weight: normal; }
+button.recent-tile:hover { background: var(--hover); }
+button.recent-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.recent-tile .detail { color: var(--text-dim); font-size: 11px; font-family: monospace; }

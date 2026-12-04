@@ -1,0 +1,586 @@
+//! User settings in ~/.config/lotse/settings.toml, which Lotse manages itself.
+
+use std::path::{Path, PathBuf};
+
+use crate::document::{self, Lines, Problem, Step};
+use crate::i18n::gettext;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Scheme {
+    #[default]
+    Dark,
+    System,
+    Light,
+}
+
+impl Scheme {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::System => "system",
+            Self::Light => "light",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Dark, Self::System, Self::Light]
+            .into_iter()
+            .find(|s| s.name() == name)
+    }
+}
+
+/// Which buttons the window shows in its title bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WindowButtons {
+    /// What the desktop says: GNOME shows "close" alone.
+    #[default]
+    System,
+    /// Always minimize, maximize and close.
+    All,
+}
+
+impl WindowButtons {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::All => "all",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::System, Self::All]
+            .into_iter()
+            .find(|s| s.name() == name)
+    }
+
+    /// The layout for GTK ("left side:right side"), or none for the system's.
+    pub fn layout(self) -> Option<&'static str> {
+        match self {
+            Self::System => None,
+            Self::All => Some(":minimize,maximize,close"),
+        }
+    }
+}
+
+/// How the toolbar under the title bar is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Toolbar {
+    /// Symbols of 32 pixels above their text.
+    #[default]
+    Large,
+    /// Symbols of 16 pixels beside their text, in a low row.
+    Compact,
+}
+
+impl Toolbar {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Large => "large",
+            Self::Compact => "compact",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Large, Self::Compact]
+            .into_iter()
+            .find(|s| s.name() == name)
+    }
+}
+
+/// The colors of the terminals.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TerminalColors {
+    #[default]
+    Dark,
+    Light,
+    SolarizedDark,
+    SolarizedLight,
+}
+
+impl TerminalColors {
+    pub const ALL: [Self; 4] = [
+        Self::Dark,
+        Self::Light,
+        Self::SolarizedDark,
+        Self::SolarizedLight,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::SolarizedDark => "solarized-dark",
+            Self::SolarizedLight => "solarized-light",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
+
+/// The font of the terminals unless the user chooses one.
+pub const TERMINAL_FONT: &str = "Monospace 11";
+/// Longest description of a font.
+const MAX_FONT: usize = 200;
+
+/// A font description as Pango reads it ("Family Size"). Pango takes anything,
+/// so only what cannot be meant is refused.
+pub fn valid_font(font: &str) -> bool {
+    !font.trim().is_empty() && font.len() <= MAX_FONT && !font.contains(char::is_control)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub scheme: Scheme,
+    pub show_ssh_hosts: bool,
+    pub window_buttons: WindowButtons,
+    pub terminal_colors: TerminalColors,
+    pub terminal_font: String,
+    /// The sidebar shows the files of an SSH tab once it is connected, and
+    /// the sessions for every other tab.
+    pub sftp_sidebar_auto: bool,
+    /// Where the divider of the two columns of a files tab was left, in
+    /// pixels from the left; `None` until it was moved.
+    pub files_divider: Option<i32>,
+    pub toolbar: Toolbar,
+    /// An SSH tab first shows where it goes, framed with "#".
+    pub connection_notice: bool,
+    /// SSH tabs show the load of their server; a session may say otherwise.
+    pub server_load: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            scheme: Scheme::default(),
+            show_ssh_hosts: false,
+            window_buttons: WindowButtons::default(),
+            terminal_colors: TerminalColors::default(),
+            terminal_font: TERMINAL_FONT.to_owned(),
+            sftp_sidebar_auto: true,
+            files_divider: None,
+            toolbar: Toolbar::default(),
+            connection_notice: true,
+            server_load: false,
+        }
+    }
+}
+
+fn file(config_dir: &Path) -> PathBuf {
+    config_dir.join("lotse/settings.toml")
+}
+
+const HEADER: &str = "# Settings of Lotse. Change them here or in the program; comments stay.\n";
+
+/// The name the user chose for this key; the others are written with dashes.
+const SFTP_SIDEBAR_AUTO: &str = "sftp_sidebar_auto";
+/// One word, as the user named it.
+const TOOLBAR: &str = "toolbar";
+const CONNECTION_NOTICE: &str = "connection-notice";
+const SERVER_LOAD: &str = "server-load";
+
+/// More than any screen is wide.
+const MAX_DIVIDER: i32 = 100_000;
+
+/// A missing file yields the defaults, and so do missing or invalid values
+/// (see `problems`). A file that cannot be read or parsed is an error with its
+/// line, so that it is not overwritten. Blocking.
+pub fn load(config_dir: &Path) -> Result<Settings, String> {
+    let path = file(config_dir);
+    let Some(text) = document::read(&path).map_err(|p| p.to_string())? else {
+        return Ok(Settings::default());
+    };
+    let table = document::parse(&path, &text).map_err(|p| p.to_string())?;
+    Ok(Settings {
+        scheme: table
+            .get("color-scheme")
+            .and_then(|v| v.as_str())
+            .and_then(Scheme::from_name)
+            .unwrap_or_default(),
+        show_ssh_hosts: table
+            .get("show-ssh-hosts")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_default(),
+        window_buttons: table
+            .get("window-buttons")
+            .and_then(|v| v.as_str())
+            .and_then(WindowButtons::from_name)
+            .unwrap_or_default(),
+        terminal_colors: table
+            .get("terminal-colors")
+            .and_then(|v| v.as_str())
+            .and_then(TerminalColors::from_name)
+            .unwrap_or_default(),
+        terminal_font: table
+            .get("terminal-font")
+            .and_then(|v| v.as_str())
+            .filter(|font| valid_font(font))
+            .unwrap_or(TERMINAL_FONT)
+            .to_owned(),
+        sftp_sidebar_auto: table
+            .get(SFTP_SIDEBAR_AUTO)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        files_divider: table
+            .get("files-divider")
+            .and_then(|v| v.as_integer())
+            .and_then(|v| i32::try_from(v).ok())
+            .filter(|v| (0..=MAX_DIVIDER).contains(v)),
+        toolbar: table
+            .get(TOOLBAR)
+            .and_then(|v| v.as_str())
+            .and_then(Toolbar::from_name)
+            .unwrap_or_default(),
+        connection_notice: table
+            .get(CONNECTION_NOTICE)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        server_load: table
+            .get(SERVER_LOAD)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    })
+}
+
+/// Values that are not understood and count as the default, with their lines.
+/// Empty for a file that cannot be read at all: `load` reports that. Blocking.
+pub fn problems(config_dir: &Path) -> Vec<String> {
+    let path = file(config_dir);
+    let Ok(Some(text)) = document::read(&path) else {
+        return Vec::new();
+    };
+    let Ok(table) = document::parse(&path, &text) else {
+        return Vec::new();
+    };
+    let lines = Lines::new(&text);
+    let mut problems = Vec::new();
+    let mut note = |key: &str, text: &str| {
+        let problem = Problem::new(&path, lines.line(&[Step::Key(key)]), text);
+        problems.push(problem.to_string());
+    };
+    if let Some(value) = table.get("color-scheme") {
+        if value.as_str().and_then(Scheme::from_name).is_none() {
+            note(
+                "color-scheme",
+                &gettext("\"color-scheme\" must be \"dark\", \"system\" or \"light\""),
+            );
+        }
+    }
+    if table.get("show-ssh-hosts").is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"show-ssh-hosts\" must be true or false");
+        note("show-ssh-hosts", &text);
+    }
+    if let Some(value) = table.get("window-buttons") {
+        if value.as_str().and_then(WindowButtons::from_name).is_none() {
+            let text = gettext("\"window-buttons\" must be \"system\" or \"all\"");
+            note("window-buttons", &text);
+        }
+    }
+    if let Some(value) = table.get("terminal-colors") {
+        if value.as_str().and_then(TerminalColors::from_name).is_none() {
+            let names: Vec<String> = TerminalColors::ALL
+                .iter()
+                .map(|colors| format!("\"{}\"", colors.name()))
+                .collect();
+            let text = gettext("\"terminal-colors\" must be one of {names}");
+            note(
+                "terminal-colors",
+                &text.replace("{names}", &names.join(", ")),
+            );
+        }
+    }
+    if let Some(value) = table.get("terminal-font") {
+        if !value.as_str().is_some_and(valid_font) {
+            let text = gettext("\"terminal-font\" must be a font such as \"Monospace 11\"");
+            note("terminal-font", &text);
+        }
+    }
+    if let Some(value) = table.get("files-divider") {
+        let usable = value
+            .as_integer()
+            .is_some_and(|v| (0..=i64::from(MAX_DIVIDER)).contains(&v));
+        if !usable {
+            let text = gettext("\"files-divider\" must be a number of pixels");
+            note("files-divider", &text);
+        }
+    }
+    if let Some(value) = table.get(TOOLBAR) {
+        if value.as_str().and_then(Toolbar::from_name).is_none() {
+            let text = gettext("\"toolbar\" must be \"large\" or \"compact\"");
+            note(TOOLBAR, &text);
+        }
+    }
+    if table.get(SERVER_LOAD).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"server-load\" must be true or false");
+        note(SERVER_LOAD, &text);
+    }
+    if table.get(CONNECTION_NOTICE).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"connection-notice\" must be true or false");
+        note(CONNECTION_NOTICE, &text);
+    }
+    if table.get(SFTP_SIDEBAR_AUTO).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"sftp_sidebar_auto\" must be true or false");
+        note(SFTP_SIDEBAR_AUTO, &text);
+    }
+    problems
+}
+
+/// Writes the settings into the file as it is now: other keys, comments and
+/// the order stay. Blocking.
+pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
+    let edit = |document: &mut toml_edit::DocumentMut| {
+        let table = document.as_table_mut();
+        document::set(table, "color-scheme", settings.scheme.name());
+        document::set(table, "show-ssh-hosts", settings.show_ssh_hosts);
+        // Newer settings are written once they are not the default.
+        let buttons = settings.window_buttons;
+        if buttons != WindowButtons::default() || table.contains_key("window-buttons") {
+            document::set(table, "window-buttons", buttons.name());
+        }
+        let colors = settings.terminal_colors;
+        if colors != TerminalColors::default() || table.contains_key("terminal-colors") {
+            document::set(table, "terminal-colors", colors.name());
+        }
+        let font = settings.terminal_font.as_str();
+        if font != TERMINAL_FONT || table.contains_key("terminal-font") {
+            document::set(table, "terminal-font", font);
+        }
+        let auto = settings.sftp_sidebar_auto;
+        if !auto || table.contains_key(SFTP_SIDEBAR_AUTO) {
+            document::set(table, SFTP_SIDEBAR_AUTO, auto);
+        }
+        if let Some(divider) = settings.files_divider {
+            document::set(table, "files-divider", i64::from(divider));
+        }
+        let toolbar = settings.toolbar;
+        if toolbar != Toolbar::default() || table.contains_key(TOOLBAR) {
+            document::set(table, TOOLBAR, toolbar.name());
+        }
+        let notice = settings.connection_notice;
+        if !notice || table.contains_key(CONNECTION_NOTICE) {
+            document::set(table, CONNECTION_NOTICE, notice);
+        }
+        let load = settings.server_load;
+        if load || table.contains_key(SERVER_LOAD) {
+            document::set(table, SERVER_LOAD, load);
+        }
+        Ok(())
+    };
+    document::update(&file(config_dir), false, HEADER, edit)
+        .map(|_| ())
+        .map_err(|problem| problem.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn the_server_load_is_off_until_switched_on() {
+        let dir = std::env::temp_dir().join(format!("lotse-set-load-{}", std::process::id()));
+        assert!(!load(&dir).expect("load").server_load);
+        let on = Settings {
+            server_load: true,
+            ..Settings::default()
+        };
+        save(&dir, &on).expect("save");
+        let text = fs::read_to_string(file(&dir)).expect("read");
+        assert!(text.contains("server-load = true"), "{text}");
+        assert!(load(&dir).expect("load").server_load);
+        fs::write(file(&dir), "server-load = 1\n").expect("write");
+        assert!(!load(&dir).expect("load").server_load);
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("server-load"),
+            "{problems:?}"
+        );
+        fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn the_connection_notice_is_on_until_switched_off() {
+        let dir = std::env::temp_dir().join(format!("lotse-set-notice-{}", std::process::id()));
+        assert!(load(&dir).expect("load").connection_notice);
+        let off = Settings {
+            connection_notice: false,
+            ..Settings::default()
+        };
+        save(&dir, &off).expect("save");
+        let text = fs::read_to_string(file(&dir)).expect("read");
+        assert!(text.contains("connection-notice = false"), "{text}");
+        assert!(!load(&dir).expect("load").connection_notice);
+        fs::write(file(&dir), "connection-notice = 'no'\n").expect("write");
+        assert!(load(&dir).expect("load").connection_notice);
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("connection-notice"),
+            "{problems:?}"
+        );
+        fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn round_trip_and_defaults() {
+        let dir = std::env::temp_dir().join(format!("lotse-set-{}", std::process::id()));
+        assert_eq!(load(&dir), Ok(Settings::default()));
+        let settings = Settings {
+            scheme: Scheme::Light,
+            show_ssh_hosts: true,
+            ..Settings::default()
+        };
+        save(&dir, &settings).expect("save");
+        assert_eq!(load(&dir), Ok(settings.clone()));
+        // A setting that is the default is not written until it is changed,
+        // and stays in the file from then on.
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text().contains("window-buttons"));
+        let all = Settings {
+            window_buttons: WindowButtons::All,
+            ..settings.clone()
+        };
+        save(&dir, &all).expect("save");
+        assert!(text().ends_with("window-buttons = \"all\"\n"));
+        assert_eq!(load(&dir), Ok(all.clone()));
+        save(&dir, &settings).expect("save");
+        assert!(text().ends_with("window-buttons = \"system\"\n"));
+        fs::write(file(&dir), "window-buttons = 'most'\n").expect("write");
+        assert_eq!(load(&dir), Ok(Settings::default()));
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains(":1: "),
+            "{problems:?}"
+        );
+        assert_eq!(
+            WindowButtons::All.layout(),
+            Some(":minimize,maximize,close")
+        );
+        assert_eq!(WindowButtons::System.layout(), None);
+        // The look of the terminals, the same way.
+        let _ = fs::remove_file(file(&dir));
+        save(&dir, &settings).expect("save");
+        assert!(!text().contains("terminal"));
+        let look = Settings {
+            terminal_colors: TerminalColors::SolarizedLight,
+            terminal_font: "DejaVu Sans Mono 13".into(),
+            ..settings.clone()
+        };
+        save(&dir, &look).expect("save");
+        let end =
+            "terminal-colors = \"solarized-light\"\nterminal-font = \"DejaVu Sans Mono 13\"\n";
+        assert!(text().ends_with(end), "{}", text());
+        assert_eq!(load(&dir), Ok(look));
+        fs::write(file(&dir), "terminal-colors = 'pink'\nterminal-font = ''\n").expect("write");
+        assert_eq!(load(&dir), Ok(Settings::default()));
+        let problems = super::problems(&dir);
+        assert!(
+            problems.len() == 2 && problems[1].contains(":2: "),
+            "{problems:?}"
+        );
+        assert!(!valid_font("a\nb") && !valid_font(&"x".repeat(201)) && valid_font("Hack 10"));
+        fs::write(file(&dir), "color-scheme = 7\nshow-ssh-hosts = 'x'\n").expect("write");
+        assert_eq!(load(&dir), Ok(Settings::default()));
+        // The sidebar that follows the tab: on unless switched off.
+        let _ = fs::remove_file(file(&dir));
+        save(&dir, &settings).expect("save");
+        assert!(!text().contains("sftp_sidebar_auto"));
+        let manual = Settings {
+            sftp_sidebar_auto: false,
+            ..settings.clone()
+        };
+        save(&dir, &manual).expect("save");
+        assert!(
+            text().ends_with("sftp_sidebar_auto = false\n"),
+            "{}",
+            text()
+        );
+        assert_eq!(load(&dir), Ok(manual));
+        save(&dir, &settings).expect("save");
+        assert!(text().ends_with("sftp_sidebar_auto = true\n"));
+        // The divider of the files tabs: only once it was moved.
+        assert!(!text().contains("files-divider"));
+        let moved = Settings {
+            files_divider: Some(512),
+            ..settings.clone()
+        };
+        save(&dir, &moved).expect("save");
+        assert!(text().ends_with("files-divider = 512\n"), "{}", text());
+        assert_eq!(load(&dir), Ok(moved));
+        for bad in ["-1", "'x'", "100001"] {
+            fs::write(file(&dir), format!("files-divider = {bad}\n")).expect("write");
+            assert_eq!(load(&dir), Ok(Settings::default()));
+            assert_eq!(super::problems(&dir).len(), 1, "{bad}");
+        }
+        // The toolbar: large unless it is made compact.
+        let _ = fs::remove_file(file(&dir));
+        save(&dir, &settings).expect("save");
+        assert!(!text().contains("toolbar"));
+        let compact = Settings {
+            toolbar: Toolbar::Compact,
+            ..settings.clone()
+        };
+        save(&dir, &compact).expect("save");
+        assert!(text().ends_with("toolbar = \"compact\"\n"), "{}", text());
+        assert_eq!(load(&dir), Ok(compact));
+        save(&dir, &settings).expect("save");
+        assert!(text().ends_with("toolbar = \"large\"\n"), "{}", text());
+        fs::write(file(&dir), "toolbar = 'huge'\n").expect("write");
+        assert_eq!(load(&dir), Ok(Settings::default()));
+        let problems = super::problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("\"toolbar\""),
+            "{problems:?}"
+        );
+        fs::write(file(&dir), "sftp_sidebar_auto = 'no'\n").expect("write");
+        assert_eq!(load(&dir), Ok(Settings::default()));
+        let problems = super::problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("sftp_sidebar_auto"),
+            "{problems:?}"
+        );
+        fs::write(file(&dir), "not toml").expect("write");
+        assert!(load(&dir).is_err());
+        fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn saving_keeps_what_the_user_wrote() {
+        let dir = std::env::temp_dir().join(format!("lotse-set-keep-{}", std::process::id()));
+        fs::create_dir_all(dir.join("lotse")).expect("dir");
+        let text =
+            "# my notes\nshow-ssh-hosts = false # not yet\n\ncolor-scheme = 'light'\nother = 1\n";
+        fs::write(file(&dir), text).expect("write");
+        assert_eq!(problems(&dir), Vec::<String>::new());
+        let settings = Settings {
+            scheme: Scheme::Light,
+            show_ssh_hosts: true,
+            ..Settings::default()
+        };
+        save(&dir, &settings).expect("save");
+        let new = fs::read_to_string(file(&dir)).expect("read");
+        assert_eq!(new, text.replace("false # not yet", "true # not yet"));
+        // What is not understood is named with its line, and a broken file is
+        // neither read nor written.
+        fs::write(
+            file(&dir),
+            "# x\ncolor-scheme = 7\n\nshow-ssh-hosts = 'x'\n",
+        )
+        .expect("write");
+        let found = problems(&dir);
+        let name = file(&dir).display().to_string();
+        assert_eq!(found.len(), 2);
+        assert!(found[0].starts_with(&format!("{name}:2: ")), "{found:?}");
+        assert!(found[1].starts_with(&format!("{name}:4: ")), "{found:?}");
+        fs::write(file(&dir), "a = 1\nb = \n").expect("write");
+        let error = load(&dir).expect_err("broken");
+        assert!(error.starts_with(&format!("{name}:2: ")), "{error}");
+        let error = save(&dir, &settings).expect_err("broken");
+        assert!(error.starts_with(&format!("{name}:2: ")), "{error}");
+        assert_eq!(
+            fs::read_to_string(file(&dir)).expect("read"),
+            "a = 1\nb = \n"
+        );
+        fs::remove_dir_all(&dir).expect("cleanup");
+    }
+}

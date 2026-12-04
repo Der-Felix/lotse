@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: four tiles. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<rect x="3" y="3" width="12" height="12" rx="2.5" fill="#178a8a"/>
+  <rect x="17" y="3" width="12" height="12" rx="2.5" fill="#3cbcbc"/>
+  <rect x="3" y="17" width="12" height="12" rx="2.5" fill="#3cbcbc"/>
+  <rect x="17" y="17" width="12" height="12" rx="2.5" fill="#178a8a"/>
+</svg>

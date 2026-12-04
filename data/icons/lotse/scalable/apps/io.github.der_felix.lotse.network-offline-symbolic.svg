@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a cable cut by a line. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M0 7.25h4.5v1.5H0zm11.5 0H16v1.5h-4.5z" fill="#222222"/>
+  <path d="M5.13 13.4 9.9 1.9l1.38.57-4.77 11.5z" fill="#222222"/>
+</svg>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse app icon: a compass rose over a terminal prompt.
+     Copyright 2026 Felix. License: GPL-3.0-or-later. Written by hand. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Terminal: lower edge, body, screen -->
+  <rect x="12" y="24" width="104" height="88" rx="12" fill="#1a3f66"/>
+  <rect x="12" y="18" width="104" height="88" rx="12" fill="#3584e4"/>
+  <rect x="19" y="25" width="90" height="74" rx="6" fill="#10233a"/>
+  <!-- Prompt -->
+  <path d="M30 62l13 12-13 12" fill="none" stroke="#f6f5f4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M52 87h20" fill="none" stroke="#f6f5f4" stroke-width="7" stroke-linecap="round"/>
+  <!-- Compass rose -->
+  <circle cx="82" cy="56" r="23" fill="#1a3f66" stroke="#99c1f1" stroke-width="4"/>
+  <path d="M82 56l-12-12 14.5 4.5zM82 56l12-12-4.5 14.5zM82 56l12 12-14.5-4.5zM82 56l-12 12 4.5-14.5z" fill="#62a0ea"/>
+  <path d="M82 37l5.5 19h-11z" fill="#f5c211"/>
+  <path d="M82 75l5.5-19h-11z" fill="#f6f5f4"/>
+  <path d="M63 56l19-5.5v11z" fill="#deddda"/>
+  <path d="M101 56l-19-5.5v11z" fill="#deddda"/>
+  <circle cx="82" cy="56" r="3" fill="#10233a"/>
+</svg>

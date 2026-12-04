@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a page with a plus. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M2 1h6.5L12 4.5V15H2z" fill="#3d6fd0"/>
+  <path d="M3.25 2.25H8v3.5h2.75v8H3.25z" fill="#eaf0fa"/>
+
+  <circle cx="12" cy="12" r="4" fill="#3b8f52"/>
+  <path d="M11.25 9.75h1.5v1.5h1.5v1.5h-1.5v1.5h-1.5v-1.5h-1.5v-1.5h1.5z" fill="#ffffff"/>
+</svg>

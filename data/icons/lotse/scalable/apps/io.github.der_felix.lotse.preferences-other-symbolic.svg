@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: three sliders. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1 3.25h14v1.5H1zm0 4h14v1.5H1zm0 4h14v1.5H1z" fill="#222222"/>
+  <path d="M9 1.5h2.5v4.5H9zM4 5.5h2.5V10H4zm6 4h2.5V14H10z" fill="#222222"/>
+</svg>

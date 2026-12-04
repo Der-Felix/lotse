@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a cross in a circle. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zM5.4 4.34 8 6.94l2.6-2.6 1.06 1.06L9.06 8l2.6 2.6-1.06 1.06L8 9.06l-2.6 2.6-1.06-1.06L6.94 8l-2.6-2.6z" fill="#222222" fill-rule="evenodd"/>
+</svg>

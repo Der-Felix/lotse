@@ -1,0 +1,16 @@
+/target
+/vendor
+/builddir
+/build
+/_build
+*.mo
+*.gresource
+/.claude/settings.local.json
+/debian/.debhelper
+/debian/cargo_home
+/debian/files
+/debian/lotse
+/debian/*.substvars
+/debian/*.log
+/debian/debhelper-build-stamp
+__pycache__/

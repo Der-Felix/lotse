@@ -1,0 +1,11368 @@
+//! Main window: toolbar, quick-connect row, sidebar, tabs and status bar.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+
+use crate::export_dialog::ExportDialog;
+use crate::extras::Extras;
+use crate::files_view::FilesView;
+use crate::forwards;
+use crate::ftp_tab::{FtpTab, State as FtpState};
+use crate::gateway_link;
+use crate::helpers::{Check, KeyDialog, check_dialog, show_public_key};
+use crate::home::Home;
+use crate::i18n::gettext;
+use crate::import_dialog::{self, ImportDialog, Source as ImportSource};
+use crate::io;
+use crate::multi_exec::{Band, Chooser};
+use crate::new_session::NewSessionDialog;
+use crate::plain::{Ftp, Link, Plain};
+use crate::platform::{self, paths};
+use crate::rail::{self, Rail};
+use crate::rdp::profile::{self, Profile};
+use crate::rdp::tab::RdpTab;
+use crate::sessions::Host;
+use crate::settings::{self, Scheme, Settings, Toolbar as ToolbarSize, WindowButtons};
+use crate::sftp_browser::SftpBrowser;
+use crate::sidebar::{self, SessionList};
+use crate::sidebar::{Request, Selected};
+use crate::split::{self, Split};
+use crate::ssh::{self, Endpoint, Target};
+use crate::ssh_config::printable;
+use crate::ssh_masters::{self, Found};
+use crate::store::{NewSession, Saved};
+use crate::suggest::Suggestions;
+use crate::tabstrip::{Kind, TabStrip};
+use crate::terminal::{Command, Terminal};
+use crate::terminal::{Look, Source};
+use crate::terminal_log::{self, Log};
+use crate::terminal_settings::TerminalSettings;
+use crate::terminal_view::{self, TerminalView};
+use crate::theme;
+use crate::toolbar::{self, Toolbar};
+use crate::tree_actions;
+use crate::tunnel_dialog::TunnelDialog;
+use lotse_core::gateway::Gateway;
+use lotse_core::helpers;
+
+thread_local! {
+    /// Not an action of the window: these can be activated from outside.
+    static WINDOWS: RefCell<Vec<Weak<MainWindow>>> = RefCell::default();
+    /// A signal asked for the end.
+    static ENDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Shows the window, or opens one unless the program is about to end.
+pub fn activate(app: &adw::Application) {
+    match app.active_window() {
+        Some(window) => window.present(),
+        None if ENDING.get() => {}
+        None => MainWindow::new(app).present(),
+    }
+}
+
+/// The option that opens a session by its name.
+pub const CONNECT_OPTION: &str = "connect";
+
+/// In the process that was started, before it hands over to the running
+/// program: whether `--connect` names a session. Nothing is shown yet, so
+/// reading the files here blocks no window.
+pub fn local_options(options: &glib::VariantDict) -> std::ops::ControlFlow<glib::ExitCode> {
+    use std::ops::ControlFlow;
+    let Ok(Some(name)) = options.lookup::<String>(CONNECT_OPTION) else {
+        return ControlFlow::Continue(());
+    };
+    let tree = crate::sessions::load(&paths().home(), &paths().config());
+    if tree.host_named(&name).is_some() {
+        return ControlFlow::Continue(());
+    }
+    let text =
+        gettext("lotse: there is no session named “{name}”.").replace("{name}", &printable(&name));
+    eprintln!("{text}");
+    ControlFlow::Break(glib::ExitCode::FAILURE)
+}
+
+/// In the running program: opens the window, and the session that
+/// `--connect` names.
+pub fn command_line(app: &adw::Application, line: &gio::ApplicationCommandLine) -> glib::ExitCode {
+    activate(app);
+    let name = line.options_dict().lookup::<String>(CONNECT_OPTION);
+    if let Ok(Some(name)) = name {
+        let window = app.active_window();
+        let this = WINDOWS.with_borrow(|all| {
+            all.iter()
+                .filter_map(Weak::upgrade)
+                .find(|w| window.as_ref() == Some(w.window.upcast_ref()))
+        });
+        if let Some(this) = this {
+            this.connect_by_name(name);
+        }
+    }
+    glib::ExitCode::SUCCESS
+}
+
+/// Application-wide setup: stylesheet and keyboard shortcuts.
+pub fn startup(app: &adw::Application) {
+    // Not in tests, which share one folder.
+    #[cfg(not(test))]
+    crate::sftp_browser::clear_drag_cache();
+    crate::opened::clear_left();
+    theme::install();
+    theme::apply_scheme(Scheme::default());
+    platform::watch_end_signals(move || {
+        ENDING.set(true);
+        for this in WINDOWS.take().iter().filter_map(Weak::upgrade) {
+            // Not a close request: that only closes a dialog, if there is one.
+            this.tear_down();
+            this.window.destroy();
+        }
+    });
+    for (action, keys, _) in toolbar::shortcuts() {
+        app.set_accels_for_action(action, &[keys]);
+    }
+}
+
+/// The tools for what is selected in the tree.
+#[derive(Debug, Clone, Copy)]
+enum Tool {
+    Ping,
+    Port,
+    Folder,
+    FolderSymbol,
+}
+
+/// From this many sessions on, opening a folder asks first.
+const MANY_SESSIONS: usize = 10;
+/// Recordings of one session that may start in the same second.
+const MAX_NUMBERED: u32 = 100;
+
+/// Where the output of a terminal is recorded.
+enum Place {
+    /// A file the user chose.
+    File(PathBuf),
+    /// The folder of a session, with its name and the time of the start.
+    Folder(PathBuf, String, String),
+}
+
+/// The first of `base`, `base (2)`, `base (3)`, ... that is not `taken`.
+fn unique_title(base: &str, taken: &[String]) -> String {
+    let mut title = base.to_owned();
+    let mut number = 2;
+    while taken.contains(&title) {
+        title = format!("{base} ({number})");
+        number += 1;
+    }
+    title
+}
+
+/// What the window knows about one tab.
+struct Session {
+    page: adw::TabPage,
+    /// Alias or address for SSH tabs, key of the profile for RDP tabs, used for
+    /// the dots in the tree.
+    alias: Option<String>,
+    /// Text for the status bar.
+    label: String,
+    running: Cell<bool>,
+    /// Whether the shared connection of an SSH tab answered when it was last
+    /// asked. `None` where that cannot be asked: the process then stands for it.
+    connected: Cell<Option<bool>>,
+    rdp: Option<Rc<RdpTab>>,
+    terminal: Option<Rc<dyn Terminal>>,
+    /// What a terminal tab shows around its terminal.
+    view: Option<Rc<TerminalView>>,
+    /// What runs in the terminal, to start it again.
+    command: Option<Command>,
+    /// Of an SSH tab, in `masters`.
+    master: Option<u64>,
+    /// The SFTP browser of an SSH tab, once it was shown, or the content of
+    /// an SFTP tab.
+    browser: RefCell<Option<SftpBrowser>>,
+    kind: Kind,
+    /// Of an SFTP tab: its login terminal and its files.
+    files: Option<gtk::Stack>,
+    /// Of an SFTP tab: the two columns of its files. Held so that they live
+    /// as long as the tab; their widgets hold them weakly only.
+    #[cfg_attr(not(test), allow(dead_code))]
+    files_view: Option<Rc<FilesView>>,
+    /// Of an FTP or FTPS tab.
+    ftp: Option<Rc<FtpTab>>,
+    /// The user chose "Sessions" in the sidebar for this tab; it stays so.
+    sessions_chosen: Cell<bool>,
+    /// The sidebar has turned to the files of this connection once; again
+    /// only after the connection was lost.
+    files_offered: Cell<bool>,
+    /// What the stored session says about its terminal and its files.
+    extras: Extras,
+    /// SSH and SFTP: where ssh connects to, as its configuration says.
+    endpoint: RefCell<Option<Endpoint>>,
+    /// Since when the connection stands, for the status bar.
+    since: Cell<Option<Instant>>,
+    /// The shared connection answered once.
+    was_up: Cell<bool>,
+    /// SSH: the notice shown before ssh starts, shown again when it starts
+    /// again in the same tab.
+    notice: RefCell<Option<String>>,
+    /// SSH: the load of the server, as far as it was asked.
+    load: RefCell<LoadState>,
+    /// RDP and VNC: the way through an SSH gateway.
+    gateway: Option<Rc<gateway_link::Link>>,
+}
+
+impl Session {
+    /// Whether the connection stands: the shared connection answers, or
+    /// where that cannot be asked, ssh runs.
+    fn is_up(&self) -> bool {
+        self.running.get() && self.connected.get() != Some(false)
+    }
+
+    /// Notes when the connection came up or went away.
+    fn note_up(&self) {
+        let up = self.is_up();
+        match (up, self.since.get()) {
+            (true, None) => self.since.set(Some(Instant::now())),
+            (false, Some(_)) => self.since.set(None),
+            _ => {}
+        }
+        if self.connected.get() == Some(true) {
+            self.was_up.set(true);
+        }
+    }
+
+    /// Whether this is an SSH tab, the only kind that has files to browse in
+    /// the sidebar.
+    fn is_ssh(&self) -> bool {
+        self.kind == Kind::Ssh
+    }
+
+    /// What the dots show. The ssh of an SFTP tab leaves once the shared
+    /// connection stands; that connection is what counts there.
+    fn shows_connected(&self) -> bool {
+        if self.kind == Kind::Sftp {
+            return self.connected.get() == Some(true);
+        }
+        self.running.get() && self.connected.get().unwrap_or(true)
+    }
+}
+
+/// How often shared connections are asked whether they are alive.
+const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+/// A connection that takes longer to answer counts as gone.
+const CHECK_TIME: Duration = Duration::from_secs(3);
+/// How often the load of the server of the selected SSH tab is asked.
+const LOAD_INTERVAL: Duration = Duration::from_secs(5);
+/// How long that may take.
+const LOAD_TIME: Duration = Duration::from_secs(4);
+
+type SettingsChange = Box<dyn Fn(&mut Settings)>;
+
+pub struct MainWindow {
+    window: adw::ApplicationWindow,
+    tabs: adw::TabView,
+    strip: TabStrip,
+    split: Split,
+    /// The start page, shown instead of the tabs when its tab is chosen.
+    home: Rc<Home>,
+    /// The tabs or the start page.
+    views: gtk::Stack,
+    /// Keys of the sessions opened last, newest first.
+    recent: RefCell<Vec<String>>,
+    /// The selected tab, remembered to know the one before it when it changes.
+    primary: RefCell<Option<adw::TabPage>>,
+    sidebar: gtk::Box,
+    side: Sidebar,
+    toolbar: Toolbar,
+    /// Tunneling, of the toolbar: only for SSH tabs.
+    tunnel_button: gtk::Button,
+    /// The orientation that the Split button turns on.
+    split_orientation: Cell<gtk::Orientation>,
+    quick_entry: gtk::Entry,
+    suggestions: Suggestions,
+    sessions: SessionList,
+    toasts: adw::ToastOverlay,
+    status_dot: gtk::Label,
+    status_target: gtk::Label,
+    status_details: gtk::Label,
+    /// How long the connection of an SSH tab stands.
+    status_time: gtk::Label,
+    /// SSH and SFTP: the user, and the tunnels that run.
+    status_user: gtk::Label,
+    status_tunnels: gtk::Label,
+    /// SSH, when switched on: CPU, memory, network and disk of the server.
+    status_load: [gtk::Label; 4],
+    status_count: gtk::Label,
+    /// Parts around the tab that are hidden in fullscreen.
+    chrome: Vec<gtk::Widget>,
+    sidebar_before: Cell<bool>,
+    /// Fullscreen was asked for by an RDP tab.
+    rdp_fullscreen: Cell<bool>,
+    open: RefCell<Vec<Rc<Session>>>,
+    /// Keeps this alive until the window closes.
+    keep_alive: RefCell<Option<Rc<Self>>>,
+    /// The shared connections are being asked whether they are alive.
+    checking: Cell<bool>,
+    settings: RefCell<Settings>,
+    /// Only to look at it; it belongs to the window that shows it.
+    paste_question: glib::WeakRef<adw::AlertDialog>,
+    /// The tabs whose terminals share their input, while MultiExec is on.
+    /// Never stored.
+    multi: RefCell<Vec<adw::TabPage>>,
+    multi_band: Band,
+    /// Only to look at it; the dialog keeps itself.
+    multi_chooser: RefCell<Weak<Chooser>>,
+    /// A paste is handed to the terminals; none of it is passed on as typed.
+    pasting: Cell<bool>,
+    /// Changes made before the settings file was read.
+    early_changes: RefCell<Option<Vec<SettingsChange>>>,
+    /// Set if the settings file is unusable; it is not overwritten then.
+    settings_locked: Cell<bool>,
+    /// The window buttons at both ends of the toolbar.
+    controls: [gtk::WindowControls; 2],
+    /// Only to look at them; they belong to the window that shows them.
+    tree_question: glib::WeakRef<adw::AlertDialog>,
+    session_dialog: RefCell<std::rc::Weak<NewSessionDialog>>,
+    key_dialog: RefCell<std::rc::Weak<KeyDialog>>,
+    /// The preview of an import and the choice of an export, while shown.
+    import_dialog: RefCell<std::rc::Weak<ImportDialog>>,
+    export_dialog: RefCell<std::rc::Weak<ExportDialog>>,
+    /// The answer of the key dialog, for the tests.
+    key_result: glib::WeakRef<adw::AlertDialog>,
+    #[cfg(test)]
+    messages: RefCell<Vec<String>>,
+    /// A save is running, and whether another one must follow.
+    saving: Cell<bool>,
+    unsaved: Cell<bool>,
+}
+
+impl MainWindow {
+    pub fn new(app: &adw::Application) -> Rc<Self> {
+        // Filled in below; widgets only need the window once it is running.
+        let weak: Rc<RefCell<Weak<Self>>> = Rc::default();
+        let call = {
+            let weak = weak.clone();
+            move |run: &dyn Fn(&Rc<Self>)| {
+                let this = weak.borrow().upgrade();
+                if let Some(this) = this {
+                    run(&this);
+                }
+            }
+        };
+
+        let tabs = adw::TabView::new();
+        // Leave Ctrl+Tab, Ctrl+Page Up and similar keys to terminal programs.
+        tabs.set_shortcuts(adw::TabViewShortcuts::empty());
+        tabs.set_vexpand(true);
+        let strip = TabStrip::new(&tabs, {
+            let call = call.clone();
+            move || call(&|this| this.open_local_terminal())
+        });
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.add_css_class("content");
+        content.append(strip.widget());
+        let split = Split::new(&tabs);
+        let home = Home::new(
+            {
+                let call = call.clone();
+                move |entry| {
+                    let entry = entry.clone();
+                    call(&|this| this.connect_typed(&entry));
+                }
+            },
+            {
+                let call = call.clone();
+                move |host| {
+                    let host = host.clone();
+                    call(&|this| this.open_host(&host));
+                }
+            },
+        );
+        let views = gtk::Stack::new();
+        views.set_vexpand(true);
+        views.add_named(split.widget(), Some("tabs"));
+        views.add_named(home.widget(), Some("home"));
+        content.append(&views);
+
+        let sessions = SessionList::new(
+            {
+                let call = call.clone();
+                move |host| {
+                    call(&|this| this.open_host(host));
+                }
+            },
+            {
+                let call = call.clone();
+                move || call(&|this| this.set_show_ssh_hosts(true))
+            },
+        );
+        let quick_entry = gtk::Entry::builder()
+            .placeholder_text(gettext("Quick connect…"))
+            .tooltip_text(gettext("user@host:port or rdp://host, then Enter"))
+            .hexpand(true)
+            .build();
+        let quick = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        quick.add_css_class("quick-connect");
+        quick.append(&quick_entry);
+        let side = build_sidebar(&sessions, &quick);
+        let sidebar = side.root.clone();
+        let paned = gtk::Paned::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .start_child(&sidebar)
+            .end_child(&content)
+            .resize_start_child(false)
+            .shrink_start_child(false)
+            .shrink_end_child(false)
+            .position(250)
+            .vexpand(true)
+            .build();
+
+        let suggestions = Suggestions::new(&quick_entry, {
+            let call = call.clone();
+            move |host| {
+                call(&|this| {
+                    this.clear_entry();
+                    match Profile::from_url(host) {
+                        Some(Ok(profile)) => this.open_rdp_url(profile),
+                        Some(Err(_)) => {}
+                        None => this.open_ssh(&Target::alias(host)),
+                    }
+                });
+            }
+        });
+
+        let status_dot = gtk::Label::builder()
+            .label("●")
+            .css_classes(["dot"])
+            .build();
+        let status_target = gtk::Label::builder()
+            .css_classes(["target"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .xalign(0.0)
+            .build();
+        let status_details = gtk::Label::builder()
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .margin_start(16)
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        let status_time = gtk::Label::builder().visible(false).build();
+        let status_user = gtk::Label::builder().visible(false).build();
+        let status_tunnels = gtk::Label::builder().visible(false).build();
+        let status_load: [gtk::Label; 4] =
+            std::array::from_fn(|_| gtk::Label::builder().visible(false).build());
+        let status_count = gtk::Label::new(None);
+        let status = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        status.add_css_class("status-bar");
+        // Fields, each set off with a ground of its own; a field is shown
+        // while its first part is.
+        let field = |parts: &[&gtk::Label], name: &str| {
+            let field = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+            field.add_css_class("status-field");
+            field.add_css_class(name);
+            field.set_valign(gtk::Align::Center);
+            for part in parts {
+                field.append(*part);
+            }
+            if let Some(first) = parts.first() {
+                first
+                    .bind_property("visible", &field, "visible")
+                    .sync_create()
+                    .build();
+            }
+            field
+        };
+        status.append(&field(&[&status_dot, &status_target], "status-host"));
+        status.append(&field(&[&status_user], "status-user"));
+        status.append(&field(&[&status_time], "status-time"));
+        status.append(&field(&[&status_tunnels], "status-tunnels"));
+        for (label, name) in status_load.iter().zip([
+            "status-cpu",
+            "status-memory",
+            "status-network",
+            "status-disk",
+        ]) {
+            status.append(&field(&[label], name));
+        }
+        status.append(&status_details);
+        status.append(&status_count);
+
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let (title, controls) = toolbar::title_bar();
+        let toolbar = Toolbar::new();
+        root.append(&title);
+        root.append(toolbar.widget());
+        let multi_band = Band::new();
+        root.append(multi_band.widget());
+        let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        body.set_vexpand(true);
+        body.append(&side.rail.root);
+        body.append(&paned);
+        root.append(&body);
+        root.append(&status);
+        let chrome = vec![
+            title.upcast(),
+            toolbar.widget().clone().upcast(),
+            side.rail.root.clone().upcast(),
+            strip.widget().clone().upcast(),
+            status.clone().upcast(),
+        ];
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&root));
+
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            .title("Lotse")
+            .default_width(1100)
+            .default_height(700)
+            .css_classes(["lotse"])
+            .content(&toasts)
+            .build();
+
+        let this = Rc::new(Self {
+            window,
+            tabs,
+            strip,
+            home,
+            views,
+            recent: RefCell::default(),
+            sidebar,
+            side,
+            tunnel_button: toolbar.tunnel.clone(),
+            toolbar,
+            split_orientation: Cell::new(gtk::Orientation::Horizontal),
+            quick_entry,
+            suggestions,
+            sessions,
+            toasts,
+            split,
+            primary: RefCell::default(),
+            status_dot,
+            status_target,
+            status_details,
+            status_time,
+            status_user,
+            status_tunnels,
+            status_load,
+            status_count,
+            chrome,
+            sidebar_before: Cell::new(true),
+            rdp_fullscreen: Cell::new(false),
+            open: RefCell::default(),
+            keep_alive: RefCell::default(),
+            checking: Cell::new(false),
+            settings: RefCell::default(),
+            paste_question: glib::WeakRef::new(),
+            multi: RefCell::default(),
+            multi_band,
+            multi_chooser: RefCell::default(),
+            pasting: Cell::new(false),
+            early_changes: RefCell::new(Some(Vec::new())),
+            settings_locked: Cell::new(false),
+            controls,
+            tree_question: glib::WeakRef::new(),
+            session_dialog: RefCell::default(),
+            key_dialog: RefCell::default(),
+            import_dialog: RefCell::default(),
+            export_dialog: RefCell::default(),
+            key_result: glib::WeakRef::new(),
+            #[cfg(test)]
+            messages: RefCell::default(),
+            saving: Cell::new(false),
+            unsaved: Cell::new(false),
+        });
+        *weak.borrow_mut() = Rc::downgrade(&this);
+
+        this.quick_entry.connect_activate({
+            let call = call.clone();
+            move |_| call(&|this| this.quick_connect())
+        });
+        this.quick_entry
+            .connect_changed(|entry| entry.remove_css_class("error"));
+        this.sessions.connect_request({
+            let weak = Rc::downgrade(&this);
+            move |request| {
+                if let Some(this) = weak.upgrade() {
+                    this.tree_request(request);
+                }
+            }
+        });
+        this.sessions.connect_loaded({
+            let call = call.clone();
+            move |tree| {
+                let ssh = tree.ssh_hosts.iter().map(|h| h.alias.clone());
+                // Only names that can be typed as well.
+                let typable = |p: &&Profile| {
+                    let parsed = Profile::from_url(&format!("rdp://{}", p.id));
+                    matches!(parsed, Some(Ok(parsed)) if parsed.host == p.id)
+                };
+                let rdp = tree.rdp_profiles.iter().filter(typable);
+                let rdp = rdp.map(|p| format!("rdp://{}", p.id));
+                let hosts: Vec<String> = ssh.chain(rdp).collect();
+                call(&|this| {
+                    this.suggestions.set_hosts(hosts.clone());
+                    this.home.show_recent(&this.recent.borrow(), tree);
+                });
+            }
+        });
+        this.tabs.connect_selected_page_notify({
+            let call = call.clone();
+            move |_| {
+                call(&|this| {
+                    this.set_fullscreen(false);
+                    this.follow_split();
+                    this.follow_tab();
+                    this.update_status();
+                    if let Some(page) = this.tabs.selected_page() {
+                        this.strip.set_activity(&page, false);
+                    }
+                });
+            }
+        });
+        this.strip.connect_home({
+            let call = call.clone();
+            move |shown| call(&|this| this.home_changed(shown))
+        });
+        this.tabs.connect_page_detached(move |_, page, _| {
+            call(&|this| {
+                let mut closed = Vec::new();
+                this.open.borrow_mut().retain(|s| {
+                    if s.page == *page {
+                        closed.push(s.clone());
+                    }
+                    s.page != *page
+                });
+                this.split_lost(page);
+                this.multi_lost(page);
+                for session in closed {
+                    if let Some(rdp) = &session.rdp {
+                        rdp.close();
+                    }
+                    if let Some(view) = &session.view {
+                        // While the terminal is still there to be read.
+                        view.stop_recording();
+                    }
+                    // The forwarding goes with its tab; the connection to the
+                    // gateway only when no tab needs it any more.
+                    if let Some(link) = &session.gateway {
+                        link.close();
+                    }
+                    if let Some(id) = session.master {
+                        ssh_masters::closed(id);
+                    }
+                    if let Some(ftp) = &session.ftp {
+                        ftp.close();
+                    }
+                    if let Some(browser) = session.browser.take() {
+                        browser.close();
+                        // That of an SFTP tab went with the tab.
+                        if session.files.is_none() {
+                            this.side.browsers.remove(browser.widget());
+                        }
+                    }
+                }
+                // Instead of an empty area.
+                if this.tabs.n_pages() == 0 {
+                    this.strip.show_home(true);
+                }
+                this.update_status();
+            });
+        });
+
+        this.setup_actions();
+        let weak_this = Rc::downgrade(&this);
+        this.window.connect_fullscreened_notify(move |_| {
+            if let Some(this) = weak_this.upgrade() {
+                this.on_fullscreened();
+            }
+        });
+        this.setup_scheme_class();
+        this.load_settings();
+        this.sessions.reload();
+        this.load_recent();
+        ssh_masters::start_up();
+        let weak = Rc::downgrade(&this);
+        glib::timeout_add_local(CHECK_INTERVAL, move || match weak.upgrade() {
+            Some(this) => {
+                this.check_connections();
+                glib::ControlFlow::Continue
+            }
+            None => glib::ControlFlow::Break,
+        });
+        let weak = Rc::downgrade(&this);
+        glib::timeout_add_seconds_local(1, move || match weak.upgrade() {
+            Some(this) => {
+                this.tick();
+                this.ask_load();
+                glib::ControlFlow::Continue
+            }
+            None => glib::ControlFlow::Break,
+        });
+        this.open_local_terminal();
+        this
+    }
+
+    pub fn present(&self) {
+        self.window.present();
+    }
+
+    /// Once, when the window goes away.
+    fn tear_down(&self) {
+        if self.keep_alive.take().is_none() {
+            return;
+        }
+        self.stop_multi();
+        // page-detached no longer reaches the sessions after this.
+        for session in self.open.borrow().iter() {
+            if let Some(rdp) = &session.rdp {
+                rdp.close();
+            }
+            if let Some(link) = &session.gateway {
+                link.close();
+            }
+            if let Some(view) = &session.view {
+                // The last lines, before the process ends.
+                view.finish_recording();
+            }
+            // Ends its transfers, which remove what they were writing.
+            if let Some(browser) = &*session.browser.borrow() {
+                browser.close();
+            }
+            if let Some(ftp) = &session.ftp {
+                ftp.close();
+            }
+        }
+        self.suggestions.detach();
+        ssh_masters::shut_down();
+    }
+
+    fn setup_actions(self: &Rc<Self>) {
+        *self.keep_alive.borrow_mut() = Some(self.clone());
+        let weak = Rc::downgrade(self);
+        let this = weak.clone();
+        self.window.connect_close_request(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.tear_down();
+            }
+            glib::Propagation::Proceed
+        });
+        // Whatever destroys the window without asking it to close. The window is
+        // never hidden. The destroy signal would come too late: it is sent when the
+        // last reference goes, and this object holds one.
+        let this = weak.clone();
+        self.window.connect_unrealize(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.tear_down();
+            }
+        });
+        WINDOWS.with_borrow_mut(|all| all.push(weak));
+        self.add_action("new-tab", |this| this.open_local_terminal());
+        self.add_action("close-tab", |this| {
+            if let Some(page) = this.active_page() {
+                this.tabs.close_page(&page);
+            }
+        });
+        // Everything that was changed outside is taken over: the session tree
+        // with its files, the settings and the saved tunnels.
+        self.add_action("reload-sessions", |this| {
+            this.sessions.reload();
+            // Not while they are being written: the file would be older than
+            // what the window shows.
+            if !this.saving.get() {
+                this.load_settings();
+            }
+            glib::spawn_future_local(forwards::load(true));
+        });
+        self.add_action("next-tab", |this| {
+            this.strip.show_home(false);
+            this.tabs.select_next_page();
+        });
+        self.add_action("previous-tab", |this| {
+            this.strip.show_home(false);
+            this.tabs.select_previous_page();
+        });
+        self.add_action("rdp-test", |this| {
+            this.open_rdp_test();
+        });
+        self.add_action("refresh-status", |this| this.update_status());
+        self.add_action("sftp", |this| this.choose_sftp(!this.shows_sftp()));
+        self.add_action("tunnel", |this| {
+            this.show_tunnels();
+        });
+        let weak = Rc::downgrade(self);
+        self.side.sftp.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.choose_sftp(true);
+            }
+        });
+        for (button, name) in [
+            (&self.side.sessions, "sessions"),
+            (&self.side.tools, "tools"),
+        ] {
+            let weak = Rc::downgrade(self);
+            button.connect_clicked(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.side.other.set(name);
+                    this.choose_sftp(false);
+                }
+            });
+        }
+        self.add_action("copy", |this| {
+            if let Some(term) = this.selected_terminal() {
+                term.copy();
+            }
+        });
+        self.add_action("paste", |this| {
+            if let Some(term) = this.selected_terminal() {
+                this.paste(&term, Source::Clipboard);
+            }
+        });
+        self.add_action("find", |this| {
+            if let Some(view) = this.selected_view() {
+                view.show_search();
+            }
+        });
+        self.add_action("record", |this| this.toggle_recording());
+        self.add_action("multi-exec", |this| {
+            this.choose_multi();
+        });
+        let weak = Rc::downgrade(self);
+        self.multi_band.connect_stop(move || {
+            if let Some(this) = weak.upgrade() {
+                this.stop_multi();
+            }
+        });
+        self.add_action("terminal-settings", |this| {
+            this.show_terminal_settings();
+        });
+        self.add_action("new-session", |this| {
+            this.new_session();
+        });
+        // The field is in the view Sessions, which may be hidden.
+        self.add_action("quick-connect", |this| {
+            this.side.other.set("sessions");
+            this.choose_sftp(false);
+            this.quick_entry.grab_focus();
+        });
+        self.add_action("toggle-sidebar", |this| {
+            this.set_sidebar_shown(!this.sidebar.is_visible());
+        });
+
+        let scheme = gio::SimpleAction::new_stateful(
+            "color-scheme",
+            Some(glib::VariantTy::STRING),
+            &Scheme::default().name().to_variant(),
+        );
+        let this = Rc::downgrade(self);
+        scheme.connect_activate(move |_, value| {
+            let scheme = value.and_then(|v| v.str()).and_then(Scheme::from_name);
+            if let (Some(this), Some(scheme)) = (this.upgrade(), scheme) {
+                this.change_settings(move |settings| settings.scheme = scheme);
+            }
+        });
+        self.window.add_action(&scheme);
+        let buttons = gio::SimpleAction::new_stateful(
+            "window-buttons",
+            Some(glib::VariantTy::STRING),
+            &WindowButtons::default().name().to_variant(),
+        );
+        let this = Rc::downgrade(self);
+        buttons.connect_activate(move |_, value| {
+            let buttons = value
+                .and_then(|v| v.str())
+                .and_then(WindowButtons::from_name);
+            if let (Some(this), Some(buttons)) = (this.upgrade(), buttons) {
+                this.change_settings(move |settings| settings.window_buttons = buttons);
+            }
+        });
+        self.window.add_action(&buttons);
+        let split = gio::SimpleAction::new_stateful(
+            "split",
+            Some(glib::VariantTy::STRING),
+            &"none".to_variant(),
+        );
+        // The state follows what is shown, not what was asked for.
+        split.connect_change_state(|action, state| {
+            if let Some(state) = state {
+                action.set_state(state);
+            }
+        });
+        let this = Rc::downgrade(self);
+        split.connect_activate(move |_, value| {
+            let orientation = match value.and_then(|v| v.str()) {
+                Some("horizontal") => Some(gtk::Orientation::Horizontal),
+                Some("vertical") => Some(gtk::Orientation::Vertical),
+                _ => None,
+            };
+            if let Some(this) = this.upgrade() {
+                this.set_split(orientation);
+            }
+        });
+        self.window.add_action(&split);
+        self.add_action("other-pane", |this| this.focus_other_pane());
+        // The toggle buttons of the toolbar show what is, not what was
+        // clicked: their state is set where the split view and MultiExec
+        // change.
+        let shown = gio::SimpleAction::new_stateful("split-shown", None, &false.to_variant());
+        let this = Rc::downgrade(self);
+        shown.connect_activate(move |_, _| {
+            if let Some(this) = this.upgrade() {
+                let on = this.split.orientation().is_some();
+                let orientation = this.split_orientation.get();
+                this.set_split((!on).then_some(orientation));
+            }
+        });
+        self.window.add_action(&shown);
+        let multi = gio::SimpleAction::new_stateful("multi-exec-on", None, &false.to_variant());
+        let this = Rc::downgrade(self);
+        multi.connect_activate(move |_, _| {
+            if let Some(this) = this.upgrade() {
+                if this.multi.borrow().is_empty() {
+                    this.choose_multi();
+                } else {
+                    this.stop_multi();
+                }
+            }
+        });
+        self.window.add_action(&multi);
+        let sidebar = gio::SimpleAction::new_stateful("sidebar-shown", None, &true.to_variant());
+        let this = Rc::downgrade(self);
+        sidebar.connect_activate(move |_, _| {
+            if let Some(this) = this.upgrade() {
+                this.set_sidebar_shown(!this.sidebar.is_visible());
+            }
+        });
+        self.window.add_action(&sidebar);
+        // Whatever hides or shows it, the menu entry follows.
+        let this = Rc::downgrade(self);
+        self.sidebar.connect_visible_notify(move |sidebar| {
+            if let Some(this) = this.upgrade() {
+                let shown = sidebar.is_visible();
+                this.window
+                    .change_action_state("sidebar-shown", &shown.to_variant());
+                this.side.rail.set_collapsed(!shown);
+            }
+        });
+        let size = gio::SimpleAction::new_stateful(
+            "toolbar",
+            Some(glib::VariantTy::STRING),
+            &ToolbarSize::default().name().to_variant(),
+        );
+        let this = Rc::downgrade(self);
+        size.connect_activate(move |_, value| {
+            let size = value.and_then(|v| v.str()).and_then(ToolbarSize::from_name);
+            if let (Some(this), Some(size)) = (this.upgrade(), size) {
+                this.change_settings(move |settings| settings.toolbar = size);
+            }
+        });
+        self.window.add_action(&size);
+        self.add_action("shortcuts", |this| {
+            toolbar::shortcuts_dialog().present(Some(&this.window));
+        });
+        self.add_action("about", |this| {
+            toolbar::about_dialog().present(Some(&this.window));
+        });
+        self.add_action("ssh-keygen", |this| this.generate_key());
+        self.add_action("import-mobaxterm", |this| {
+            this.choose_import(ImportSource::MobaXterm)
+        });
+        self.add_action("import-sessions", |this| {
+            this.choose_import(ImportSource::Lotse)
+        });
+        self.add_action("export-sessions", |this| this.export_sessions());
+        self.add_action("ping-selected", |this| this.for_selected(Tool::Ping));
+        self.add_action("check-port-selected", |this| this.for_selected(Tool::Port));
+        self.add_action("open-folder-selected", |this| {
+            this.for_selected(Tool::Folder)
+        });
+        self.add_action("folder-symbol-selected", |this| {
+            this.for_selected(Tool::FolderSymbol)
+        });
+        self.add_action("focus-tabs", |this| this.strip.focus_active());
+        // The pane that the keyboard enters is the one that the status bar and
+        // the actions are about, until it enters the other one.
+        for (widget, second) in [
+            (self.split.holder().clone().upcast::<gtk::Widget>(), true),
+            (self.tabs.clone().upcast(), false),
+        ] {
+            let focus = gtk::EventControllerFocus::new();
+            let this = Rc::downgrade(self);
+            focus.connect_enter(move |_| {
+                if let Some(this) = this.upgrade() {
+                    this.split.set_active(second);
+                    this.strip.set_secondary(this.split.page().as_ref());
+                    this.follow_tab();
+                    this.update_status();
+                }
+            });
+            widget.add_controller(focus);
+        }
+        let hosts = gio::SimpleAction::new_stateful("show-ssh-hosts", None, &false.to_variant());
+        let this = Rc::downgrade(self);
+        hosts.connect_activate(move |action, _| {
+            let on = action
+                .state()
+                .and_then(|s| s.get::<bool>())
+                .unwrap_or(false);
+            if let Some(this) = this.upgrade() {
+                this.set_show_ssh_hosts(!on);
+            }
+        });
+        self.window.add_action(&hosts);
+        let auto = gio::SimpleAction::new_stateful("sftp-sidebar-auto", None, &true.to_variant());
+        let this = Rc::downgrade(self);
+        auto.connect_activate(move |action, _| {
+            let on = action.state().and_then(|s| s.get::<bool>()).unwrap_or(true);
+            if let Some(this) = this.upgrade() {
+                this.change_settings(move |settings| settings.sftp_sidebar_auto = !on);
+                this.follow_tab();
+            }
+        });
+        self.window.add_action(&auto);
+        let notice = gio::SimpleAction::new_stateful("connection-notice", None, &true.to_variant());
+        let this = Rc::downgrade(self);
+        notice.connect_activate(move |action, _| {
+            let on = action.state().and_then(|s| s.get::<bool>()).unwrap_or(true);
+            if let Some(this) = this.upgrade() {
+                this.change_settings(move |settings| settings.connection_notice = !on);
+            }
+        });
+        self.window.add_action(&notice);
+        let load = gio::SimpleAction::new_stateful("server-load", None, &false.to_variant());
+        let this = Rc::downgrade(self);
+        load.connect_activate(move |action, _| {
+            let on = action
+                .state()
+                .and_then(|s| s.get::<bool>())
+                .unwrap_or(false);
+            if let Some(this) = this.upgrade() {
+                this.change_settings(move |settings| settings.server_load = !on);
+                this.update_status();
+                this.ask_load();
+            }
+        });
+        self.window.add_action(&load);
+    }
+
+    fn add_action(self: &Rc<Self>, name: &str, run: impl Fn(&Rc<Self>) + 'static) {
+        let action = gio::SimpleAction::new(name, None);
+        let this = Rc::downgrade(self);
+        action.connect_activate(move |_, _| {
+            if let Some(this) = this.upgrade() {
+                run(&this);
+            }
+        });
+        self.window.add_action(&action);
+    }
+
+    /// The light variables in the stylesheet apply to `window.light`.
+    fn setup_scheme_class(&self) {
+        let style = adw::StyleManager::default();
+        let update = |window: &adw::ApplicationWindow, dark: bool| {
+            if dark {
+                window.remove_css_class("light");
+            } else {
+                window.add_css_class("light");
+            }
+        };
+        update(&self.window, style.is_dark());
+        let handler = style.connect_dark_notify(glib::clone!(
+            #[weak(rename_to = window)]
+            self.window,
+            move |style| update(&window, style.is_dark())
+        ));
+        let handler = Cell::new(Some(handler));
+        self.window.connect_destroy(move |_| {
+            if let Some(id) = handler.take() {
+                adw::StyleManager::default().disconnect(id);
+            }
+        });
+    }
+
+    fn load_settings(self: &Rc<Self>) {
+        let this = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let dir = paths().config();
+            let loaded = gio::spawn_blocking(move || {
+                let loaded = settings::load(&dir);
+                (loaded, settings::problems(&dir))
+            });
+            let (loaded, problems) = match loaded.await {
+                Ok((loaded, problems)) => (Ok(loaded), problems),
+                Err(_) => (Err(()), Vec::new()),
+            };
+            let Some(this) = this.upgrade() else { return };
+            if let Some(problem) = problems.first() {
+                let text = gettext("Not used: {problem}");
+                this.show_message(&text.replace("{problem}", &printable(problem)));
+            }
+            let mut settings = match loaded {
+                Ok(Ok(settings)) => {
+                    // It may have been repaired since the last time.
+                    this.settings_locked.set(false);
+                    settings
+                }
+                Ok(Err(err)) => {
+                    this.settings_locked.set(true);
+                    let text =
+                        gettext("settings.toml is unusable and will not be changed: {reason}");
+                    this.show_message(&text.replace("{reason}", &printable(&err)));
+                    Settings::default()
+                }
+                // The file may be fine, but it is unknown: do not overwrite it.
+                Err(_) => {
+                    this.settings_locked.set(true);
+                    Settings::default()
+                }
+            };
+            // What the user changed meanwhile takes precedence over the file.
+            let early = this.early_changes.take().unwrap_or_default();
+            for change in &early {
+                change(&mut settings);
+            }
+            this.apply_settings(&settings);
+            this.settings.replace(settings);
+            if !early.is_empty() {
+                this.save_settings();
+            }
+        });
+    }
+
+    fn apply_settings(&self, settings: &Settings) {
+        theme::apply_scheme(settings.scheme);
+        self.toolbar.set_size(settings.toolbar);
+        self.window
+            .change_action_state("toolbar", &settings.toolbar.name().to_variant());
+        self.sessions.set_show_ssh_hosts(settings.show_ssh_hosts);
+        for controls in &self.controls {
+            controls.set_decoration_layout(settings.window_buttons.layout());
+        }
+        let buttons = settings.window_buttons.name().to_variant();
+        self.window.change_action_state("window-buttons", &buttons);
+        for session in self.open.borrow().iter() {
+            if let Some(term) = &session.terminal {
+                term.set_look(&Self::look_of(settings, &session.extras));
+            }
+        }
+        self.window
+            .change_action_state("color-scheme", &settings.scheme.name().to_variant());
+        self.window
+            .change_action_state("show-ssh-hosts", &settings.show_ssh_hosts.to_variant());
+        let auto = settings.sftp_sidebar_auto.to_variant();
+        self.window.change_action_state("sftp-sidebar-auto", &auto);
+        let notice = settings.connection_notice.to_variant();
+        self.window
+            .change_action_state("connection-notice", &notice);
+        let load = settings.server_load.to_variant();
+        self.window.change_action_state("server-load", &load);
+    }
+
+    /// Applies a change at once and stores it on a worker thread.
+    fn change_settings(self: &Rc<Self>, change: impl Fn(&mut Settings) + 'static) {
+        let mut settings = self.settings.borrow().clone();
+        change(&mut settings);
+        self.apply_settings(&settings);
+        self.settings.replace(settings);
+        if let Some(early) = &mut *self.early_changes.borrow_mut() {
+            early.push(Box::new(change));
+            return;
+        }
+        self.save_settings();
+    }
+
+    /// Saves run one after the other, so an older state cannot win.
+    fn save_settings(self: &Rc<Self>) {
+        if self.settings_locked.get() {
+            return;
+        }
+        self.unsaved.set(true);
+        if self.saving.replace(true) {
+            return;
+        }
+        let this = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            while let Some(current) = this.upgrade() {
+                if !current.unsaved.replace(false) {
+                    current.saving.set(false);
+                    return;
+                }
+                let settings = current.settings.borrow().clone();
+                drop(current);
+                let dir = paths().config();
+                let saved = gio::spawn_blocking(move || settings::save(&dir, &settings)).await;
+                if let (Some(this), Ok(Err(err))) = (this.upgrade(), saved) {
+                    let text = gettext("The settings could not be saved: {reason}");
+                    this.show_message(&text.replace("{reason}", &err.to_string()));
+                }
+            }
+        });
+    }
+
+    fn set_show_ssh_hosts(self: &Rc<Self>, show: bool) {
+        self.change_settings(move |settings| settings.show_ssh_hosts = show);
+    }
+
+    /// Collapses or expands the sidebar.
+    fn set_sidebar_shown(&self, shown: bool) {
+        self.sidebar.set_visible(shown);
+    }
+
+    /// The tab that the user works in: the one in the second pane of a split
+    /// view if the keyboard was there last, else the selected one.
+    fn active_page(&self) -> Option<adw::TabPage> {
+        // On the start page no tab is worked in.
+        if self.strip.home_shown() {
+            return None;
+        }
+        if self.split.is_active() {
+            return self.split.page();
+        }
+        self.tabs.selected_page()
+    }
+
+    /// Tabs that can go into the second pane: all but the selected one and RDP
+    /// tabs, whose picture belongs to one place.
+    fn split_candidates(&self) -> Vec<adw::TabPage> {
+        let selected = self.tabs.selected_page();
+        let open = self.open.borrow();
+        let pages = (0..self.tabs.n_pages()).map(|i| self.tabs.nth_page(i));
+        pages
+            .filter(|page| Some(page) != selected.as_ref())
+            .filter(|page| open.iter().any(|s| s.page == *page && s.rdp.is_none()))
+            .collect()
+    }
+
+    /// Splits the view, changes how it is split, or ends the split.
+    fn set_split(self: &Rc<Self>, orientation: Option<gtk::Orientation>) {
+        let Some(orientation) = orientation else {
+            self.split.clear();
+            return self.split_changed();
+        };
+        if self.tabs.selected_page().is_none() {
+            self.open_local_terminal();
+        }
+        if self.split_candidates().is_empty() {
+            // A new terminal beside the tab that is there, which stays selected.
+            let selected = self.tabs.selected_page();
+            self.open_local_terminal();
+            if let Some(selected) = selected {
+                self.tabs.set_selected_page(&selected);
+            }
+        }
+        let candidates = self.split_candidates();
+        let kept = self.split.page().filter(|page| candidates.contains(page));
+        // Else the tab after the selected one.
+        let selected = self.tabs.selected_page();
+        let position = selected.map_or(0, |page| self.tabs.page_position(&page));
+        let after = candidates
+            .iter()
+            .find(|page| self.tabs.page_position(page) > position);
+        match kept.or(after.cloned()).or(candidates.first().cloned()) {
+            Some(page) => self.split.show(&page, orientation),
+            None => {
+                self.split.clear();
+                self.show_message(&gettext("There is no tab to show beside this one."));
+            }
+        }
+        self.split_changed();
+    }
+
+    /// The selected tab changed. It is never in both panes: if it was in the
+    /// second one, the tab that was selected before takes its place there.
+    fn follow_split(&self) {
+        let selected = self.tabs.selected_page();
+        let before = self.primary.replace(selected.clone());
+        let Some(orientation) = self.split.orientation() else {
+            return;
+        };
+        if self.split.page() != selected {
+            return;
+        }
+        self.split.clear();
+        let candidates = self.split_candidates();
+        let next = before.filter(|page| candidates.contains(page));
+        if let Some(page) = next.or(candidates.first().cloned()) {
+            self.split.show(&page, orientation);
+        }
+        self.split_changed();
+    }
+
+    /// A tab is gone. If it was in the second pane, another one takes its place.
+    fn split_lost(&self, page: &adw::TabPage) {
+        let orientation = self.split.orientation();
+        let active = self.split.is_active();
+        if !self.split.forget(page) {
+            return;
+        }
+        let candidates = self.split_candidates();
+        let next = candidates.iter().find(|other| *other != page);
+        if let (Some(next), Some(orientation)) = (next, orientation) {
+            self.split.show(next, orientation);
+            // Whoever worked in the second pane goes on there.
+            self.split.set_active(active);
+        }
+        self.split_changed();
+    }
+
+    fn split_changed(&self) {
+        let name = match self.split.orientation() {
+            Some(gtk::Orientation::Horizontal) => "horizontal",
+            Some(_) => "vertical",
+            None => "none",
+        };
+        if let Some(action) = self.window.lookup_action("split") {
+            action.change_state(&name.to_variant());
+        }
+        if let Some(orientation) = self.split.orientation() {
+            self.split_orientation.set(orientation);
+        }
+        let shown = self.split.orientation().is_some().to_variant();
+        self.window.change_action_state("split-shown", &shown);
+        self.strip.set_secondary(self.split.page().as_ref());
+        // The content of tabs may have moved, and the keyboard with it or to
+        // nowhere. It goes to the pane that is worked in, unless the user is
+        // typing somewhere else in the window.
+        let focus = gtk::prelude::RootExt::focus(&self.window);
+        if focus.is_none_or(|widget| widget.is_ancestor(self.split.widget())) {
+            let content = self
+                .active_page()
+                .and_then(|page| self.split.content(&page));
+            if let Some(content) = content {
+                self.focus_content(&content);
+            }
+        }
+        self.update_status();
+    }
+
+    /// Moves the keyboard to the other pane of a split view.
+    fn focus_other_pane(&self) {
+        let page = if self.split.is_active() {
+            self.tabs.selected_page()
+        } else {
+            self.split.page()
+        };
+        if let Some(content) = page.and_then(|page| self.split.content(&page)) {
+            self.focus_content(&content);
+        }
+    }
+
+    /// Gives the keyboard to what a tab shows: to the terminal itself, not to
+    /// a bar above or below it.
+    fn focus_content(&self, content: &gtk::Widget) {
+        let open = self.open.borrow();
+        let view = open.iter().find_map(|session| {
+            let view = session.view.as_ref()?;
+            (view.widget().upcast_ref::<gtk::Widget>() == content).then_some(session)
+        });
+        match view.and_then(|session| session.terminal.as_ref()) {
+            Some(term) => term.grab_focus(),
+            None => {
+                content.grab_focus();
+            }
+        }
+    }
+
+    /// What surrounds the terminal of the tab that the user works in.
+    fn selected_view(&self) -> Option<Rc<TerminalView>> {
+        let page = self.active_page()?;
+        let open = self.open.borrow();
+        open.iter().find(|s| s.page == page)?.view.clone()
+    }
+
+    /// How the terminals of a session look: as it says, otherwise as the
+    /// settings say.
+    fn look_of(settings: &Settings, extras: &Extras) -> Look {
+        let colors = extras.terminal_colors.unwrap_or(settings.terminal_colors);
+        let font = if extras.terminal_font.is_empty() {
+            &settings.terminal_font
+        } else {
+            &extras.terminal_font
+        };
+        theme::terminal_look(colors, font)
+    }
+
+    /// Pastes into a terminal. Text with a line break could run as commands at
+    /// once, so the user is asked first.
+    fn paste(self: &Rc<Self>, term: &Rc<dyn Terminal>, source: Source) {
+        let display = WidgetExt::display(&self.window);
+        let clipboard = match source {
+            Source::Clipboard => display.clipboard(),
+            Source::Primary => display.primary_clipboard(),
+        };
+        let (weak, term) = (Rc::downgrade(self), Rc::downgrade(term));
+        clipboard.read_text_async(gio::Cancellable::NONE, move |text| {
+            let text: Option<glib::GString> = text.ok().flatten();
+            let text = text.filter(|text| !text.is_empty());
+            let (Some(this), Some(term), Some(text)) = (weak.upgrade(), term.upgrade(), text)
+            else {
+                return;
+            };
+            if terminal_view::has_line_break(&text) {
+                this.ask_before_paste(&term, text.into());
+            } else {
+                this.paste_text(&term, &text);
+            }
+        });
+    }
+
+    /// The terminals that get what is typed or pasted in this one: itself,
+    /// and with MultiExec on and this one taking part, all that take part.
+    fn receivers(&self, term: &Rc<dyn Terminal>) -> Vec<Rc<dyn Terminal>> {
+        let open = self.open.borrow();
+        let multi = self.multi.borrow();
+        let of = |session: &Rc<Session>| session.terminal.clone();
+        let is_this =
+            |session: &&Rc<Session>| of(session).is_some_and(|other| Rc::ptr_eq(&other, term));
+        let takes_part = open
+            .iter()
+            .find(is_this)
+            .is_some_and(|session| multi.contains(&session.page));
+        if !takes_part {
+            return vec![term.clone()];
+        }
+        let members = open.iter().filter(|session| multi.contains(&session.page));
+        members.filter_map(of).collect()
+    }
+
+    fn paste_text(&self, term: &Rc<dyn Terminal>, text: &str) {
+        self.pasting.set(true);
+        for term in self.receivers(term) {
+            term.paste_text(text);
+        }
+        self.pasting.set(false);
+    }
+
+    /// What was typed in the terminal of `page` goes to the others that take
+    /// part in MultiExec.
+    fn relay(&self, page: &adw::TabPage, bytes: &[u8]) {
+        if self.pasting.get() || !self.multi.borrow().contains(page) {
+            return;
+        }
+        let others: Vec<Rc<dyn Terminal>> = {
+            let open = self.open.borrow();
+            let multi = self.multi.borrow();
+            let others = open
+                .iter()
+                .filter(|session| session.page != *page && multi.contains(&session.page));
+            others
+                .filter_map(|session| session.terminal.clone())
+                .collect()
+        };
+        for term in others {
+            term.send(bytes);
+        }
+    }
+
+    /// The tabs with a terminal in which something runs, in the order of the
+    /// tabs. A terminal whose session has ended is none to type into.
+    fn terminal_pages(&self) -> Vec<adw::TabPage> {
+        let open = self.open.borrow();
+        let pages = (0..self.tabs.n_pages()).map(|i| self.tabs.nth_page(i));
+        // The login terminal of an SFTP tab is no place for commands.
+        let runs =
+            |s: &Rc<Session>| s.terminal.is_some() && s.running.get() && s.kind != Kind::Sftp;
+        pages
+            .filter(|page| open.iter().any(|s| s.page == *page && runs(s)))
+            .collect()
+    }
+
+    /// Asks which terminals take part in MultiExec.
+    fn choose_multi(self: &Rc<Self>) -> Option<Rc<Chooser>> {
+        let pages = self.terminal_pages();
+        if pages.len() < 2 {
+            self.show_message(&gettext("MultiExec needs at least two terminal tabs."));
+            return None;
+        }
+        let names: Vec<String> = pages.iter().map(|page| page.title().to_string()).collect();
+        let chosen: Vec<bool> = {
+            let multi = self.multi.borrow();
+            pages.iter().map(|page| multi.contains(page)).collect()
+        };
+        let weak = Rc::downgrade(self);
+        let chooser = Chooser::new(&names, &chosen, move |ticked| {
+            if let Some(this) = weak.upgrade() {
+                let pages = ticked.iter().filter_map(|i| pages.get(*i).cloned());
+                this.start_multi(pages.collect());
+            }
+        });
+        chooser.present(&self.window);
+        self.multi_chooser.replace(Rc::downgrade(&chooser));
+        Some(chooser)
+    }
+
+    /// Turns MultiExec on for these tabs. Tabs that are gone meanwhile or
+    /// have no terminal do not count, and fewer than two are none.
+    fn start_multi(&self, pages: Vec<adw::TabPage>) {
+        self.stop_multi();
+        let with_terminal = self.terminal_pages();
+        let pages: Vec<adw::TabPage> = with_terminal
+            .into_iter()
+            .filter(|page| pages.contains(page))
+            .collect();
+        if pages.len() < 2 {
+            return;
+        }
+        self.multi.replace(pages);
+        self.mark_multi(true);
+        let names: Vec<String> = {
+            let multi = self.multi.borrow();
+            multi.iter().map(|page| page.title().to_string()).collect()
+        };
+        self.multi_band.show(&names);
+    }
+
+    /// A terminal was closed or its session has ended. If it took part, the
+    /// set that the user agreed to is no more: MultiExec ends for all.
+    fn multi_lost(&self, page: &adw::TabPage) {
+        if self.multi.borrow().contains(page) {
+            self.stop_multi();
+            let text = gettext("MultiExec was stopped: one of its terminals has ended.");
+            self.show_message(&text);
+        }
+    }
+
+    fn stop_multi(&self) {
+        self.mark_multi(false);
+        self.multi.borrow_mut().clear();
+        self.multi_band.show(&[]);
+    }
+
+    fn mark_multi(&self, on: bool) {
+        self.window
+            .change_action_state("multi-exec-on", &on.to_variant());
+        let multi = self.multi.borrow();
+        for session in self.open.borrow().iter() {
+            if multi.contains(&session.page) {
+                self.strip.set_multi(&session.page, on);
+                if let Some(view) = &session.view {
+                    view.set_multi(on);
+                }
+            }
+        }
+    }
+
+    fn ask_before_paste(self: &Rc<Self>, term: &Rc<dyn Terminal>, text: String) {
+        let lines = terminal_view::paste_lines(&text);
+        // The start of it, readable: what the terminal would get.
+        let shown: Vec<String> = lines
+            .iter()
+            .take(8)
+            .map(|line| {
+                let line = printable(line);
+                match line.char_indices().nth(100) {
+                    Some((end, _)) => format!("{}…", &line[..end]),
+                    None => line,
+                }
+            })
+            .collect();
+        let more = if lines.len() > shown.len() {
+            "\n…"
+        } else {
+            ""
+        };
+        let heading = gettext("Paste text with line breaks?");
+        let body = gettext(
+            "Lines: {count}. A program in the terminal may run each of them as a command at once.",
+        );
+        let mut body = body.replace("{count}", &lines.len().to_string());
+        let receivers = self.receivers(term).len();
+        if receivers > 1 {
+            let text = gettext("MultiExec is on: the text goes to {count} terminals.");
+            body = format!("{} {body}", text.replace("{count}", &receivers.to_string()));
+        }
+        let dialog = adw::AlertDialog::builder()
+            .heading(heading)
+            .body(format!("{body}\n\n{}{more}", shown.join("\n")))
+            .build();
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("paste", &gettext("_Paste"));
+        dialog.set_response_appearance("paste", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let (weak, term) = (Rc::downgrade(self), Rc::downgrade(term));
+        dialog.connect_response(None, move |_, response| {
+            let (Some(this), Some(term)) = (weak.upgrade(), term.upgrade()) else {
+                return;
+            };
+            if response == "paste" {
+                this.paste_text(&term, &text);
+                term.grab_focus();
+            }
+        });
+        self.paste_question.set(Some(&dialog));
+        dialog.present(Some(&self.window));
+    }
+
+    /// Starts recording the output of the tab into a file that the user picks,
+    /// or ends the recording that runs.
+    fn toggle_recording(self: &Rc<Self>) {
+        let Some(view) = self.selected_view() else {
+            return;
+        };
+        if view.is_recording() {
+            view.stop_recording();
+            return;
+        }
+        let title = self.active_page().map(|page| page.title().to_string());
+        let time = glib::DateTime::now_local().and_then(|now| now.format("%Y%m%d-%H%M%S"));
+        let time = time.map(|time| time.to_string()).unwrap_or_default();
+        let name = terminal_view::proposed_name(&title.unwrap_or_default(), &time);
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Record the Output"))
+            .initial_name(name)
+            .modal(true)
+            .build();
+        let weak = Rc::downgrade(self);
+        dialog.save(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
+            let path = chosen.ok().and_then(|file| file.path());
+            if let (Some(this), Some(path)) = (weak.upgrade(), path) {
+                this.record_to(&view, path);
+            }
+        });
+    }
+
+    /// Records a tab of a session that wants it so into a new file in its
+    /// folder, which is created if needed.
+    fn record_into(self: &Rc<Self>, view: &Rc<TerminalView>, folder: &str, title: &str) {
+        let folder = match folder.strip_prefix("~/") {
+            Some(rest) => paths().home().join(rest),
+            None => PathBuf::from(folder),
+        };
+        let time = glib::DateTime::now_local().and_then(|now| now.format("%Y%m%d-%H%M%S"));
+        let time = time.map(|time| time.to_string()).unwrap_or_default();
+        let place = Place::Folder(folder, title.to_owned(), time);
+        self.record_file(view, place);
+    }
+
+    fn record_to(self: &Rc<Self>, view: &Rc<TerminalView>, path: PathBuf) {
+        self.record_file(view, Place::File(path));
+    }
+
+    /// A chosen file is replaced. In the folder of a session the file is a
+    /// new one, numbered if another one started in the same second, and the
+    /// folder is created for the user alone where it is missing.
+    fn record_file(self: &Rc<Self>, view: &Rc<TerminalView>, place: Place) {
+        let (weak, view) = (Rc::downgrade(self), Rc::downgrade(view));
+        glib::spawn_future_local(async move {
+            let opened = gio::spawn_blocking(move || match place {
+                Place::File(path) => terminal_log::open(&path).map(|file| (path, file)),
+                Place::Folder(folder, title, time) => {
+                    use std::os::unix::fs::DirBuilderExt;
+                    std::fs::DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o700)
+                        .create(&folder)?;
+                    let mut number = 1;
+                    loop {
+                        let name = terminal_view::numbered_name(&title, &time, number);
+                        let path = folder.join(name);
+                        match terminal_log::open_new(&path) {
+                            Err(err)
+                                if err.kind() == std::io::ErrorKind::AlreadyExists
+                                    && number < MAX_NUMBERED =>
+                            {
+                                number += 1;
+                            }
+                            opened => return opened.map(|file| (path, file)),
+                        }
+                    }
+                }
+            })
+            .await;
+            let (Some(this), Some(view)) = (weak.upgrade(), view.upgrade()) else {
+                return;
+            };
+            match opened {
+                Ok(Ok((path, file))) => view.start_recording(Log::start(path, file)),
+                Ok(Err(err)) => {
+                    let text = gettext("The output cannot be recorded: {reason}");
+                    this.show_message(&text.replace("{reason}", &err.to_string()));
+                }
+                Err(_) => this.show_message(&gettext("internal error")),
+            }
+        });
+    }
+
+    fn show_terminal_settings(self: &Rc<Self>) -> Rc<TerminalSettings> {
+        let weak = Rc::downgrade(self);
+        let settings = self.settings.borrow().clone();
+        let dialog = TerminalSettings::new(
+            settings.terminal_colors,
+            &settings.terminal_font,
+            move |colors, font| {
+                let Some(this) = weak.upgrade() else { return };
+                this.change_settings(move |settings| {
+                    settings.terminal_colors = colors;
+                    if settings::valid_font(&font) {
+                        settings.terminal_font.clone_from(&font);
+                    }
+                });
+            },
+        );
+        dialog.present(&self.window);
+        dialog
+    }
+
+    /// Starts the session of an SSH tab again in the same tab, after it ended.
+    fn reconnect(self: &Rc<Self>, session: &Rc<Session>) {
+        let (Some(term), Some(view), Some(command)) =
+            (&session.terminal, &session.view, &session.command)
+        else {
+            return;
+        };
+        if session.running.replace(true) {
+            return;
+        }
+        // What is typed at the start of a session is not for other terminals.
+        self.multi_lost(&session.page);
+        view.offer_reconnect(false);
+        if self.settings.borrow().connection_notice {
+            if let Some(notice) = &*session.notice.borrow() {
+                term.feed(format!("\r\n{notice}").as_bytes());
+            }
+        }
+        let (term, command) = (term.clone(), command.clone());
+        let (weak, session) = (Rc::downgrade(self), Rc::downgrade(session));
+        glib::spawn_future_local(async move {
+            // A connection that is about to end would take this one with it.
+            ssh_masters::wait_until_idle().await;
+            let end = {
+                let (weak, session) = (weak.clone(), session.clone());
+                move || {
+                    if let Some(session) = session.upgrade() {
+                        session.running.set(false);
+                        if let Some(view) = &session.view {
+                            view.offer_reconnect(true);
+                        }
+                    }
+                    if let Some(this) = weak.upgrade() {
+                        this.update_status();
+                    }
+                }
+            };
+            let spawned = term.clone();
+            term.spawn(
+                &command,
+                Box::new(move |result| {
+                    if let Err(err) = result {
+                        end();
+                        let text = gettext("Could not start the process:");
+                        spawned.feed(format!("{text} {err}\r\n").as_bytes());
+                    }
+                }),
+            );
+            term.grab_focus();
+            if let (Some(this), Some(session)) = (weak.upgrade(), session.upgrade()) {
+                this.update_status();
+                if let Some(master) = session.master {
+                    this.set_connected(master, session.connected.get().map(|_| false));
+                }
+                this.check_connections();
+            }
+        });
+    }
+
+    fn selected_terminal(&self) -> Option<Rc<dyn Terminal>> {
+        let page = self.active_page()?;
+        let open = self.open.borrow();
+        open.iter().find(|s| s.page == page)?.terminal.clone()
+    }
+
+    fn clear_entry(&self) {
+        self.suggestions.quietly(|| self.quick_entry.set_text(""));
+    }
+
+    fn quick_connect(self: &Rc<Self>) {
+        let entry = self.quick_entry.clone();
+        self.connect_typed(&entry);
+    }
+
+    /// Empties a quick connect field after its address was taken.
+    fn clear_typed(&self, entry: &gtk::Entry) {
+        if *entry == self.quick_entry {
+            self.clear_entry();
+        } else {
+            entry.set_text("");
+        }
+    }
+
+    /// Connects to the address in the quick connect field of the window or
+    /// of the start page.
+    fn connect_typed(self: &Rc<Self>, entry: &gtk::Entry) {
+        let text = entry.text();
+        if let Some(parsed) = Plain::from_url(&text) {
+            match parsed {
+                Ok(session) => {
+                    self.clear_typed(entry);
+                    self.open_plain(&session);
+                }
+                Err(err) => {
+                    entry.add_css_class("error");
+                    self.show_message(&err.message());
+                }
+            }
+            return;
+        }
+        if let Some(parsed) = Profile::from_url(&text) {
+            match parsed {
+                Ok(profile) => {
+                    self.clear_typed(entry);
+                    self.open_rdp_url(profile);
+                }
+                Err(err) => {
+                    entry.add_css_class("error");
+                    self.show_message(&err.message());
+                }
+            }
+            return;
+        }
+        match Target::parse(&text) {
+            Ok(target) => {
+                self.clear_typed(entry);
+                self.open_ssh(&target);
+            }
+            Err(err) => {
+                entry.add_css_class("error");
+                self.show_message(&err.message());
+            }
+        }
+    }
+
+    /// Opens an RDP URL. A host that is the name of a profile means the profile.
+    fn open_rdp_url(self: &Rc<Self>, typed: Profile) {
+        let this = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let dir = paths().config();
+            let loaded = gio::spawn_blocking(move || profile::load(&dir)).await;
+            let Some(this) = this.upgrade() else { return };
+            let Ok(loaded) = loaded else {
+                this.show_message(&gettext("The RDP profiles could not be read."));
+                return;
+            };
+            for error in &loaded.errors {
+                glib::g_message!("lotse", "{}", error);
+            }
+            match loaded.resolve(&typed) {
+                Some(profile) => {
+                    this.open_rdp(&profile);
+                }
+                None => this.profile_error(&typed.name),
+            }
+        });
+    }
+
+    /// Opens a profile from the tree, as its file is now: the tree may be older,
+    /// and restrictions set since then must count.
+    fn open_stored_rdp(self: &Rc<Self>, id: &str) {
+        let this = Rc::downgrade(self);
+        let id = id.to_owned();
+        glib::spawn_future_local(async move {
+            let dir = paths().config();
+            let loaded = gio::spawn_blocking(move || profile::load(&dir)).await;
+            let Some(this) = this.upgrade() else { return };
+            let loaded = loaded.unwrap_or_default();
+            match loaded.profiles.iter().find(|p| p.id == id) {
+                Some(profile) => {
+                    this.open_rdp(profile);
+                }
+                None => this.profile_error(&id),
+            }
+        });
+    }
+
+    fn profile_error(&self, name: &str) {
+        let text = gettext("The RDP profile {name} has an error and is not used.");
+        self.show_message(&text.replace("{name}", &printable(name)));
+    }
+
+    fn open_rdp(self: &Rc<Self>, profile: &Profile) -> Rc<RdpTab> {
+        let title = if profile.id.is_empty() {
+            profile.label()
+        } else {
+            profile.name.clone()
+        };
+        let key = (!profile.id.is_empty()).then(|| profile.key());
+        if let Some(gateway) = profile.gateway.clone() {
+            return self.open_through(&title, key, Kind::Rdp, profile, gateway);
+        }
+        let tab = self.add_rdp_tab(&title, key);
+        let profile = profile.clone();
+        let weak = Rc::downgrade(&tab);
+        // The view gets its size in the next frame.
+        glib::timeout_add_local_once(std::time::Duration::from_millis(100), move || {
+            if let Some(tab) = weak.upgrade() {
+                tab.connect(&profile);
+            }
+        });
+        tab
+    }
+
+    /// A tab with the desktop of a VNC server.
+    fn open_vnc(
+        self: &Rc<Self>,
+        host: &str,
+        port: u16,
+        gateway: Option<&Gateway>,
+        title: &str,
+        key: Option<String>,
+    ) -> Rc<RdpTab> {
+        let profile = Profile {
+            name: title.to_owned(),
+            host: host.to_owned(),
+            port,
+            ..Profile::default()
+        };
+        if let Some(gateway) = gateway {
+            return self.open_through(title, key, Kind::Vnc, &profile, gateway.clone());
+        }
+        let tab = self.add_desktop_tab(title, key, Kind::Vnc);
+        let weak = Rc::downgrade(&tab);
+        // The view gets its size in the next frame.
+        glib::timeout_add_local_once(std::time::Duration::from_millis(100), move || {
+            if let Some(tab) = weak.upgrade() {
+                tab.connect_vnc(&profile);
+            }
+        });
+        tab
+    }
+
+    /// A desktop tab behind an SSH gateway: it logs in to the gateway in a
+    /// terminal of its own, which keeps the shared connection, starts the
+    /// forwarding and then connects through it.
+    fn open_through(
+        self: &Rc<Self>,
+        title: &str,
+        key: Option<String>,
+        kind: Kind,
+        profile: &Profile,
+        gateway: Gateway,
+    ) -> Rc<RdpTab> {
+        // From here on no master is ended that this tab might use.
+        let id = ssh_masters::add();
+        let link = Rc::new(gateway_link::Link::new(
+            gateway,
+            &profile.host,
+            profile.port,
+            id,
+        ));
+        let tab = self.add_desktop_tab_through(title, key, kind, Some(link.clone()));
+        tab.remember(profile, kind == Kind::Vnc);
+        let (weak, tab_weak, link_weak) = (
+            Rc::downgrade(self),
+            Rc::downgrade(&tab),
+            Rc::downgrade(&link),
+        );
+        let again = profile.clone();
+        tab.connect_again(move || {
+            if let (Some(this), Some(tab), Some(link)) =
+                (weak.upgrade(), tab_weak.upgrade(), link_weak.upgrade())
+            {
+                this.go_through(&tab, &link, again.clone());
+            }
+        });
+        let (weak, tab_weak) = (Rc::downgrade(self), Rc::downgrade(&tab));
+        let profile = profile.clone();
+        // The view gets its size in the next frame.
+        glib::timeout_add_local_once(std::time::Duration::from_millis(100), move || {
+            if let (Some(this), Some(tab)) = (weak.upgrade(), tab_weak.upgrade()) {
+                this.go_through(&tab, &link, profile);
+            }
+        });
+        tab
+    }
+
+    /// The way to the desktop through its gateway, and then the connection.
+    fn go_through(
+        self: &Rc<Self>,
+        tab: &Rc<RdpTab>,
+        link: &Rc<gateway_link::Link>,
+        profile: Profile,
+    ) {
+        // One attempt at a time: "Connect again" twice must not start two
+        // forwardings.
+        let Some(busy) = link.begin() else { return };
+        // A session as gateway must be one: ssh would look the name up as a
+        // host otherwise.
+        if let Gateway::Session(alias) = &link.gateway {
+            if !self
+                .sessions
+                .tree()
+                .ssh_hosts
+                .iter()
+                .any(|h| h.alias == *alias)
+            {
+                let text =
+                    gettext("The SSH session {gateway}, named as the gateway, does not exist.");
+                link.give_up();
+                return tab.fail(&text.replace("{gateway}", alias));
+            }
+        }
+        let (weak, tab_weak, link) = (Rc::downgrade(self), Rc::downgrade(tab), link.clone());
+        let look = Self::look_of(&self.settings.borrow(), &Extras::default());
+        glib::spawn_future_local(async move {
+            let _busy = busy;
+            let label = link.gateway.label();
+            let fail = |tab: &RdpTab, text: String| tab.fail(&text);
+            // A master that is about to end would take the forwarding with it.
+            ssh_masters::wait_until_idle().await;
+            let prepared = gio::spawn_blocking(|| ssh::prepare(platform::ssh()))
+                .await
+                .unwrap_or_else(|_| Err(gettext("internal error")));
+            let Some(tab) = tab_weak.upgrade().filter(|_| !link.is_closed()) else {
+                return;
+            };
+            let dir = match prepared {
+                Ok(Some(dir)) => dir,
+                Ok(None) | Err(_) => {
+                    link.give_up();
+                    let text = gettext(
+                        "The SSH gateway needs a shared connection, which is not possible here.",
+                    );
+                    return fail(&tab, text);
+                }
+            };
+            let (target, control_dir) = (link.gateway.target(), dir.clone());
+            let resolved =
+                gio::spawn_blocking(move || platform::ssh().resolve(&target, Some(&control_dir)))
+                    .await
+                    .unwrap_or_default();
+            if link.is_closed() {
+                return;
+            }
+            let Some(path) = resolved.control_path else {
+                link.give_up();
+                let text = gettext(
+                    "The connection to the SSH gateway {gateway} cannot be shared, which it needs.",
+                );
+                return fail(&tab, text.replace("{gateway}", &label));
+            };
+            link.resolve(path.clone());
+            // A terminal of its own logs in and keeps the shared connection
+            // while the tab is there, also when it was there before.
+            let login = match link.login() {
+                Some(login) => login,
+                None => {
+                    let (widget, term) = platform::create_terminal(&look);
+                    let login = link.set_login(&widget, term.clone());
+                    term.start_output();
+                    let ended = login.ended.clone();
+                    term.connect_ended(Box::new(move || ended.set(true)));
+                    let ended = login.ended.clone();
+                    let command = gateway_link::login_command(&link.gateway, &dir);
+                    term.spawn(
+                        &command,
+                        Box::new(move |result| {
+                            if result.is_err() {
+                                ended.set(true);
+                            }
+                        }),
+                    );
+                    login
+                }
+            };
+            let check = platform::ssh().check_command(&path);
+            let mut asked = 0;
+            loop {
+                let alive = match check.clone() {
+                    Some(argv) => io::run(io::succeeds(argv, CHECK_TIME))
+                        .await
+                        .unwrap_or(false),
+                    None => false,
+                };
+                if alive {
+                    break;
+                }
+                if link.is_closed() {
+                    return;
+                }
+                if login.ended.get() {
+                    let said = login.term.take_output(true).unwrap_or_default();
+                    link.forget_login();
+                    let text = match lotse_core::gateway::login_failure(&said) {
+                        Some(failure) => failure.message(&label, &link.target()),
+                        None => gettext("The login to the SSH gateway {gateway} failed: {said}")
+                            .replace("{gateway}", &label)
+                            .replace(
+                                "{said}",
+                                lotse_core::remote::display(said.trim().as_bytes()).as_str(),
+                            ),
+                    };
+                    return fail(&tab, text);
+                }
+                // Asked for a password, a key or a host key: the user answers
+                // in the terminal.
+                asked += 1;
+                if asked == 2 {
+                    tab.show_login(&login.widget);
+                    login.term.grab_focus();
+                }
+                glib::timeout_future(Duration::from_millis(250)).await;
+            }
+            if link.is_closed() {
+                return;
+            }
+            match link.start(&path).await {
+                // `start` ends a forwarding at once when the tab was closed.
+                _ if link.is_closed() => {}
+                Ok(port) => {
+                    tab.set_through(Some(port));
+                    if tab.is_vnc() {
+                        tab.connect_vnc(&profile);
+                    } else {
+                        tab.connect(&profile);
+                    }
+                    if let Some(this) = weak.upgrade() {
+                        this.check_connections();
+                    }
+                }
+                Err(reason) => {
+                    let text =
+                        gettext("The SSH gateway {gateway} did not forward to {target}: {reason}")
+                            .replace("{gateway}", &label)
+                            .replace("{target}", &link.target())
+                            .replace("{reason}", &reason);
+                    fail(&tab, text);
+                }
+            }
+        });
+    }
+
+    fn new_session(self: &Rc<Self>) -> Rc<NewSessionDialog> {
+        let weak = Rc::downgrade(self);
+        let dialog = NewSessionDialog::new(move |saved: Saved| {
+            let Some(this) = weak.upgrade() else { return };
+            this.sessions.reload();
+            if let Some(backup) = saved.backup {
+                let text = gettext("~/.ssh/config was extended. Backup: {file}");
+                this.show_message(&text.replace("{file}", &backup.display().to_string()));
+            }
+        });
+        dialog.present(&self.window);
+        dialog
+    }
+
+    /// Everything that names sessions is read again after a change of the tree.
+    fn tree_changed(self: &Rc<Self>) {
+        self.sessions.reload();
+        glib::spawn_future_local(forwards::load(true));
+    }
+
+    /// Opens the session of this name, as `lotse --connect` asks.
+    pub fn connect_by_name(self: &Rc<Self>, name: String) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let (home, config) = (paths().home(), paths().config());
+            let tree = gio::spawn_blocking(move || crate::sessions::load(&home, &config)).await;
+            let Some(this) = weak.upgrade() else { return };
+            match tree.ok().and_then(|tree| tree.host_named(&name)) {
+                Some(host) => this.open_host(&host),
+                None => this.show_message(
+                    &gettext("There is no session named “{name}”.")
+                        .replace("{name}", &printable(&name)),
+                ),
+            }
+        });
+    }
+
+    /// A tool of the menu, for what is selected in the tree.
+    fn for_selected(self: &Rc<Self>, tool: Tool) {
+        let request = match (tool, self.sessions.selected()) {
+            (Tool::Ping, Selected::Host(host)) => Request::Ping(host),
+            (Tool::Port, Selected::Host(host)) => Request::CheckPort(host),
+            (Tool::Folder, Selected::Folder(path)) => Request::OpenAll(path),
+            (Tool::FolderSymbol, Selected::Folder(path)) => {
+                let question = self.ask_folder_symbol(path);
+                self.tree_question.set(Some(&question));
+                return;
+            }
+            (Tool::Folder | Tool::FolderSymbol, _) => {
+                self.show_message(&gettext("Select a folder in the session tree first."));
+                return;
+            }
+            (Tool::Ping | Tool::Port, _) => {
+                self.show_message(&gettext("Select a session in the session tree first."));
+                return;
+            }
+        };
+        self.tree_request(request);
+    }
+
+    /// Asks which symbol a folder of the tree gets, and stores it in
+    /// sessions.toml on a worker thread.
+    fn ask_folder_symbol(self: &Rc<Self>, path: Vec<String>) -> adw::AlertDialog {
+        let current = self.sessions.folder_icon(&path);
+        let choice = crate::sidebar::symbol_choice(current);
+        let dialog = adw::AlertDialog::builder()
+            .heading(gettext("Symbol of the Folder"))
+            .body(printable(&path.join("/")))
+            .extra_child(&choice)
+            .build();
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("set", &gettext("_OK"));
+        dialog.set_response_appearance("set", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("set"));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        dialog.connect_response(None, move |_, response| {
+            let Some(this) = weak.upgrade() else { return };
+            if response != "set" {
+                return;
+            }
+            let icon = crate::sidebar::chosen_symbol(&choice);
+            let path = path.clone();
+            let weak = Rc::downgrade(&this);
+            glib::spawn_future_local(async move {
+                let (home, config) = (paths().home(), paths().config());
+                let done = gio::spawn_blocking(move || {
+                    crate::manage::set_folder_icon(&home, &config, &path, icon)
+                })
+                .await;
+                let Some(this) = weak.upgrade() else { return };
+                match done {
+                    Ok(Ok(())) => {}
+                    Ok(Err(text)) => this.show_message(&printable(&text)),
+                    Err(_) => this.show_message(&gettext("internal error")),
+                }
+                this.tree_changed();
+            });
+        });
+        dialog.present(Some(&self.window));
+        dialog
+    }
+
+    /// Asks for a new SSH key and makes it with ssh-keygen.
+    fn generate_key(self: &Rc<Self>) {
+        let comment = format!(
+            "{}@{}",
+            glib::user_name().to_string_lossy(),
+            glib::host_name()
+        );
+        let weak = Rc::downgrade(self);
+        let dialog = KeyDialog::present(
+            &self.window,
+            paths().home(),
+            &comment,
+            own_program(),
+            move |result| {
+                if let Some(this) = weak.upgrade() {
+                    let shown = show_public_key(&this.window, result);
+                    this.key_result.set(Some(&shown));
+                }
+            },
+        );
+        *self.key_dialog.borrow_mut() = Rc::downgrade(&dialog);
+    }
+
+    /// Asks for the file to import.
+    fn choose_import(self: &Rc<Self>, source: ImportSource) {
+        let filter = gtk::FileFilter::new();
+        match source {
+            ImportSource::MobaXterm => {
+                filter.set_name(Some(&gettext("MobaXterm sessions")));
+                filter.add_suffix("mxtsessions");
+                filter.add_suffix("ini");
+            }
+            ImportSource::Lotse => {
+                filter.set_name(Some(&gettext("Sessions exported by Lotse")));
+                filter.add_suffix("toml");
+            }
+        }
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder()
+            .title(source.title())
+            .initial_folder(&gio::File::for_path(paths().home()))
+            .filters(&filters)
+            .modal(true)
+            .build();
+        let weak = Rc::downgrade(self);
+        dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
+            let path = chosen.ok().and_then(|file| file.path());
+            if let (Some(this), Some(path)) = (weak.upgrade(), path) {
+                this.import_file(path, source);
+            }
+        });
+    }
+
+    /// Reads the file in the background and shows what it holds.
+    fn import_file(self: &Rc<Self>, path: std::path::PathBuf, source: ImportSource) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let (home, config_dir) = (paths().home(), paths().config());
+            let read = gio::spawn_blocking(move || {
+                let parsed = import_dialog::read(&path, source)?;
+                let sessions: Vec<_> = parsed.sessions.iter().map(|c| c.session.clone()).collect();
+                let conflicts = lotse_core::import::conflicts(&home, &config_dir, &sessions);
+                Ok::<_, String>((parsed, conflicts))
+            })
+            .await
+            .unwrap_or_else(|_| Err(gettext("internal error")));
+            let Some(this) = weak.upgrade() else { return };
+            let (parsed, conflicts) = match read {
+                Ok(read) => read,
+                Err(reason) => {
+                    let text = gettext("The file cannot be imported: {reason}");
+                    return this.show_message(&text.replace("{reason}", &reason));
+                }
+            };
+            let done = Rc::downgrade(&this);
+            let dialog = ImportDialog::new(&source.title(), parsed, &conflicts, move |report| {
+                if let Some(this) = done.upgrade() {
+                    this.sessions.reload();
+                    if !report.written.is_empty() {
+                        this.update_status();
+                    }
+                }
+            });
+            dialog.present(&this.window);
+            *this.import_dialog.borrow_mut() = Rc::downgrade(&dialog);
+        });
+    }
+
+    /// Shows the folders and sessions to export.
+    fn export_sessions(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let (home, config_dir) = (paths().home(), paths().config());
+            let found =
+                gio::spawn_blocking(move || lotse_core::exchange::entries(&home, &config_dir))
+                    .await
+                    .unwrap_or_default();
+            let Some(this) = weak.upgrade() else { return };
+            let (entries, folders) = found;
+            let done = Rc::downgrade(&this);
+            let dialog = ExportDialog::new(entries, folders, move |written, left_out, changed| {
+                let Some(this) = done.upgrade() else { return };
+                let text = match written {
+                    Ok(count) if left_out.is_empty() => {
+                        gettext("Sessions exported: {count}").replace("{count}", &count.to_string())
+                    }
+                    Ok(count) => gettext("Sessions exported: {count}; left out: {names}")
+                        .replace("{count}", &count.to_string())
+                        .replace(
+                            "{names}",
+                            &left_out
+                                .iter()
+                                .map(|(n, _)| n.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        ),
+                    Err(reason) => gettext("The sessions were not exported: {reason}")
+                        .replace("{reason}", &reason),
+                };
+                this.show_message(&text);
+                if !changed.is_empty() {
+                    let names: Vec<String> = changed
+                        .iter()
+                        .map(|(name, what)| format!("{name} ({what})"))
+                        .collect();
+                    let text = gettext("Exported without what belongs to this computer: {names}");
+                    this.show_message(&text.replace("{names}", &names.join(", ")));
+                }
+            });
+            dialog.present(&this.window);
+            *this.export_dialog.borrow_mut() = Rc::downgrade(&dialog);
+        });
+    }
+
+    /// Opens a session of the tree.
+    fn open_host(self: &Rc<Self>, host: &Host) {
+        self.note_recent(host.key());
+        match host {
+            Host::Ssh(host) => self.open_ssh(&Target::alias(&host.alias)),
+            Host::Rdp(profile) => self.open_stored_rdp(&profile.id),
+            Host::Plain(session) => self.open_plain(session),
+        }
+    }
+
+    /// The start page was chosen, or gave way to the tabs.
+    fn home_changed(self: &Rc<Self>, shown: bool) {
+        self.views
+            .set_visible_child_name(if shown { "home" } else { "tabs" });
+        if shown {
+            self.home.focus();
+        } else {
+            // The field of the start page had the keyboard; now the tab has it.
+            let content = self
+                .active_page()
+                .and_then(|page| self.split.content(&page));
+            if let Some(content) = content {
+                self.focus_content(&content);
+            }
+        }
+        self.follow_tab();
+        self.update_status();
+    }
+
+    /// Where the sessions opened last are kept.
+    fn state_dir() -> PathBuf {
+        paths().state().join("lotse")
+    }
+
+    /// Reads the sessions opened last, for the start page.
+    fn load_recent(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let keys = gio::spawn_blocking(|| crate::recent::read(&Self::state_dir()))
+                .await
+                .unwrap_or_default();
+            if let Some(this) = weak.upgrade() {
+                this.recent.replace(keys);
+                this.show_recent();
+            }
+        });
+    }
+
+    /// A session was opened: it comes first on the start page.
+    fn note_recent(self: &Rc<Self>, key: String) {
+        let keys = crate::recent::with(&self.recent.borrow(), &key);
+        self.recent.replace(keys);
+        self.show_recent();
+        glib::spawn_future_local(async move {
+            let added =
+                gio::spawn_blocking(move || crate::recent::add(&Self::state_dir(), &key)).await;
+            if let Ok(Err(err)) = added {
+                glib::g_message!(
+                    "lotse",
+                    "The list of recent sessions was not saved: {}",
+                    err
+                );
+            }
+        });
+    }
+
+    fn show_recent(&self) {
+        self.home
+            .show_recent(&self.recent.borrow(), &self.sessions.tree());
+    }
+
+    /// Opens all sessions of a folder; asks first if there are many.
+    fn open_folder(self: &Rc<Self>, path: &[String]) -> Option<adw::AlertDialog> {
+        let hosts = self.sessions.hosts_in(path);
+        if hosts.is_empty() {
+            self.show_message(&gettext("The folder has no sessions."));
+            return None;
+        }
+        if hosts.len() <= MANY_SESSIONS {
+            for host in &hosts {
+                self.open_host(host);
+            }
+            return None;
+        }
+        let folder = printable(&path.join("/"));
+        let dialog = adw::AlertDialog::builder()
+            .heading(gettext("Open All Sessions?"))
+            .body(
+                gettext(
+                    "The folder {folder} holds {count} sessions. Each opens in a tab of its own.",
+                )
+                .replace("{folder}", &folder)
+                .replace("{count}", &hosts.len().to_string()),
+            )
+            .build();
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("open", &gettext("_Open All"));
+        dialog.set_response_appearance("open", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        dialog.connect_response(None, move |_, response| {
+            if let (Some(this), "open") = (weak.upgrade(), response) {
+                for host in &hosts {
+                    this.open_host(host);
+                }
+            }
+        });
+        dialog.present(Some(&self.window));
+        Some(dialog)
+    }
+
+    /// Does what was picked in the menu of the session tree or the tools.
+    fn tree_request(self: &Rc<Self>, request: Request) {
+        let request = match request {
+            Request::OpenAll(path) => {
+                let question = self.open_folder(&path);
+                self.tree_question.set(question.as_ref());
+                return;
+            }
+            Request::Ping(ref host) | Request::CheckPort(ref host) => {
+                let Some(place) = helpers::place_of(host) else {
+                    self.show_message(&gettext("A serial line has no host to check."));
+                    return;
+                };
+                let check = if matches!(request, Request::Ping(_)) {
+                    Check::Ping
+                } else {
+                    Check::Port
+                };
+                let question = check_dialog(&self.window, host.name(), place, check);
+                self.tree_question.set(Some(&question));
+                return;
+            }
+            other => other,
+        };
+        let weak = Rc::downgrade(self);
+        let edit = move |target, session: NewSession| {
+            let Some(this) = weak.upgrade() else { return };
+            let weak = Rc::downgrade(&this);
+            let dialog = NewSessionDialog::edit(target, &session, move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.tree_changed();
+                }
+            });
+            dialog.present(&this.window);
+            *this.session_dialog.borrow_mut() = Rc::downgrade(&dialog);
+        };
+        let weak = Rc::downgrade(self);
+        let new_session = move |folder: String| {
+            let Some(this) = weak.upgrade() else { return };
+            let dialog = this.new_session();
+            dialog.set_folder(&folder);
+            *this.session_dialog.borrow_mut() = Rc::downgrade(&dialog);
+        };
+        let weak = Rc::downgrade(self);
+        let done = move |result: Result<Option<String>, String>| {
+            let Some(this) = weak.upgrade() else { return };
+            match result {
+                Ok(text) => {
+                    if let Some(text) = text {
+                        this.show_message(&text);
+                    }
+                }
+                Err(text) => this.show_message(&printable(&text)),
+            }
+            // Also after a failure: a part of it may have been done.
+            this.tree_changed();
+        };
+        let hooks = Rc::new(tree_actions::Hooks {
+            edit: Box::new(edit),
+            new_session: Box::new(new_session),
+            done: Box::new(done),
+        });
+        let question = tree_actions::run(&self.window, request, &hooks);
+        self.tree_question.set(question.as_ref());
+    }
+
+    fn show_message(&self, text: &str) {
+        #[cfg(test)]
+        self.messages.borrow_mut().push(text.to_owned());
+        self.toasts.add_toast(
+            adw::Toast::builder()
+                .title(text)
+                .use_markup(false)
+                .timeout(4)
+                .build(),
+        );
+    }
+
+    /// Opens a tab with ssh. The control socket directory is created on a
+    /// worker thread first; without it the connection is simply not shared.
+    fn open_ssh(self: &Rc<Self>, target: &Target) {
+        self.open_shared(target, Kind::Ssh, None, None);
+    }
+
+    /// Opens a telnet, serial or SFTP session. A stored one marks its row in
+    /// the tree while it runs.
+    fn open_plain(self: &Rc<Self>, session: &Plain) {
+        let title = if session.id.is_empty() {
+            session.label()
+        } else {
+            session.name.clone()
+        };
+        let key = (!session.id.is_empty()).then(|| session.key());
+        if let Link::Sftp(target) = &session.link {
+            self.open_shared(target, Kind::Sftp, Some(title), key);
+            return;
+        }
+        if let Link::Ftp(ftp) = &session.link {
+            self.open_ftp(ftp, &title, key);
+            return;
+        }
+        if let Link::Vnc {
+            host,
+            port,
+            gateway,
+        } = &session.link
+        {
+            self.open_vnc(host, *port, gateway.as_ref(), &title, key);
+            return;
+        }
+        let Some(arguments) = session.helper_arguments() else {
+            return;
+        };
+        let mut argv = vec![own_program()];
+        argv.extend(arguments);
+        let command = Command { argv, title };
+        self.open_tab(&command, key, None, sidebar::tab_kind(session));
+    }
+
+    /// A tab with the files of an FTP or FTPS server. It asks what it needs
+    /// once it is shown.
+    fn open_ftp(self: &Rc<Self>, ftp: &Ftp, title: &str, key: Option<String>) -> Rc<FtpTab> {
+        let tab = FtpTab::new(ftp);
+        self.place_divider(tab.files());
+        let page = self.tabs.append(&split::wrap(tab.widget()));
+        let taken: Vec<String> = self
+            .open
+            .borrow()
+            .iter()
+            .map(|s| s.page.title().to_string())
+            .collect();
+        page.set_title(&unique_title(title, &taken));
+        let kind = if ftp.secure { Kind::Ftps } else { Kind::Ftp };
+        self.strip.add(&page, kind);
+        let session = Rc::new(Session {
+            page: page.clone(),
+            alias: key,
+            label: format!("{}://{}", kind_scheme(ftp.secure), ftp_label(ftp)),
+            running: Cell::new(true),
+            connected: Cell::new(Some(false)),
+            rdp: None,
+            terminal: None,
+            view: None,
+            command: None,
+            master: None,
+            browser: RefCell::default(),
+            kind,
+            files: None,
+            files_view: None,
+            ftp: Some(tab.clone()),
+            sessions_chosen: Cell::new(false),
+            files_offered: Cell::new(false),
+            extras: Extras::default(),
+            endpoint: RefCell::default(),
+            since: Cell::default(),
+            was_up: Cell::default(),
+            notice: RefCell::default(),
+            load: RefCell::default(),
+            gateway: None,
+        });
+        self.open.borrow_mut().push(session.clone());
+        let (weak, window) = (Rc::downgrade(&session), self.window.downgrade());
+        tab.connect_changed(move || {
+            if let Some(session) = weak.upgrade() {
+                let connected =
+                    session.ftp.as_ref().map(|t| t.state()) == Some(FtpState::Connected);
+                session.connected.set(Some(connected));
+            }
+            if let Some(window) = window.upgrade() {
+                let _ = WidgetExt::activate_action(&window, "win.refresh-status", None);
+            }
+        });
+        self.tabs.set_selected_page(&page);
+        self.update_status();
+        // The questions need the tab in the window.
+        let starting = Rc::downgrade(&tab);
+        glib::idle_add_local_once(move || {
+            if let Some(tab) = starting.upgrade() {
+                tab.start();
+            }
+        });
+        tab
+    }
+
+    /// An SSH tab, or an SFTP tab: that logs in with a terminal of its own,
+    /// which gives way to the files once the shared connection answers.
+    fn open_shared(
+        self: &Rc<Self>,
+        target: &Target,
+        kind: Kind,
+        title: Option<String>,
+        key: Option<String>,
+    ) {
+        let target = target.clone();
+        let this = Rc::downgrade(self);
+        // From here on no master is ended that this tab might use.
+        let id = ssh_masters::add();
+        glib::spawn_future_local(async move {
+            // A master that is about to end would take the new tab with it.
+            ssh_masters::wait_until_idle().await;
+            let prepared = gio::spawn_blocking(|| ssh::prepare(platform::ssh()))
+                .await
+                .unwrap_or_else(|_| Err(gettext("internal error")));
+            let Some(this) = this.upgrade() else {
+                ssh_masters::resolved(id, Found::NotShared);
+                return;
+            };
+            let shared = match prepared {
+                Ok(dir) => dir,
+                Err(err) => {
+                    this.show_message(
+                        &gettext("The connection will not be shared: {reason}")
+                            .replace("{reason}", &err),
+                    );
+                    None
+                }
+            };
+            let weak = Rc::downgrade(&this);
+            // A typed SFTP address marks no row and starts no tunnels of
+            // an SSH session that has the same name.
+            let alias = match kind {
+                Kind::Sftp => key,
+                _ => Some(key.unwrap_or_else(|| target.host.clone())),
+            };
+            let mut command = platform::ssh().command(&target, shared.as_deref());
+            if kind == Kind::Sftp {
+                // The connection only: no shell, which would wait for commands.
+                command.argv.insert(1, "-N".to_owned());
+            }
+            if let Some(title) = title {
+                command.title = title;
+            }
+            // The tab is there at once; ssh starts once its configuration
+            // was read, after the notice of where it goes.
+            // What was typed, with the user of the session where none was
+            // typed: until ssh says more, and where it cannot be asked.
+            let mut typed = Endpoint::of_target(&target);
+            if typed.user.is_empty() {
+                if let Some(user) = alias.as_deref().and_then(|a| this.sessions.user_of(a)) {
+                    typed.user = user;
+                }
+            }
+            let (session, start) = this.open_tab_later(&command, alias, Some(id), kind);
+            // No dot before the connection has answered.
+            this.set_connected(id, shared.as_ref().map(|_| false));
+            drop(this);
+            if let Some(this) = weak.upgrade() {
+                this.set_endpoint(id, typed.clone());
+            }
+            let (asked, dir) = (target.clone(), shared.clone());
+            let resolved =
+                gio::spawn_blocking(move || platform::ssh().resolve(&asked, dir.as_deref()))
+                    .await
+                    .unwrap_or_default();
+            // Without an answer the jump hosts are not known.
+            let answered = resolved.endpoint.is_some();
+            let endpoint = resolved.endpoint.clone().unwrap_or(typed);
+            if let Some(this) = weak.upgrade() {
+                this.set_endpoint(id, endpoint.clone());
+                if kind == Kind::Ssh && this.settings.borrow().connection_notice {
+                    let jumps = answered.then_some(resolved.jumps.as_slice());
+                    let notice = ssh::connection_notice(&endpoint, shared.is_some(), jumps);
+                    if let Some(term) = &session.terminal {
+                        term.feed(notice.as_bytes());
+                    }
+                    session.notice.replace(Some(notice));
+                }
+            }
+            drop(session);
+            start();
+            let found = match shared {
+                Some(_) => resolved.control_path.map_or(Found::Unclear, Found::Path),
+                None => Found::NotShared,
+            };
+            let known = matches!(found, Found::Path(_));
+            ssh_masters::resolved(id, found);
+            if let Some(this) = weak.upgrade() {
+                if known {
+                    this.check_connections();
+                    // ssh has only just started: asked again soon, so that
+                    // the files are offered once it stands.
+                    this.check_until_up(id);
+                } else {
+                    this.set_connected(id, None);
+                }
+            }
+        });
+    }
+
+    fn set_endpoint(&self, master: u64, endpoint: Endpoint) {
+        let open = self.open.borrow();
+        if let Some(session) = open.iter().find(|s| s.master == Some(master)) {
+            session.endpoint.replace(Some(endpoint));
+        }
+        drop(open);
+        self.update_status();
+    }
+
+    fn set_connected(&self, master: u64, connected: Option<bool>) {
+        let open = self.open.borrow();
+        if let Some(session) = open.iter().find(|s| s.master == Some(master)) {
+            session.connected.set(connected);
+        }
+        drop(open);
+        self.update_status();
+    }
+
+    /// A connection stands: starts the tunnels that the user set to start with
+    /// every connection of this session.
+    fn start_tunnels(self: &Rc<Self>, path: PathBuf, alias: String) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let failed = forwards::start_automatic(&path, &alias).await;
+            let Some(this) = weak.upgrade() else { return };
+            this.update_status();
+            for (tunnel, reason) in failed {
+                let text = gettext("Tunnel not started: {tunnel}: {reason}");
+                let text = text.replace("{tunnel}", &forwards::describe(&tunnel));
+                this.show_message(&text.replace("{reason}", &reason));
+            }
+        });
+    }
+
+    /// Opens the tunnels of the SSH tab that is worked in.
+    fn show_tunnels(&self) -> Option<Rc<TunnelDialog>> {
+        let Some(session) = self.selected_session().filter(|s| s.is_ssh()) else {
+            self.show_message(&gettext("Tunnels belong to an SSH tab."));
+            return None;
+        };
+        let path = session.master.and_then(ssh_masters::path);
+        let (Some(path), Some(alias)) = (path, session.alias.clone()) else {
+            self.show_message(&gettext("The connection is not ready for tunnels yet."));
+            return None;
+        };
+        let dialog = TunnelDialog::new(&session.label, path, &alias);
+        dialog.present(&self.window);
+        Some(dialog)
+    }
+
+    /// Asks every shared connection whether it is alive, for the dots in the
+    /// tree and in the status bar.
+    /// Asks every quarter second whether the connection of this master
+    /// stands, until it does, its tab is gone, or ten seconds have passed;
+    /// then the usual interval goes on.
+    fn check_until_up(self: &Rc<Self>, master: u64) {
+        let weak = Rc::downgrade(self);
+        let mut left = 40;
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            let Some(this) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let up = this
+                .open
+                .borrow()
+                .iter()
+                .find(|s| s.master == Some(master))
+                .map(|s| s.connected.get() == Some(true));
+            left -= 1;
+            if up != Some(false) || left == 0 {
+                return glib::ControlFlow::Break;
+            }
+            this.check_connections();
+            glib::ControlFlow::Continue
+        });
+    }
+
+    fn check_connections(self: &Rc<Self>) {
+        if self.checking.get() {
+            return;
+        }
+        let paths = |this: &Self| -> Vec<(u64, PathBuf)> {
+            let open = this.open.borrow();
+            let masters = open.iter().filter_map(|s| s.master);
+            masters
+                .filter_map(|id| Some((id, ssh_masters::path(id)?)))
+                .collect()
+        };
+        let asked = paths(self);
+        if asked.is_empty() {
+            return;
+        }
+        self.checking.set(true);
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let unique: BTreeSet<PathBuf> = asked.iter().map(|(_, path)| path.clone()).collect();
+            let answers = io::run(async move {
+                let checks: Vec<_> = unique
+                    .into_iter()
+                    .filter_map(|path| {
+                        let argv = platform::ssh().check_command(&path)?;
+                        Some((path, tokio::spawn(io::succeeds(argv, CHECK_TIME))))
+                    })
+                    .collect();
+                let mut answers = BTreeMap::new();
+                for (path, check) in checks {
+                    answers.insert(path, check.await.unwrap_or(false));
+                }
+                answers
+            })
+            .await
+            .unwrap_or_default();
+            let Some(this) = weak.upgrade() else { return };
+            this.checking.set(false);
+            for (path, alive) in &answers {
+                forwards::answered(path, *alive);
+            }
+            let mut changed = false;
+            let mut stand = BTreeSet::new();
+            for session in this.open.borrow().iter() {
+                let path = asked.iter().find(|(id, _)| session.master == Some(*id));
+                if let Some((_, path)) = path {
+                    // Where nothing could be asked, the process stands for it.
+                    let connected = answers.get(path).copied();
+                    changed |= session.connected.replace(connected) != connected;
+                    // Once per connection, however many tabs it has.
+                    let alias = session.alias.clone().filter(|alias| {
+                        connected == Some(true) && forwards::wants_automatic(path, alias)
+                    });
+                    stand.extend(alias.map(|alias| (path.clone(), alias)));
+                }
+            }
+            if changed {
+                this.update_status();
+            }
+            for (path, alias) in stand {
+                this.start_tunnels(path, alias);
+            }
+        });
+    }
+
+    fn open_local_terminal(self: &Rc<Self>) {
+        self.open_terminal(&platform::local_shell(gettext("Local")), None);
+    }
+
+    /// Opens a tab running `command`. With an `alias` it is an SSH tab, which
+    /// stays after the process has ended, so that the last output remains
+    /// readable. Tab titles never come from the shell, only tooltips do.
+    fn open_terminal(self: &Rc<Self>, command: &Command, alias: Option<String>) {
+        let kind = if alias.is_some() {
+            Kind::Ssh
+        } else {
+            Kind::Local
+        };
+        self.open_tab(command, alias, None, kind);
+    }
+
+    /// A terminal tab. All but a local one stay after the process ended.
+    fn open_tab(
+        self: &Rc<Self>,
+        command: &Command,
+        alias: Option<String>,
+        master: Option<u64>,
+        kind: Kind,
+    ) {
+        let (_, start) = self.open_tab_later(command, alias, master, kind);
+        start();
+    }
+
+    /// A terminal tab whose process starts when the returned function is
+    /// called, so that something can be shown before it. Called after the tab
+    /// was closed, it starts nothing.
+    fn open_tab_later(
+        self: &Rc<Self>,
+        command: &Command,
+        alias: Option<String>,
+        master: Option<u64>,
+        kind: Kind,
+    ) -> (Rc<Session>, Box<dyn FnOnce()>) {
+        // A session of the tree brings its own look and recording.
+        let extras = alias
+            .as_deref()
+            .and_then(|key| self.sessions.extras_of(key))
+            .unwrap_or_default();
+        let look = Self::look_of(&self.settings.borrow(), &extras);
+        let (widget, term) = platform::create_terminal(&look);
+        let view = TerminalView::new(&widget, term.clone());
+        let (files, browser) = if kind == Kind::Sftp {
+            let stack = gtk::Stack::new();
+            stack.add_named(view.widget(), Some("login"));
+            let browser = SftpBrowser::new(Box::new(move || {
+                let path = ssh_masters::path(master?)?;
+                platform::ssh().sftp_command(&path)
+            }));
+            browser.without_terminal();
+            let view = FilesView::new(&browser);
+            self.place_divider(&view);
+            stack.add_named(view.widget(), Some("files"));
+            stack.set_visible_child_name("login");
+            (Some((stack, view)), Some(browser))
+        } else {
+            (None, None)
+        };
+        let (files, files_view) = match files {
+            Some((stack, view)) => (Some(stack), Some(view)),
+            None => (None, None),
+        };
+        let content: gtk::Widget = match &files {
+            Some(stack) => stack.clone().upcast(),
+            None => view.widget().clone().upcast(),
+        };
+        let page = self.tabs.append(&split::wrap(&content));
+        let taken: Vec<String> = self
+            .open
+            .borrow()
+            .iter()
+            .map(|s| s.page.title().to_string())
+            .collect();
+        page.set_title(&unique_title(&command.title, &taken));
+        self.strip.add(&page, kind);
+        let stays = kind != Kind::Local;
+        let label = alias
+            .as_deref()
+            .and_then(|alias| self.configured_user(alias, &command.title))
+            .unwrap_or_else(|| command.title.clone());
+        let session = Rc::new(Session {
+            page: page.clone(),
+            alias,
+            label,
+            running: Cell::new(true),
+            connected: Cell::new(None),
+            rdp: None,
+            terminal: Some(term.clone()),
+            view: Some(view.clone()),
+            command: Some(command.clone()),
+            master,
+            browser: RefCell::new(browser.clone()),
+            kind,
+            files,
+            files_view,
+            ftp: None,
+            sessions_chosen: Cell::new(false),
+            files_offered: Cell::new(false),
+            extras: extras.clone(),
+            endpoint: RefCell::default(),
+            since: Cell::default(),
+            was_up: Cell::default(),
+            notice: RefCell::default(),
+            load: RefCell::default(),
+            gateway: None,
+        });
+        if let Some(browser) = browser {
+            let window = self.window.downgrade();
+            browser.connect_changed(move || {
+                if let Some(window) = window.upgrade() {
+                    let _ = WidgetExt::activate_action(&window, "win.refresh-status", None);
+                }
+            });
+        }
+        self.open.borrow_mut().push(session.clone());
+        // The login terminal of an SFTP tab is not what the user works in.
+        if !extras.record_to.is_empty() && kind != Kind::Sftp {
+            self.record_into(&view, &extras.record_to, &command.title);
+        }
+        // The mouse and the keys of the terminal paste through the window, which
+        // asks before it pastes several lines.
+        let (weak, pasting) = (Rc::downgrade(self), Rc::downgrade(&term));
+        term.connect_paste_wanted(Box::new(move |source| {
+            if let (Some(this), Some(term)) = (weak.upgrade(), pasting.upgrade()) {
+                this.paste(&term, source);
+            }
+        }));
+        let weak = Rc::downgrade(self);
+        term.connect_typed(Box::new(glib::clone!(
+            #[weak]
+            page,
+            move |bytes| {
+                if let Some(this) = weak.upgrade() {
+                    this.relay(&page, bytes);
+                }
+            }
+        )));
+        // Output in a tab that is not looked at marks the tab.
+        let weak = Rc::downgrade(self);
+        term.connect_activity(Box::new(glib::clone!(
+            #[weak]
+            page,
+            move || {
+                if let Some(this) = weak.upgrade() {
+                    let shown = this.tabs.selected_page().as_ref() == Some(&page)
+                        || this.split.page().as_ref() == Some(&page);
+                    if !shown {
+                        this.strip.set_activity(&page, true);
+                    }
+                }
+            }
+        )));
+        let (weak, again) = (Rc::downgrade(self), Rc::downgrade(&session));
+        view.connect_reconnect(move || {
+            if let (Some(this), Some(session)) = (weak.upgrade(), again.upgrade()) {
+                this.reconnect(&session);
+            }
+        });
+
+        let show_tooltip = self.strip.tooltip_setter(&page);
+        term.connect_title_changed(Box::new(show_tooltip));
+        let end = {
+            let session = Rc::downgrade(&session);
+            let window = self.window.downgrade();
+            let this = Rc::downgrade(self);
+            move || {
+                if let (Some(this), Some(session)) = (this.upgrade(), session.upgrade()) {
+                    // Nobody types into a terminal without a process, and what
+                    // is typed into a new session there (a password) is not
+                    // for the others.
+                    this.multi_lost(&session.page);
+                }
+                if let Some(session) = session.upgrade() {
+                    session.running.set(false);
+                }
+                if let Some(window) = window.upgrade() {
+                    // Goes through an action to avoid a strong reference here.
+                    let _ = WidgetExt::activate_action(&window, "win.refresh-status", None);
+                }
+            }
+        };
+        let offer = Rc::downgrade(&view);
+        term.connect_ended(Box::new(glib::clone!(
+            #[weak(rename_to = tabs)]
+            self.tabs,
+            #[weak]
+            page,
+            #[strong]
+            end,
+            #[strong]
+            term,
+            move || {
+                end();
+                if stays {
+                    let text = gettext("Process ended. Close the tab to dismiss it.");
+                    term.feed(format!("\r\n{text}\r\n").as_bytes());
+                    if let Some(view) = offer.upgrade() {
+                        view.offer_reconnect(true);
+                    }
+                } else if (0..tabs.n_pages()).any(|i| tabs.nth_page(i) == page) {
+                    // Not if the tab was closed and this is its process ending.
+                    tabs.close_page(&page);
+                }
+            }
+        )));
+        self.tabs.set_selected_page(&page);
+        self.update_status();
+        term.grab_focus();
+        let (command, tabs) = (command.clone(), self.tabs.downgrade());
+        let start = Box::new(move || {
+            let open = tabs
+                .upgrade()
+                .is_some_and(|tabs| (0..tabs.n_pages()).any(|i| tabs.nth_page(i) == page));
+            if !open {
+                return;
+            }
+            term.spawn(
+                &command,
+                Box::new(glib::clone!(
+                    #[strong]
+                    term,
+                    move |result| {
+                        if let Err(err) = result {
+                            end();
+                            let text = gettext("Could not start the process:");
+                            term.feed(format!("{text} {err}\r\n").as_bytes());
+                        }
+                    }
+                )),
+            );
+        });
+        (session, start)
+    }
+
+    /// Adds a tab for an RDP session. The caller starts the session.
+    fn add_rdp_tab(self: &Rc<Self>, title: &str, key: Option<String>) -> Rc<RdpTab> {
+        self.add_desktop_tab(title, key, Kind::Rdp)
+    }
+
+    /// A tab with a remote desktop, of RDP or VNC.
+    fn add_desktop_tab(
+        self: &Rc<Self>,
+        title: &str,
+        key: Option<String>,
+        kind: Kind,
+    ) -> Rc<RdpTab> {
+        self.add_desktop_tab_through(title, key, kind, None)
+    }
+
+    /// The same, for a desktop behind an SSH gateway, whose shared
+    /// connection the tab then uses like an SSH tab.
+    fn add_desktop_tab_through(
+        self: &Rc<Self>,
+        title: &str,
+        key: Option<String>,
+        kind: Kind,
+        gateway: Option<Rc<gateway_link::Link>>,
+    ) -> Rc<RdpTab> {
+        let tab = RdpTab::new();
+        let page = self.tabs.append(&split::wrap(tab.widget()));
+        let taken: Vec<String> = self
+            .open
+            .borrow()
+            .iter()
+            .map(|s| s.page.title().to_string())
+            .collect();
+        page.set_title(&unique_title(title, &taken));
+        self.strip.add(&page, kind);
+        let session = Rc::new(Session {
+            page: page.clone(),
+            alias: key,
+            label: title.to_owned(),
+            running: Cell::new(true),
+            connected: Cell::new(None),
+            rdp: Some(tab.clone()),
+            terminal: None,
+            view: None,
+            command: None,
+            master: gateway.as_ref().map(|link| link.master),
+            browser: RefCell::default(),
+            kind,
+            files: None,
+            files_view: None,
+            ftp: None,
+            sessions_chosen: Cell::new(false),
+            files_offered: Cell::new(false),
+            extras: Extras::default(),
+            endpoint: RefCell::default(),
+            since: Cell::default(),
+            was_up: Cell::default(),
+            notice: RefCell::default(),
+            load: RefCell::default(),
+            gateway: gateway.clone(),
+        });
+        self.open.borrow_mut().push(session.clone());
+        let this = Rc::downgrade(self);
+        let session_rc = session;
+        let session = Rc::downgrade(&session_rc);
+        let ended = Rc::downgrade(&tab);
+        tab.connect_end(move || {
+            if let (Some(this), Some(session)) = (this.upgrade(), session.upgrade()) {
+                session.running.set(false);
+                this.update_status();
+                // Through a gateway: whether it was the gateway that could not
+                // reach the desktop.
+                let link = session.gateway.clone().filter(|link| !link.is_closed());
+                let tab = ended.upgrade().filter(|tab| !tab.reached());
+                if let (Some(link), Some(tab)) = (link, tab) {
+                    glib::spawn_future_local(async move {
+                        if link.target_unreachable().await {
+                            let failure = lotse_core::gateway::Failure::Target;
+                            tab.explain_end(
+                                &failure.message(&link.gateway.label(), &link.target()),
+                            );
+                        }
+                    });
+                }
+            }
+        });
+        let this = Rc::downgrade(self);
+        let session = Rc::downgrade(&session_rc);
+        let weak = Rc::downgrade(self);
+        tab.connect_status(move || {
+            if let Some(this) = weak.upgrade() {
+                this.update_status();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        let page_weak = page.downgrade();
+        tab.connect_fullscreen(move |on| {
+            if let (Some(this), Some(page)) = (weak.upgrade(), page_weak.upgrade()) {
+                // A tab in the background has no say.
+                if this.tabs.selected_page().as_ref() == Some(&page) {
+                    this.set_fullscreen(on);
+                }
+            }
+        });
+        tab.connect_start(move || {
+            if let (Some(this), Some(session)) = (this.upgrade(), session.upgrade()) {
+                session.running.set(true);
+                this.update_status();
+            }
+        });
+        self.tabs.set_selected_page(&page);
+        self.update_status();
+        tab.grab_focus();
+        tab
+    }
+
+    /// Shows only the selected tab, over the whole screen, or ends that.
+    fn set_fullscreen(&self, on: bool) {
+        if on {
+            if self.split.orientation().is_some() {
+                // The picture gets the whole screen.
+                self.split.clear();
+                self.split_changed();
+            }
+            self.sidebar_before.set(self.sidebar.is_visible());
+            self.rdp_fullscreen.set(true);
+            if self.window.is_fullscreen() {
+                self.on_fullscreened();
+            } else {
+                self.window.fullscreen();
+            }
+        } else if self.rdp_fullscreen.get() {
+            self.window.unfullscreen();
+            if !self.window.is_fullscreen() {
+                // It never got there, so there will be no notification.
+                self.on_fullscreened();
+            }
+        }
+    }
+
+    /// The window has entered or left fullscreen, by whatever means.
+    fn on_fullscreened(&self) {
+        let on = self.window.is_fullscreen();
+        // The window manager can do this as well, without an RDP tab.
+        if !self.rdp_fullscreen.replace(on && self.rdp_fullscreen.get()) {
+            return;
+        }
+        for widget in &self.chrome {
+            widget.set_visible(!on);
+        }
+        self.sidebar.set_visible(!on && self.sidebar_before.get());
+        let selected = self.tabs.selected_page();
+        let tabs: Vec<_> = self
+            .open
+            .borrow()
+            .iter()
+            .filter_map(|s| Some((Some(&s.page) == selected.as_ref(), s.rdp.clone()?)))
+            .collect();
+        for (selected, tab) in tabs {
+            tab.set_fullscreen(on && selected);
+        }
+    }
+
+    /// Development aid: a tab with the worker's test pattern.
+    fn open_rdp_test(self: &Rc<Self>) -> Rc<RdpTab> {
+        let tab = self.add_rdp_tab(&gettext("Test pattern"), None);
+        tab.start_test();
+        tab
+    }
+
+    /// `user@alias` if the title does not name a user but the configuration does.
+    fn configured_user(&self, alias: &str, title: &str) -> Option<String> {
+        if title != alias {
+            return None;
+        }
+        Some(format!("{}@{alias}", self.sessions.user_of(alias)?))
+    }
+
+    fn selected_session(&self) -> Option<Rc<Session>> {
+        let page = self.active_page()?;
+        self.open.borrow().iter().find(|s| s.page == page).cloned()
+    }
+
+    fn shows_sftp(&self) -> bool {
+        self.side.stack.visible_child_name().as_deref() == Some("sftp")
+    }
+
+    /// Whether the selected tab is an SSH session whose connection stands:
+    /// only then is there a tab Sftp.
+    fn files_offered(&self) -> Option<Rc<Session>> {
+        self.selected_session()
+            .filter(|s| s.is_ssh() && s.running.get() && s.connected.get() == Some(true))
+    }
+
+    /// Switches the sidebar between the files of the selected SSH tab and
+    /// what it shows otherwise (the sessions or the tools). Only a connected
+    /// SSH tab has files.
+    fn show_sftp(&self, show: bool) {
+        let session = self.files_offered();
+        self.side.sftp.set_visible(session.is_some());
+        let show = show && session.is_some();
+        if let (true, Some(session)) = (show, session) {
+            let browser = self.browser_of(&session);
+            self.side.browsers.set_visible_child(browser.widget());
+            browser.start();
+        }
+        let other = self.side.other.get();
+        self.side
+            .stack
+            .set_visible_child_name(if show { "sftp" } else { other });
+        // The tabs show the view, whichever of them was clicked.
+        self.side.sessions.set_active(!show && other == "sessions");
+        self.side.tools.set_active(!show && other == "tools");
+        self.side.sftp.set_active(show);
+        if show {
+            self.sidebar.set_visible(true);
+        }
+        self.update_status();
+    }
+
+    /// Puts the divider of a files tab where it was left, and stores it
+    /// when the user moves it.
+    fn place_divider(self: &Rc<Self>, view: &FilesView) {
+        let stored = self.settings.borrow().files_divider;
+        view.set_divider(stored.unwrap_or(crate::files_view::DEFAULT_DIVIDER));
+        let weak = Rc::downgrade(self);
+        view.connect_divider(move |position| {
+            if let Some(this) = weak.upgrade() {
+                if this.settings.borrow().files_divider != Some(position) {
+                    this.change_settings(move |s| s.files_divider = Some(position));
+                }
+            }
+        });
+    }
+
+    /// The user switched the sidebar. "Sessions" stays for this tab; the files
+    /// let it follow again.
+    fn choose_sftp(&self, show: bool) {
+        // There are no files to choose: nothing changes.
+        if show && self.files_offered().is_none() {
+            return;
+        }
+        if let Some(session) = self.selected_session() {
+            session.sessions_chosen.set(!show);
+        }
+        self.show_sftp(show);
+        // A tab chosen on the rail opens a collapsed sidebar.
+        self.sidebar.set_visible(true);
+    }
+
+    fn follows_tabs(&self) -> bool {
+        self.settings.borrow().sftp_sidebar_auto
+    }
+
+    /// Another tab was selected: the files of a connected SSH tab, the
+    /// sessions for any other. An SSH tab that is not connected yet keeps
+    /// what is shown, until its connection stands.
+    fn follow_tab(&self) {
+        if !self.follows_tabs() {
+            return;
+        }
+        let Some(session) = self.selected_session().filter(|s| s.is_ssh()) else {
+            if self.shows_sftp() {
+                self.show_sftp(false);
+            }
+            return;
+        };
+        if session.sessions_chosen.get() {
+            if self.shows_sftp() {
+                self.show_sftp(false);
+            }
+        } else if session.connected.get() == Some(true) {
+            session.files_offered.set(true);
+            self.show_files_of(&session);
+        }
+    }
+
+    /// The connection of the selected SSH tab stands: once per connection,
+    /// the sidebar turns to its files.
+    fn follow_connection(&self) -> bool {
+        let Some(session) = self.selected_session().filter(|s| s.is_ssh()) else {
+            return false;
+        };
+        let stands = session.connected.get() == Some(true);
+        let first = stands && !session.files_offered.replace(stands);
+        if !first {
+            return false;
+        }
+        // A browser that was shown before the connection stood has only said
+        // that it needs one; now it can list.
+        let existing = session.browser.borrow().clone();
+        if let Some(browser) = existing {
+            browser.start_or_reload();
+        }
+        if !self.follows_tabs() || session.sessions_chosen.get() {
+            return false;
+        }
+        self.show_files_of(&session)
+    }
+
+    /// Shows the files of this tab without making a hidden sidebar visible.
+    /// Whether anything changed.
+    fn show_files_of(&self, session: &Rc<Session>) -> bool {
+        let browser = self.browser_of(session);
+        let shown = self.side.browsers.visible_child();
+        if self.shows_sftp() && shown.as_ref() == Some(browser.widget().upcast_ref()) {
+            return false;
+        }
+        let visible = self.sidebar.is_visible();
+        self.show_sftp(true);
+        self.sidebar.set_visible(visible);
+        true
+    }
+
+    /// The browser of an SSH tab, which is created when it is first shown.
+    fn browser_of(&self, session: &Rc<Session>) -> SftpBrowser {
+        if let Some(browser) = &*session.browser.borrow() {
+            return browser.clone();
+        }
+        let master = session.master;
+        let browser = SftpBrowser::new(Box::new(move || {
+            let path = ssh_masters::path(master?)?;
+            platform::ssh().sftp_command(&path)
+        }));
+        browser.set_sidebar();
+        browser.set_server_name(&session.label);
+        if session.extras.follow_folder {
+            browser.set_following(true);
+        }
+        // The check box is stored for a session of Lotse; for others it
+        // holds for this tab. Which sessions are Lotse's, the tree knows when
+        // the box is clicked.
+        if let Some(alias) = session.alias.clone() {
+            let (sessions, shown) = (self.sessions.clone(), browser.downgrade());
+            // One write at a time; a click meanwhile is written after it, so
+            // that the file ends with what the box shows.
+            let writing = Rc::new(Cell::new(false));
+            let wanted: Rc<Cell<Option<bool>>> = Rc::default();
+            browser.connect_follow_toggled(move |on| {
+                if !sessions.is_own_ssh(&alias) {
+                    return;
+                }
+                wanted.set(Some(on));
+                if writing.replace(true) {
+                    return;
+                }
+                let (sessions, shown, alias) = (sessions.clone(), shown.clone(), alias.clone());
+                let (writing, wanted) = (writing.clone(), wanted.clone());
+                glib::spawn_future_local(async move {
+                    while let Some(on) = wanted.take() {
+                        let (home, alias) = (paths().home(), alias.clone());
+                        let done = gio::spawn_blocking(move || {
+                            crate::manage::set_follow_folder(&home, &alias, on)
+                        })
+                        .await;
+                        let failed = match done {
+                            Ok(Ok(())) => None,
+                            Ok(Err(text)) => Some(printable(&text)),
+                            Err(_) => Some(gettext("internal error")),
+                        };
+                        if let (Some(text), Some(browser)) = (failed, shown.upgrade()) {
+                            browser.show_note(&text);
+                        }
+                    }
+                    writing.set(false);
+                    sessions.reload();
+                });
+            });
+        }
+        if let Some(terminal) = &session.terminal {
+            let claimed = terminal.directory();
+            browser.directory_claimed(claimed.as_ref().map(|d| d.path.as_str()));
+            let follower = browser.clone();
+            terminal.connect_directory_changed(Box::new(move |directory| {
+                follower.directory_claimed(directory.as_ref().map(|d| d.path.as_str()));
+            }));
+        }
+        let window = self.window.downgrade();
+        browser.connect_changed(move || {
+            if let Some(window) = window.upgrade() {
+                let _ = WidgetExt::activate_action(&window, "win.refresh-status", None);
+            }
+        });
+        self.side.browsers.add_child(browser.widget());
+        *session.browser.borrow_mut() = Some(browser.clone());
+        browser
+    }
+
+    /// Shows the files of an SFTP tab while its connection answers, and the
+    /// login terminal before and after.
+    fn show_files(session: &Session) {
+        let (Some(stack), Some(browser)) = (&session.files, &*session.browser.borrow()) else {
+            return;
+        };
+        // ssh itself goes once the connection stands in the background.
+        let ready = session.shows_connected();
+        let name = if ready { "files" } else { "login" };
+        if stack.visible_child_name().as_deref() != Some(name) {
+            stack.set_visible_child_name(name);
+            if ready {
+                browser.start_or_reload();
+            }
+        }
+    }
+
+    /// How long the connection of an SSH or SFTP tab stands, while it does.
+    fn show_time(&self, current: Option<&Rc<Session>>) {
+        let since = current
+            .filter(|s| s.is_ssh() || s.kind == Kind::Sftp)
+            .and_then(|s| s.since.get());
+        self.status_time.set_visible(since.is_some());
+        if let Some(since) = since {
+            let text =
+                gettext("Connected {time}").replace("{time}", &duration_text(since.elapsed()));
+            self.status_time.set_label(&text);
+        }
+    }
+
+    /// Asks the server of the selected SSH tab for its load, where that is
+    /// switched on, its connection stands, and the last answer is old enough.
+    /// One question at a time; only /proc and df are read.
+    fn ask_load(self: &Rc<Self>) {
+        let Some(session) = self.selected_session() else {
+            return;
+        };
+        if !load_wanted(session.kind, &session.extras, &self.settings.borrow())
+            || session.connected.get() != Some(true)
+        {
+            return;
+        }
+        let Some(path) = session.master.and_then(ssh_masters::path) else {
+            return;
+        };
+        {
+            let mut state = session.load.borrow_mut();
+            // A new connection starts anew, also on a server that had no
+            // /proc before.
+            if state.since != session.since.get() && !state.asking {
+                *state = LoadState {
+                    since: session.since.get(),
+                    ..LoadState::default()
+                };
+            }
+            let recent = state.asked.is_some_and(|at| at.elapsed() < state.wait());
+            if state.asking || state.unavailable || recent {
+                return;
+            }
+        }
+        let Some(argv) = platform::ssh().load_command(&path) else {
+            return;
+        };
+        {
+            let mut state = session.load.borrow_mut();
+            state.asking = true;
+            state.asked = Some(Instant::now());
+        }
+        let (weak, session) = (Rc::downgrade(self), Rc::downgrade(&session));
+        glib::spawn_future_local(async move {
+            let limit = lotse_core::server_load::MAX_ANSWER;
+            let answer = io::run(io::output(argv, LOAD_TIME, limit)).await.flatten();
+            let Some(session) = session.upgrade() else {
+                return;
+            };
+            // 255 is ssh's own failure (the connection, not the server's
+            // commands), and an empty answer says nothing: asked again later.
+            let text = answer
+                .filter(|(code, bytes)| *code != Some(255) && !bytes.is_empty())
+                .map(|(_, bytes)| String::from_utf8_lossy(&bytes).into_owned());
+            session.load.borrow_mut().take(text.as_deref());
+            if let Some(this) = weak.upgrade() {
+                this.update_status();
+            }
+        });
+    }
+
+    /// The fields of the load: hidden where it is off or not known yet.
+    fn show_load(&self, current: Option<&Rc<Session>>) {
+        // Only while the connection stands that was asked, and values that
+        // are not old.
+        let wanted = current.filter(|session| {
+            load_wanted(session.kind, &session.extras, &self.settings.borrow())
+                && session.connected.get() == Some(true)
+                && session.load.borrow().since == session.since.get()
+        });
+        let state = wanted.map(|session| session.load.borrow().clone());
+        let texts: [Option<String>; 4] = match &state {
+            Some(state) if state.unavailable => {
+                [Some(gettext("Server load not available")), None, None, None]
+            }
+            Some(state) => state
+                .load
+                .as_ref()
+                .filter(|_| state.fresh())
+                .map(lotse_core::server_load::texts)
+                .unwrap_or_default(),
+            None => Default::default(),
+        };
+        for (label, text) in self.status_load.iter().zip(texts) {
+            label.set_visible(text.is_some());
+            label.set_label(text.as_deref().unwrap_or_default());
+        }
+        let tip = state.filter(|state| state.unavailable).map(|_| {
+            gettext("The server sent nothing that Lotse understands: it reads /proc and df.")
+        });
+        self.status_load[0].set_tooltip_text(tip.as_deref());
+    }
+
+    /// Every second: the time of the tab that is worked in.
+    fn tick(&self) {
+        let open = self.open.borrow();
+        let selected = self.active_page();
+        let current = open.iter().find(|s| Some(&s.page) == selected.as_ref());
+        self.show_time(current);
+        // Values that grew old go when they do.
+        self.show_load(current);
+    }
+
+    /// Updates the status bar, the dots in the tree and what the sidebar offers.
+    fn update_status(&self) {
+        for session in self.open.borrow().iter() {
+            Self::show_files(session);
+        }
+        // Lost connections may turn to their files again once they stand.
+        for session in self.open.borrow().iter() {
+            if session.connected.get() != Some(true) {
+                session.files_offered.set(false);
+            }
+        }
+        if self.follow_connection() {
+            // That has updated the status already.
+            return;
+        }
+        let current = self.selected_session();
+        let ssh = current.as_ref().is_some_and(|s| s.is_ssh());
+        let tooltip = (!ssh).then(|| gettext("SSH sessions only"));
+        // The tab Sftp exists only for a connected SSH tab, not greyed out.
+        let offered = self.files_offered().is_some();
+        self.side.sftp.set_visible(offered);
+        if !offered && self.shows_sftp() {
+            self.show_sftp(false);
+            return;
+        }
+        self.tunnel_button.set_sensitive(ssh);
+        self.tunnel_button.set_tooltip_text(tooltip.as_deref());
+        if self.shows_sftp() {
+            // The files are those of the selected tab.
+            let shown = current.as_ref().and_then(|s| s.browser.borrow().clone());
+            let visible = self.side.browsers.visible_child();
+            if !ssh || shown.as_ref().map(|b| b.widget().upcast_ref()) != visible.as_ref() {
+                match current.as_ref().filter(|_| ssh && self.follows_tabs()) {
+                    // Automatic: a hidden sidebar stays hidden.
+                    Some(session) => {
+                        self.show_files_of(session);
+                    }
+                    None => self.show_sftp(ssh),
+                }
+                return;
+            }
+        }
+        let open = self.open.borrow();
+        for session in open.iter() {
+            session.note_up();
+        }
+        let selected = self.active_page();
+        let current = open.iter().find(|s| Some(&s.page) == selected.as_ref());
+        self.status_dot.set_visible(current.is_some());
+        let running = current.is_some_and(|s| s.shows_connected());
+        if running {
+            self.status_dot.remove_css_class("status-off");
+        } else {
+            self.status_dot.add_css_class("status-off");
+        }
+        self.status_target
+            .set_label(current.map(|s| s.label.as_str()).unwrap_or_default());
+        let rdp = current
+            .and_then(|s| s.rdp.as_ref())
+            .and_then(|t| t.details());
+        let (target, mut details) = rdp.unwrap_or_default();
+        if !target.is_empty() {
+            self.status_target.set_label(&target);
+        }
+        if let Some(tab) = current.and_then(|s| s.ftp.as_ref()) {
+            let mut parts = vec![if tab.is_secure() {
+                "FTPS".to_owned()
+            } else {
+                gettext("FTP · not encrypted")
+            }];
+            parts.extend(tab.browser().transfer_status());
+            details = parts.join("     ");
+        }
+        let mut tunnels: Option<(String, String)> = None;
+        let mut user = None;
+        if let Some(session) = current.filter(|s| s.is_ssh() || s.kind == Kind::Sftp) {
+            let mut parts = vec![if session.kind == Kind::Sftp {
+                "SFTP".to_owned()
+            } else {
+                match session.connected.get() {
+                    Some(true) => gettext("SSH · shared connection"),
+                    Some(false) if session.was_up.get() => gettext("SSH · ControlMaster gone"),
+                    Some(false) => gettext("SSH · ControlMaster starting"),
+                    None => gettext("SSH · not shared"),
+                }
+            }];
+            if let Some(endpoint) = &*session.endpoint.borrow() {
+                let (host, named) = endpoint_parts(endpoint);
+                self.status_target.set_label(&host);
+                user = named;
+            }
+            let path = session.master.and_then(ssh_masters::path);
+            let running = path.map(|path| forwards::active(&path)).unwrap_or_default();
+            // Always a field, with 0 where none runs.
+            let described: Vec<String> = running.iter().map(forwards::describe).collect();
+            tunnels = Some((
+                gettext("Tunnels: {count}").replace("{count}", &running.len().to_string()),
+                described.join("\n"),
+            ));
+            let following = session
+                .browser
+                .borrow()
+                .as_ref()
+                .and_then(|b| b.following());
+            if let Some(path) = following {
+                parts.push(gettext("SFTP follows: {path}").replace("{path}", &path));
+            }
+            let transfers = session
+                .browser
+                .borrow()
+                .as_ref()
+                .and_then(|b| b.transfer_status());
+            parts.extend(transfers);
+            details = parts.join("     ");
+        }
+        self.status_details.set_label(&details);
+        self.status_user.set_visible(user.is_some());
+        self.status_user
+            .set_label(user.as_deref().unwrap_or_default());
+        self.status_tunnels.set_visible(tunnels.is_some());
+        let (count, tip) = tunnels.unwrap_or_default();
+        self.status_tunnels.set_label(&count);
+        self.show_load(current);
+        self.status_tunnels
+            .set_tooltip_text(Some(&tip).filter(|tip| !tip.is_empty()).map(String::as_str));
+        self.show_time(current);
+        self.status_count.set_label(
+            &gettext("Open sessions: {count}").replace("{count}", &open.len().to_string()),
+        );
+        let aliases: HashSet<String> = open
+            .iter()
+            .filter(|s| s.shows_connected())
+            .filter_map(|s| s.alias.clone())
+            .collect();
+        self.sessions.set_running(aliases);
+    }
+}
+
+/// This very program, for the telnet and serial sessions that it runs in a
+/// terminal; in the tests the binary that was built.
+fn own_program() -> String {
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("LOTSE_TEST_WORKER") {
+        return path.to_string_lossy().into_owned();
+    }
+    platform::paths()
+        .own_program()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Whether the status bar shows the load of the server of a tab: SSH tabs,
+/// as their session says, else as the settings say.
+fn load_wanted(kind: Kind, extras: &Extras, settings: &Settings) -> bool {
+    kind == Kind::Ssh && extras.server_load.unwrap_or(settings.server_load)
+}
+
+/// The load of the server of a tab, as far as it was asked.
+#[derive(Debug, Clone, Default)]
+struct LoadState {
+    /// The connection it was asked over (`Session::since`).
+    since: Option<Instant>,
+    asking: bool,
+    asked: Option<Instant>,
+    /// Answers in a row that failed or took too long: then asked less often.
+    failures: u32,
+    /// The last sample and when it came, for the counters.
+    last: Option<(lotse_core::server_load::Sample, Instant)>,
+    load: Option<lotse_core::server_load::Load>,
+    /// The server answered with nothing that could be read: not asked again
+    /// for this tab.
+    unavailable: bool,
+}
+
+impl LoadState {
+    /// An answer, or `None` where the command failed or took too long (then
+    /// asked again later).
+    fn take(&mut self, answer: Option<&str>) {
+        self.asking = false;
+        let Some(text) = answer else {
+            self.failures = self.failures.saturating_add(1);
+            return;
+        };
+        self.failures = 0;
+        let sample = lotse_core::server_load::parse(text);
+        if sample.is_empty() {
+            self.unavailable = true;
+            return;
+        }
+        let now = Instant::now();
+        // Counters from long ago would give the average of a long time.
+        let before = self
+            .last
+            .as_ref()
+            .filter(|(_, at)| now.duration_since(*at) <= LOAD_INTERVAL * 3);
+        let seconds = before.map_or(0.0, |(_, at)| now.duration_since(*at).as_secs_f64());
+        self.load = Some(lotse_core::server_load::load(
+            before.map(|(sample, _)| sample),
+            &sample,
+            seconds,
+        ));
+        self.last = Some((sample, now));
+    }
+
+    /// How long to wait before the next question: longer after failures,
+    /// up to 16 times the interval.
+    fn wait(&self) -> Duration {
+        LOAD_INTERVAL * (1 << self.failures.min(4))
+    }
+
+    /// Whether the last answer is recent enough to be shown.
+    fn fresh(&self) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed() <= LOAD_INTERVAL * 3 + LOAD_TIME)
+    }
+}
+
+/// Host with port, and the user where it is known, for the fields of the
+/// status bar; the port only where it is not 22.
+fn endpoint_parts(endpoint: &Endpoint) -> (String, Option<String>) {
+    let mut host = endpoint.host.clone();
+    if endpoint.port != 0 && endpoint.port != 22 {
+        host = format!("{host}:{}", endpoint.port);
+    }
+    let user = (!endpoint.user.is_empty())
+        .then(|| gettext("User {user}").replace("{user}", &endpoint.user));
+    (host, user)
+}
+
+/// Hours, minutes and seconds: 0:05:09.
+fn duration_text(time: Duration) -> String {
+    let seconds = time.as_secs();
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+fn kind_scheme(secure: bool) -> &'static str {
+    if secure { "ftps" } else { "ftp" }
+}
+
+fn ftp_label(ftp: &Ftp) -> String {
+    Plain {
+        id: String::new(),
+        name: String::new(),
+        link: Link::Ftp(ftp.clone()),
+        folder: String::new(),
+        favorite: false,
+        extras: Extras::default(),
+    }
+    .label()
+}
+
+/// The sidebar: the rail of vertical tabs at the window edge, and the panel
+/// beside it with the sessions, the tools or the files of the selected SSH
+/// tab.
+struct Sidebar {
+    /// The panel, which collapses; the rail stays.
+    root: gtk::Box,
+    rail: Rail,
+    sessions: gtk::ToggleButton,
+    tools: gtk::ToggleButton,
+    sftp: gtk::ToggleButton,
+    /// "sessions", "tools" or "sftp".
+    stack: gtk::Stack,
+    /// One browser per SSH tab that has shown its files.
+    browsers: gtk::Stack,
+    /// What the panel shows when it does not show files: "sessions" or
+    /// "tools".
+    other: Cell<&'static str>,
+}
+
+fn build_sidebar(sessions: &SessionList, quick: &gtk::Box) -> Sidebar {
+    let rail = Rail::new();
+    let browsers = gtk::Stack::new();
+    let stack = gtk::Stack::new();
+    stack.set_vexpand(true);
+    stack.add_named(sessions.widget(), Some("sessions"));
+    stack.add_named(&rail::tools_list(), Some("tools"));
+    stack.add_named(&browsers, Some("sftp"));
+    // The quick-connect field sits above the session tree.
+    sessions.widget().prepend(quick);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    root.add_css_class("sidebar");
+    root.set_width_request(250);
+    root.append(&stack);
+    Sidebar {
+        root,
+        sessions: rail.sessions.clone(),
+        tools: rail.tools.clone(),
+        sftp: rail.sftp.clone(),
+        rail,
+        stack,
+        browsers,
+        other: Cell::new("sessions"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rdp::proto::{ClipMode, Decode, ToWorker};
+    use lotse_core::import::Choice;
+    use std::time::Instant;
+
+    /// Reads the calls that the stand-in ssh logged: one argument per line,
+    /// each call ending with an empty line.
+    fn wait_for_calls(log: &str, count: usize) -> Vec<Vec<String>> {
+        let context = glib::MainContext::default();
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            while context.iteration(false) {}
+            let text = std::fs::read_to_string(log).unwrap_or_default();
+            if text.matches("\n\n").count() >= count {
+                return text
+                    .split_terminator("\n\n")
+                    .map(|call| call.lines().map(str::to_owned).collect())
+                    .collect();
+            }
+            assert!(Instant::now() < end, "ssh was not started: {text:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Run with: scripts/ui-test.sh, which puts a stand-in ssh into PATH.
+    #[test]
+    #[ignore = "needs a display and a stand-in ssh"]
+    fn hosts_and_quick_connect_start_ssh() {
+        let log = std::env::var("LOTSE_TEST_SSH_LOG").expect("run through scripts/ui-test.sh");
+        // run() would set the program name; GLib needs it for D-Bus.
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        assert_eq!(window.tabs.n_pages(), 1);
+
+        window.open_ssh(&Target::alias("web1"));
+        let calls = wait_for_calls(&log, 1);
+        let dir = glib::user_runtime_dir().join("lotse");
+        assert_eq!(
+            calls[0],
+            [
+                "-o".to_owned(),
+                "ControlMaster=auto".to_owned(),
+                "-o".to_owned(),
+                format!("ControlPath=\"{}/%C\"", dir.display()),
+                "-o".to_owned(),
+                "ControlPersist=10".to_owned(),
+                "--".to_owned(),
+                "web1".to_owned(),
+            ]
+        );
+        assert_eq!(window.tabs.n_pages(), 2);
+
+        // The entry keeps rejected input and starts nothing.
+        for text in ["", "rdp://ho st", "-oProxyCommand=id"] {
+            window.quick_entry.set_text(text);
+            window.quick_entry.emit_activate();
+            assert!(window.quick_entry.has_css_class("error"));
+            assert_eq!(window.quick_entry.text(), text);
+        }
+        let end = Instant::now() + Duration::from_millis(700);
+        while Instant::now() < end {
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(wait_for_calls(&log, 1).len(), 1);
+        assert_eq!(window.tabs.n_pages(), 2);
+
+        window.quick_entry.set_text("me@192.0.2.7:2222");
+        window.quick_entry.emit_activate();
+        assert_eq!(window.quick_entry.text(), "");
+        let calls = wait_for_calls(&log, 2);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[1][6..], ["-l", "me", "-p", "2222", "--", "192.0.2.7"]);
+        assert_eq!(window.tabs.n_pages(), 3);
+        assert_eq!(
+            window.tabs.selected_page().expect("page").title(),
+            "me@192.0.2.7:2222"
+        );
+    }
+
+    /// The tree's activate signal (double click or Enter) ends up there too.
+    #[test]
+    #[ignore = "needs a display and a stand-in ssh"]
+    fn activating_a_host_row_starts_ssh() {
+        let log = std::env::var("LOTSE_TEST_SSH_LOG").expect("run through scripts/ui-test.sh");
+        // run() would set the program name; GLib needs it for D-Bus.
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        let window = MainWindow::new(&app);
+        window.present();
+        window.sessions.activate_host("web1");
+        let calls = wait_for_calls(&log, 1);
+        let dir = glib::user_runtime_dir().join("lotse");
+        let path = format!("ControlPath=\"{}/%C\"", dir.display());
+        let master = ["-o", "ControlMaster=auto", "-o", &path];
+        assert_eq!(calls[0][..4], master);
+        assert_eq!(calls[0][4..], ["-o", "ControlPersist=10", "--", "web1"]);
+    }
+
+    #[test]
+    fn titles_are_unique() {
+        let taken = ["Local".to_owned(), "Local (2)".to_owned()];
+        assert_eq!(unique_title("Local", &taken), "Local (3)");
+        assert_eq!(unique_title("web1", &taken), "web1");
+    }
+
+    /// What a tab shows, while it is not in the second pane of a split view.
+    fn shown(page: &adw::TabPage) -> gtk::Widget {
+        let frame = page.child().downcast::<adw::Bin>().expect("frame");
+        frame.child().expect("content")
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the worker binary"]
+    fn the_view_splits_both_ways() {
+        let window = rdp_window();
+        settle(300);
+        let activate = |name: &str, value: &str| {
+            let value = value.to_variant();
+            WidgetExt::activate_action(&window.window, name, Some(&value)).expect("action");
+        };
+        let state = || {
+            let action = window.window.lookup_action("split").expect("action");
+            action
+                .state()
+                .and_then(|s| s.get::<String>())
+                .expect("state")
+        };
+        let command = |title: &str| Command {
+            argv: ["sh", "-c", "printf 'ready\\n'; read -r line"]
+                .map(str::to_owned)
+                .to_vec(),
+            title: title.into(),
+        };
+        let holder = window.split.holder().clone();
+        assert!(!holder.is_visible() && state() == "none");
+
+        // With one tab, the local terminal of the start, splitting opens
+        // another one beside it; the tab that was there stays selected.
+        assert_eq!(window.tabs.n_pages(), 1);
+        let one = window.tabs.selected_page().expect("page");
+        let one_content = shown(&one);
+        activate("win.split", "horizontal");
+        assert_eq!(window.tabs.n_pages(), 2);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
+        let local = window.split.page().expect("second pane");
+        assert_ne!(local, one);
+        assert_eq!(state(), "horizontal");
+        assert_eq!(
+            window.split.widget().orientation(),
+            gtk::Orientation::Horizontal
+        );
+        // The tab is still a tab; its content is in the second pane.
+        assert!(holder.is_visible());
+        let local_content = holder.child().expect("content");
+        assert_eq!(window.split.content(&local).as_ref(), Some(&local_content));
+        assert!(shown(&local).is::<gtk::Label>());
+        assert_eq!(shown(&one), one_content);
+        assert_eq!(window.open.borrow().len(), 2);
+        settle(300);
+        let (width, position) = (
+            window.split.widget().width(),
+            window.split.widget().position(),
+        );
+        assert!((position - width / 2).abs() < 20, "{position} of {width}");
+        let label_of = |page: &adw::TabPage| {
+            let open = window.open.borrow();
+            open.iter()
+                .find(|s| s.page == *page)
+                .expect("session")
+                .label
+                .clone()
+        };
+        let focus_in = |widget: &gtk::Widget| {
+            let focus = gtk::prelude::RootExt::focus(&window.window);
+            focus.is_some_and(|f| f == *widget || f.is_ancestor(widget))
+        };
+        // The keyboard is in the selected tab.
+        assert!(focus_in(&one_content));
+        assert_eq!(window.active_page().as_ref(), Some(&one));
+
+        // The other way, with the same tabs.
+        activate("win.split", "vertical");
+        assert_eq!(state(), "vertical");
+        assert_eq!(
+            window.split.widget().orientation(),
+            gtk::Orientation::Vertical
+        );
+        assert_eq!(window.split.page().as_ref(), Some(&local));
+
+        // The pane that the keyboard was in last decides what the status bar
+        // and the actions are about.
+        let other_pane = || {
+            WidgetExt::activate_action(&window.window, "win.other-pane", None).expect("action");
+            settle(100);
+        };
+        other_pane();
+        assert!(focus_in(&local_content));
+        assert_eq!(window.active_page().as_ref(), Some(&local));
+        assert_eq!(window.selected_session().expect("session").page, local);
+        assert!(window.selected_terminal().is_some());
+        assert_eq!(window.status_target.label(), label_of(&local));
+        // Splitting the other way keeps the pane that is worked in.
+        activate("win.split", "horizontal");
+        settle(100);
+        assert_eq!(window.active_page().as_ref(), Some(&local));
+        assert!(focus_in(&local_content));
+        activate("win.split", "vertical");
+        // A click on something else in the window does not change the pane.
+        window.quick_entry.grab_focus();
+        settle(100);
+        assert_eq!(window.active_page().as_ref(), Some(&local));
+        assert_eq!(window.status_target.label(), label_of(&local));
+        shown(&one).grab_focus();
+        settle(100);
+        assert_eq!(window.active_page().as_ref(), Some(&one));
+        assert_eq!(window.status_target.label(), label_of(&one));
+
+        // A third tab: selecting it keeps the second pane as it is.
+        window.open_terminal(&command("three"), Some("three".into()));
+        let three = window.tabs.selected_page().expect("page");
+        assert_eq!(window.split.page().as_ref(), Some(&local));
+        // "Close tab" closes the tab of the pane that is worked in, and
+        // another tab takes its place there.
+        assert_eq!(window.status_target.label(), label_of(&three));
+        other_pane();
+        assert_eq!(window.active_page().as_ref(), Some(&local));
+        assert_eq!(window.status_target.label(), label_of(&local));
+        assert_ne!(label_of(&three), label_of(&local));
+        WidgetExt::activate_action(&window.window, "win.close-tab", None).expect("action");
+        settle(200);
+        assert_eq!(window.tabs.n_pages(), 2);
+        assert_eq!(window.split.page().as_ref(), Some(&one));
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&three));
+        // The keyboard stays in the second pane, with the tab that is there now.
+        assert!(focus_in(&one_content));
+        assert_eq!(window.active_page().as_ref(), Some(&one));
+
+        // Selecting the tab of the second pane swaps the two, and the keyboard
+        // goes with the selection.
+        window.tabs.set_selected_page(&one);
+        settle(100);
+        assert_eq!(window.split.page().as_ref(), Some(&three));
+        assert_eq!(shown(&one), one_content);
+        assert_eq!(state(), "vertical");
+        assert!(focus_in(&one_content));
+        assert_eq!(window.active_page().as_ref(), Some(&one));
+
+        // A local terminal whose program ends while it is in the second pane.
+        let short = Command {
+            argv: ["sh", "-c", "sleep 1"].map(str::to_owned).to_vec(),
+            title: "short".into(),
+        };
+        window.open_terminal(&short, None);
+        let short = window.tabs.selected_page().expect("page");
+        window.tabs.set_selected_page(&three);
+        assert_eq!(window.split.page().as_ref(), Some(&short));
+        // Meanwhile the user types somewhere else, and goes on doing so.
+        window.quick_entry.grab_focus();
+        wait_until("the end of the program", || window.tabs.n_pages() == 2);
+        settle(100);
+        assert!(focus_in(window.quick_entry.upcast_ref()));
+        assert_eq!(window.split.page().as_ref(), Some(&one));
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&three));
+        // Closing the last other tab leaves nothing for the second pane.
+        window.tabs.close_page(&three);
+        settle(100);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
+        assert_eq!((window.split.page(), state().as_str()), (None, "none"));
+        assert!(!holder.is_visible() && holder.child().is_none());
+        assert_eq!(shown(&one), one_content);
+        assert_eq!(one_content.parent(), Some(one.child()));
+
+        // An RDP tab never goes into the second pane. Alone, it gets a
+        // terminal beside it and stays where it is.
+        let rdp = window.open_rdp_test();
+        let rdp_page = window.tabs.selected_page().expect("page");
+        window.tabs.close_page(&one);
+        settle(100);
+        assert_eq!(window.tabs.n_pages(), 1);
+        activate("win.split", "horizontal");
+        assert_eq!(window.tabs.n_pages(), 2);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&rdp_page));
+        let beside = window.split.page().expect("second pane");
+        assert_ne!(beside, rdp_page);
+        assert_eq!(shown(&rdp_page), *rdp.widget());
+        // Selecting the tab of the second pane cannot swap: the split ends.
+        window.tabs.set_selected_page(&beside);
+        assert_eq!((window.split.page(), state().as_str()), (None, "none"));
+        assert_eq!(shown(&rdp_page), *rdp.widget());
+        // Full screen for RDP ends a split.
+        window.tabs.set_selected_page(&rdp_page);
+        activate("win.split", "vertical");
+        assert_eq!(window.split.page().as_ref(), Some(&beside));
+        window.set_fullscreen(true);
+        assert_eq!(state(), "none");
+        window.set_fullscreen(false);
+        // The window may go while it is split.
+        activate("win.split", "horizontal");
+        assert!(window.split.page().is_some());
+        window.window.destroy();
+        settle(300);
+    }
+
+    fn settle(millis: u64) {
+        let end = Instant::now() + Duration::from_millis(millis);
+        while Instant::now() < end {
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Tabs, status bar, suggestions, empty state and settings.
+    #[test]
+    #[ignore = "needs a display and a stand-in ssh"]
+    fn design_elements_work_together() {
+        let log = std::env::var("LOTSE_TEST_SSH_LOG").expect("run through scripts/ui-test.sh");
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        assert!(adw::StyleManager::default().is_dark());
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(800);
+
+        // Hosts that are in no folder are still suggested.
+        window.quick_entry.set_text("quo");
+        assert_eq!(window.suggestions.visible_hosts(), ["quoted"]);
+        window.quick_entry.set_text("zzz");
+        assert!(window.suggestions.visible_hosts().is_empty());
+        window.clear_entry();
+
+        window.sessions.activate_host("web1");
+        wait_for_calls(&log, 1);
+        settle(300);
+        assert_eq!(window.strip.len(), 2);
+        assert_eq!(window.strip.active_label().as_deref(), Some("web1"));
+        // The user comes from the configuration, in a field of its own.
+        assert_eq!(window.status_target.label(), "web1");
+        assert_eq!(window.status_user.label(), "User admin");
+        assert!(window.status_count.label().contains('2'));
+        assert_eq!(window.sessions.running_aliases(), ["web1"]);
+        let page = window.tabs.selected_page().expect("page");
+        // A title set by the remote shell shows up as a tooltip only.
+        let term = window.selected_terminal().expect("terminal");
+        term.feed(b"\x1b]2;felix@somewhere: ~\x07");
+        settle(300);
+        assert_eq!(page.title(), "web1");
+        let tooltip = window.strip.tooltip(&page).expect("tooltip");
+        assert!(tooltip.contains("felix@somewhere"));
+        // Two local tabs stay distinguishable as well.
+        window.open_local_terminal();
+        let second = window.tabs.selected_page().expect("page");
+        assert_eq!(second.title(), "Local (2)");
+        window.tabs.close_page(&second);
+        window.tabs.close_page(&page);
+        settle(300);
+        assert_eq!(window.strip.len(), 1);
+        assert!(window.sessions.running_aliases().is_empty());
+
+        // Settings are applied at once and end up in the file.
+        let activate = |name: &str, value: Option<glib::Variant>| {
+            let name = format!("win.{name}");
+            WidgetExt::activate_action(&window.window, &name, value.as_ref()).expect("action");
+        };
+        activate("show-ssh-hosts", None);
+        activate("color-scheme", Some("light".to_variant()));
+        settle(400);
+        assert!(
+            window
+                .sessions
+                .texts()
+                .contains(&"[SSH configuration]".to_owned())
+        );
+        assert!(window.window.has_css_class("light"));
+        let stored = settings::load(&glib::user_config_dir()).expect("settings");
+        assert_eq!(stored.scheme, Scheme::Light);
+        assert!(stored.show_ssh_hosts);
+
+        // The window buttons follow the system unless the user wants all three.
+        let layouts = || -> Vec<Option<String>> {
+            let layout = |c: &gtk::WindowControls| c.decoration_layout().map(Into::into);
+            window.controls.iter().map(layout).collect()
+        };
+        assert_eq!(layouts(), [None, None]);
+        assert_eq!(stored.window_buttons, WindowButtons::System);
+        activate("window-buttons", Some("all".to_variant()));
+        settle(400);
+        let all = Some(":minimize,maximize,close".to_owned());
+        assert_eq!(layouts(), [all.clone(), all]);
+        // Nothing on the left, three on the right.
+        assert!(window.controls[0].is_empty() && !window.controls[1].is_empty());
+        let mut names = Vec::new();
+        let mut child = window.controls[1].first_child();
+        while let Some(button) = child {
+            names.extend(button.css_classes().iter().map(ToString::to_string));
+            child = button.next_sibling();
+        }
+        for name in ["minimize", "maximize", "close"] {
+            assert!(names.iter().any(|class| class == name), "{name}: {names:?}");
+        }
+        let stored = settings::load(&glib::user_config_dir()).expect("settings");
+        assert_eq!(stored.window_buttons, WindowButtons::All);
+        activate("window-buttons", Some("system".to_variant()));
+        settle(400);
+        assert_eq!(layouts(), [None, None]);
+
+        // Every button says what it does: with a text, or, where there is no
+        // room for one, with a tooltip.
+        window.sidebar.set_visible(true);
+        let (mut silent, mut symbols) = (Vec::new(), Vec::new());
+        buttons_without_text(window.window.upcast_ref(), &mut silent, &mut symbols);
+        assert_eq!(silent, Vec::<String>::new());
+        // Those with a symbol alone are the ones of the narrow places.
+        symbols.sort();
+        symbols.dedup();
+        assert_eq!(symbols, ["Close tab", "Hide sidebar", "New local terminal"]);
+        window.window.close();
+        settle(200);
+    }
+
+    /// The texts of all labels below a widget.
+    fn texts_below(widget: &gtk::Widget) -> Vec<String> {
+        let mut texts = Vec::new();
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            texts.push(label.label().to_string());
+        }
+        let mut child = widget.first_child();
+        while let Some(inner) = child {
+            texts.extend(texts_below(&inner));
+            child = inner.next_sibling();
+        }
+        texts
+    }
+
+    /// The classes of the buttons in one end of the title bar.
+    fn control_names(controls: &gtk::WindowControls) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut child = controls.first_child();
+        while let Some(button) = child {
+            if button.is_visible() {
+                names.extend(button.css_classes().iter().map(ToString::to_string));
+            }
+            child = button.next_sibling();
+        }
+        names.retain(|n| ["minimize", "maximize", "close"].contains(&n.as_str()));
+        names
+    }
+
+    /// Run with: scripts/ui-test.sh. Step 38: the title bar on top with the
+    /// window buttons where GNOME and KDE Plasma put them, below it the
+    /// toolbar in both forms; Session, Split and MultiExec do what they say
+    /// and show their state; every menu entry has its action.
+    #[test]
+    #[ignore = "needs a display"]
+    fn toolbar_large_and_compact_and_window_buttons() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(500);
+
+        // The title bar is the top row, the toolbar right below it.
+        let root = window.toasts.child().expect("root");
+        let title = root.first_child().expect("title bar");
+        assert!(title.is::<gtk::WindowHandle>());
+        let row = title.first_child().expect("row");
+        assert!(row.first_child().as_ref() == Some(window.controls[0].upcast_ref()));
+        assert!(row.last_child().as_ref() == Some(window.controls[1].upcast_ref()));
+        assert!(title.next_sibling().as_ref() == Some(window.toolbar.widget().upcast_ref()));
+        // GNOME puts close alone at the right, KDE Plasma with Breeze
+        // minimize, maximize and close at the right (and the window icon at
+        // the left, which the test program has none of).
+        let settings = gtk::Settings::default().expect("settings");
+        let before = settings.gtk_decoration_layout();
+        let none: &[&str] = &[];
+        for (layout, left, right) in [
+            ("appmenu:close", none, &["close"][..]),
+            (
+                "icon:minimize,maximize,close",
+                none,
+                &["minimize", "maximize", "close"][..],
+            ),
+        ] {
+            settings.set_gtk_decoration_layout(Some(layout));
+            settle(200);
+            assert_eq!(control_names(&window.controls[0]), left, "{layout}");
+            assert_eq!(control_names(&window.controls[1]), right, "{layout}");
+        }
+        settings.set_gtk_decoration_layout(before.as_deref());
+
+        let toolbar = &window.toolbar;
+        let names = [
+            "Session",
+            "Tools",
+            "View",
+            "Split",
+            "MultiExec",
+            "Tunneling",
+            "Settings",
+            "Help",
+        ];
+        assert_eq!(toolbar.texts(), names);
+        assert_eq!(toolbar.size(), ToolbarSize::Large);
+        assert_eq!(toolbar.symbols(), [(32, true); 8]);
+        let activate = |name: &str, value: Option<glib::Variant>| {
+            let name = format!("win.{name}");
+            WidgetExt::activate_action(&window.window, &name, value.as_ref()).expect("action");
+        };
+        activate("toolbar", Some("compact".to_variant()));
+        settle(300);
+        assert_eq!(toolbar.size(), ToolbarSize::Compact);
+        assert_eq!(toolbar.symbols(), [(16, false); 8]);
+        let file = glib::user_config_dir().join("lotse/settings.toml");
+        wait_until("saved", || {
+            std::fs::read_to_string(&file).is_ok_and(|t| t.contains("toolbar = \"compact\""))
+        });
+        activate("toolbar", Some("large".to_variant()));
+        settle(300);
+        assert_eq!(toolbar.symbols(), [(32, true); 8]);
+        // Large buttons are all as wide and as high as each other.
+        let sizes = toolbar.button_sizes();
+        assert!(
+            sizes[0].0 > 0 && sizes.iter().all(|s| *s == sizes[0]),
+            "{sizes:?}"
+        );
+        wait_until("saved", || {
+            std::fs::read_to_string(&file).is_ok_and(|t| t.contains("toolbar = \"large\""))
+        });
+
+        // Every entry of the menus does something.
+        for menu in toolbar::menus() {
+            let mut stack = vec![menu.upcast::<gio::MenuModel>()];
+            while let Some(model) = stack.pop() {
+                for index in 0..model.n_items() {
+                    let action = model.item_attribute_value(index, "action", None);
+                    if let Some(action) = action.and_then(|v| v.str().map(ToOwned::to_owned)) {
+                        let name = action.trim_start_matches("win.");
+                        assert!(window.window.lookup_action(name).is_some(), "{action}");
+                    }
+                    for link in ["section", "submenu"] {
+                        stack.extend(model.item_link(index, link));
+                    }
+                }
+            }
+        }
+
+        // Session opens the dialog for a new session.
+        let session = toolbar.widget().first_child().and_downcast::<gtk::Button>();
+        session.expect("Session").emit_clicked();
+        settle(200);
+        let dialog = window.window.visible_dialog().expect("dialog");
+        assert_eq!(dialog.title(), "New Session");
+        dialog.close();
+        settle(200);
+
+        // Split shows two tabs and says so; pressed again, one.
+        assert!(!toolbar.split.is_active());
+        toolbar.split.emit_clicked();
+        settle(200);
+        assert!(window.split.orientation().is_some() && toolbar.split.is_active());
+        assert_eq!(window.tabs.n_pages(), 2);
+        toolbar.split.emit_clicked();
+        settle(200);
+        assert!(window.split.orientation().is_none() && !toolbar.split.is_active());
+        // The way chosen in the menu is the one the button turns on.
+        activate("split", Some("vertical".to_variant()));
+        settle(200);
+        assert!(toolbar.split.is_active());
+        toolbar.split.emit_clicked();
+        toolbar.split.emit_clicked();
+        settle(200);
+        assert_eq!(window.split.orientation(), Some(gtk::Orientation::Vertical));
+        toolbar.split.emit_clicked();
+        settle(200);
+        // A split that ends because its second tab is closed is no longer
+        // shown as pressed.
+        toolbar.split.emit_clicked();
+        settle(200);
+        assert!(toolbar.split.is_active());
+        let second = window.split.page().expect("second pane");
+        window.tabs.close_page(&second);
+        settle(300);
+        assert!(window.split.orientation().is_none() && !toolbar.split.is_active());
+        window.open_local_terminal();
+        settle(200);
+
+        // MultiExec asks which terminals, is pressed while it runs, and stops.
+        assert!(!toolbar.multi.is_active());
+        toolbar.multi.emit_clicked();
+        settle(200);
+        let chooser = window.multi_chooser.borrow().upgrade().expect("chooser");
+        assert!(!toolbar.multi.is_active());
+        chooser.tick(0, true);
+        chooser.tick(1, true);
+        chooser.respond("start");
+        settle(200);
+        assert!(toolbar.multi.is_active());
+        assert!(window.multi_band.shown().is_some());
+        toolbar.multi.emit_clicked();
+        settle(200);
+        assert!(!toolbar.multi.is_active() && window.multi_band.shown().is_none());
+        // MultiExec that ends because one of its terminals is gone as well.
+        toolbar.multi.emit_clicked();
+        settle(200);
+        let chooser = window.multi_chooser.borrow().upgrade().expect("chooser");
+        chooser.tick(0, true);
+        chooser.tick(1, true);
+        chooser.respond("start");
+        settle(200);
+        assert!(toolbar.multi.is_active());
+        let last = window.tabs.selected_page().expect("page");
+        window.tabs.close_page(&last);
+        settle(300);
+        assert!(!toolbar.multi.is_active() && window.multi_band.shown().is_none());
+
+        // The sidebar entry of "View" follows the sidebar.
+        let state = || {
+            window
+                .window
+                .action_state("sidebar-shown")
+                .and_then(|v| v.get::<bool>())
+        };
+        assert_eq!(state(), Some(true));
+        activate("toggle-sidebar", None);
+        assert!(!window.sidebar.is_visible());
+        assert_eq!(state(), Some(false));
+        activate("sidebar-shown", None);
+        assert!(window.sidebar.is_visible());
+        assert_eq!(state(), Some(true));
+        // Whatever else hides it (fullscreen does it this way).
+        window.sidebar.set_visible(false);
+        assert_eq!(state(), Some(false));
+        window.sidebar.set_visible(true);
+        assert_eq!(state(), Some(true));
+
+        // Help.
+        for (action, title) in [("shortcuts", "Keyboard Shortcuts"), ("about", "About")] {
+            activate(action, None);
+            settle(300);
+            let shown = window.window.visible_dialog().expect(action);
+            assert_eq!(shown.title(), title);
+            if action == "shortcuts" {
+                let text = format!("{:?}", texts_below(shown.upcast_ref()));
+                assert!(text.contains("Hide or show the sidebar"), "{text}");
+            } else {
+                let about = shown.downcast::<adw::AboutDialog>().expect("about");
+                assert_eq!(about.version(), env!("CARGO_PKG_VERSION"));
+                assert_eq!(about.application_name(), "Lotse");
+                about.close();
+                continue;
+            }
+            shown.close();
+            settle(200);
+        }
+        settle(200);
+        window.window.close();
+        settle(200);
+    }
+
+    /// Collects the buttons below `widget` that show no text: those without a
+    /// tooltip as well, and the tooltips of the others. Window buttons are the
+    /// desktop's own.
+    fn buttons_without_text(
+        widget: &gtk::Widget,
+        silent: &mut Vec<String>,
+        symbols: &mut Vec<String>,
+    ) {
+        fn has_text(widget: &gtk::Widget) -> bool {
+            let own = widget.downcast_ref::<gtk::Label>();
+            if own.is_some_and(|label| label.is_visible() && !label.label().trim().is_empty()) {
+                return true;
+            }
+            let mut child = widget.first_child();
+            while let Some(inner) = child {
+                if has_text(&inner) {
+                    return true;
+                }
+                child = inner.next_sibling();
+            }
+            false
+        }
+        if widget.is::<gtk::WindowControls>() {
+            return;
+        }
+        let button = widget.is::<gtk::Button>() || widget.is::<gtk::ToggleButton>();
+        if button && widget.is_visible() && !has_text(widget) {
+            match widget.tooltip_text().filter(|text| !text.is_empty()) {
+                Some(tooltip) => symbols.push(tooltip.into()),
+                None => silent.push(format!("{:?}", widget.css_classes())),
+            }
+        }
+        let mut child = widget.first_child();
+        while let Some(inner) = child {
+            buttons_without_text(&inner, silent, symbols);
+            child = inner.next_sibling();
+        }
+    }
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < end, "timed out: {what}");
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn alive(pid: i32) -> bool {
+        // SAFETY: signal 0 only checks for existence.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    /// The required crash test: a worker that dies from SIGSEGV ends its own
+    /// tab with a message, and nothing else.
+    #[test]
+    #[ignore = "needs a display and the worker binary"]
+    fn rdp_worker_crash_ends_one_tab_only() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        let first = window.open_rdp_test();
+        let second = window.open_rdp_test();
+        wait_until("frames", || second.frames() > 10);
+        // The first tab's image arrives as well once it is shown.
+        let pages = window.tabs.n_pages();
+        assert_eq!(pages, 3);
+        let (dying, staying) = (
+            first.worker_pid().expect("pid"),
+            second.worker_pid().expect("pid"),
+        );
+
+        // SAFETY: our own child, not reaped yet.
+        unsafe { libc::kill(dying, libc::SIGSEGV) };
+        wait_until("message", || first.message_text().is_some());
+        let text = first.message_text().expect("text");
+        assert!(text.contains("11"), "{text}");
+        assert!(first.worker_pid().is_none());
+
+        let frames = second.frames();
+        wait_until("frames after the crash", || second.frames() > frames + 10);
+        assert!(alive(staying));
+        assert!(second.message_text().is_none());
+        assert_eq!(window.tabs.n_pages(), 3);
+        let running: Vec<bool> = window
+            .open
+            .borrow()
+            .iter()
+            .map(|s| s.running.get())
+            .collect();
+        assert_eq!(running, [true, false, true]);
+
+        // Closing the tab ends the worker.
+        let page = window.tabs.selected_page().expect("page");
+        window.tabs.close_page(&page);
+        wait_until("worker exit", || !alive(staying));
+    }
+
+    /// Animation, partial updates and new buffers after a size change.
+    #[test]
+    #[ignore = "needs a display and the worker binary"]
+    fn rdp_test_pattern_runs_and_resizes() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        let tab = window.open_rdp_test();
+        wait_until("frames", || tab.frames() > 20);
+        let pid = tab.worker_pid().expect("pid");
+        for (width, height) in [(900, 600), (1200, 800), (1000, 650)] {
+            let before = tab.texture_size();
+            window.window.set_default_size(width, height);
+            wait_until("new size", || tab.texture_size() != before);
+            let frames = tab.frames();
+            wait_until("frames after resize", || tab.frames() > frames + 10);
+        }
+        // Dragging the window edge: many sizes in quick succession.
+        for step in 0..120 {
+            window.window.set_default_size(900 + step, 600 + step);
+            settle(8);
+        }
+        let frames = tab.frames();
+        wait_until("frames after dragging", || tab.frames() > frames + 10);
+        assert_eq!(tab.message_text(), None);
+        // Ending the session ends the worker.
+        assert!(alive(pid));
+        tab.close();
+        wait_until("worker exit", || !alive(pid));
+        window.window.close();
+        settle(200);
+    }
+
+    fn find_row(widget: &gtk::Widget) -> Option<adw::PasswordEntryRow> {
+        if let Some(row) = widget.downcast_ref::<adw::PasswordEntryRow>() {
+            return Some(row.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(c) = child {
+            if let Some(found) = find_row(&c) {
+                return Some(found);
+            }
+            child = c.next_sibling();
+        }
+        None
+    }
+
+    fn heading(tab: &RdpTab) -> String {
+        let heading = tab.dialog().and_then(|d| d.heading());
+        heading.map(String::from).unwrap_or_default()
+    }
+
+    fn respond(tab: &RdpTab, response: &str) {
+        let dialog = tab.dialog().expect("dialog");
+        dialog.emit_by_name::<()>("response", &[&response]);
+        dialog.force_close();
+        settle(50);
+    }
+
+    fn type_password(tab: &RdpTab, password: &str) {
+        wait_until("login dialog", || heading(tab) == "Log In");
+        let dialog = tab.dialog().expect("dialog");
+        let row = find_row(&dialog.extra_child().expect("rows")).expect("password row");
+        row.set_text(password);
+        assert!(dialog.is_response_enabled("login"));
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display"]
+    fn terminal_tabs_copy_paste_and_end() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(300);
+        let activate = |name: &str| {
+            WidgetExt::activate_action(&window.window, name, None).expect("action");
+        };
+        let script = "printf 'ready\\n'; read -r line; printf 'got <%s>\\n' \"$line\"";
+        let command = Command {
+            argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
+            title: "one".into(),
+        };
+        // A second tab, so that the first one is not just any.
+        window.open_terminal(&command, Some("other".into()));
+        let other = shown(&window.tabs.selected_page().expect("page"));
+        window.open_terminal(&command, Some("one".into()));
+        let page = window.tabs.selected_page().expect("page");
+        settle(500);
+        assert!(platform::select_text(&shown(&page)).contains("ready"));
+        let clipboard = shown(&page).clipboard();
+        clipboard.set_text("before");
+        activate("win.copy");
+        settle(200);
+        let content = clipboard.content().expect("content");
+        let value = content.value(glib::Type::STRING).expect("value");
+        assert!(value.get::<String>().expect("text").contains("ready"));
+        clipboard.set_text("pasted\n");
+        activate("win.paste");
+        settle(300);
+        // A line break would run the line at once: the user is asked first.
+        answer_paste(&window, "paste");
+        settle(500);
+        // An SSH tab stays after the end and says so; the other one lives on.
+        let text = platform::select_text(&shown(&page));
+        assert!(text.contains("got <pasted>"), "{text}");
+        assert!(text.contains("Process ended. Close the tab"), "{text}");
+        assert!(!platform::select_text(&other).contains("got"));
+        assert_eq!(window.sessions.running_aliases(), ["other"]);
+        let missing = Command {
+            argv: vec!["lotse-no-such-program".into()],
+            title: "two".into(),
+        };
+        window.open_terminal(&missing, Some("two".into()));
+        settle(500);
+        let page = window.tabs.selected_page().expect("page");
+        let text = platform::select_text(&shown(&page));
+        assert!(text.contains("Could not start the process:"), "{text}");
+        // A local tab closes with its process.
+        let count = window.tabs.n_pages();
+        let command = Command {
+            argv: ["sh", "-c", "sleep 0.3"].map(str::to_owned).to_vec(),
+            title: "three".into(),
+        };
+        window.open_terminal(&command, None);
+        assert_eq!(window.tabs.n_pages(), count + 1);
+        settle(1000);
+        assert_eq!(window.tabs.n_pages(), count);
+    }
+
+    /// Answers the question before a paste of several lines.
+    fn answer_paste(window: &MainWindow, response: &str) {
+        let dialog = window.paste_question.upgrade().expect("question");
+        dialog.emit_by_name::<()>("response", &[&response]);
+        dialog.force_close();
+        window.paste_question.set(None);
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display"]
+    fn terminal_tabs_search_record_ask_and_come_back() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(300);
+        let activate = |name: &str| {
+            WidgetExt::activate_action(&window.window, name, None).expect("action");
+        };
+        let script = "printf 'ready\\n'; read -r line; printf 'got <%s>\\n' \"$line\"";
+        let command = Command {
+            argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
+            title: "one".into(),
+        };
+        window.open_terminal(&command, Some("one".into()));
+        let page = window.tabs.selected_page().expect("page");
+        let text = || platform::text(&shown(&page));
+        wait_until("start", || text().contains("ready"));
+        let view = window.selected_view().expect("view");
+        let term = window.selected_terminal().expect("terminal");
+        assert!(!view.reconnect_offered() && !view.search_shown());
+        assert_eq!(view.recording_note(), None);
+
+        // One line is pasted as it is, without a question.
+        let clipboard = shown(&page).clipboard();
+        clipboard.set_text("abc");
+        activate("win.paste");
+        wait_until("paste", || text().contains("abc"));
+        assert!(window.paste_question.upgrade().is_none());
+        // Several lines only after the user agreed.
+        clipboard.set_text("x\ny\nz");
+        activate("win.paste");
+        wait_until("question", || window.paste_question.upgrade().is_some());
+        let question = window.paste_question.upgrade().expect("question");
+        let heading = "Paste text with line breaks?";
+        assert_eq!(question.heading().as_deref(), Some(heading));
+        assert!(question.body().starts_with("Lines: 3. "));
+        assert!(question.body().ends_with("x\ny\nz"), "{}", question.body());
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        assert_eq!(question.close_response(), "cancel");
+        answer_paste(&window, "cancel");
+        settle(300);
+        assert!(!text().contains("got"), "{}", text());
+        // The keys of the terminal itself go the same way, with what is selected.
+        shown(&page).primary_clipboard().set_text("p\nq");
+        let shift = gtk::gdk::ModifierType::SHIFT_MASK;
+        assert!(platform::press_key(
+            &shown(&page),
+            gtk::gdk::Key::Insert,
+            shift
+        ));
+        wait_until("question", || window.paste_question.upgrade().is_some());
+        let question = window.paste_question.upgrade().expect("question");
+        assert!(question.body().starts_with("Lines: 2. "));
+        answer_paste(&window, "cancel");
+        settle(300);
+        assert!(!text().contains("got"), "{}", text());
+        // A long text is shown shortened, and what cannot be read as marks.
+        let long: Vec<String> = (0..30).map(|i| format!("line {i}\x1b[2J\n")).collect();
+        let long = long.concat();
+        clipboard.set_text(&long);
+        activate("win.paste");
+        wait_until("question", || window.paste_question.upgrade().is_some());
+        let question = window.paste_question.upgrade().expect("question");
+        let body = question.body();
+        assert!(body.starts_with("Lines: 30. "), "{body}");
+        assert!(
+            body.contains("line 7") && !body.contains("line 8"),
+            "{body}"
+        );
+        assert!(body.ends_with('…') && !body.contains('\x1b'), "{body}");
+        answer_paste(&window, "cancel");
+        // A carriage return ends a line as well, and long lines are cut.
+        clipboard.set_text(&format!("a\rb\r{}", "w".repeat(150)));
+        activate("win.paste");
+        wait_until("question", || window.paste_question.upgrade().is_some());
+        let body = window.paste_question.upgrade().expect("question").body();
+        assert!(body.starts_with("Lines: 3. "), "{body}");
+        let cut = format!("\na\nb\n{}…", "w".repeat(100));
+        assert!(body.ends_with(&cut), "{body}");
+        answer_paste(&window, "cancel");
+
+        // Recording: what is written from now on, not what was there.
+        let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+        let file = home.join("one.log");
+        window.record_to(&view, file.clone());
+        wait_until("recording", || view.is_recording());
+        let note = view.recording_note().expect("note");
+        assert!(note.starts_with("Recording the output to ") && note.ends_with("one.log"));
+        assert_eq!(view.recording_file(), Some(file.clone()));
+        let written = || std::fs::read_to_string(&file).unwrap_or_default();
+        term.feed(b"\r\nfirst line\r\nsecond \x1b[1mline\x1b[0m\r\nopen");
+        wait_until("lines", || written().contains("second line\n"));
+        assert!(written().contains("first line\n") && !written().contains("open"));
+        assert!(!written().contains("ready"), "{}", written());
+
+        // Search: found or said that not, and Escape gives the terminal back.
+        activate("win.find");
+        assert!(view.search_shown());
+        assert!(view.type_search("READY"));
+        assert!(!view.type_search("nowhere"));
+        assert!(view.type_search(""));
+        view.hide_search();
+        assert!(!view.search_shown());
+        wait_until("focus", || platform::terminal_has_focus(&shown(&page)));
+
+        // The answer ends the process: the tab offers to start it again.
+        clipboard.set_text("x\n");
+        activate("win.paste");
+        wait_until("question", || window.paste_question.upgrade().is_some());
+        answer_paste(&window, "paste");
+        wait_until("end", || view.reconnect_offered());
+        assert!(text().contains("got <abcx>"), "{}", text());
+        assert!(window.sessions.running_aliases().is_empty());
+        // The recording goes on to the end of the tab or until it is stopped.
+        wait_until("shown", || text().contains("Process ended."));
+        activate("win.record");
+        assert!(!view.is_recording() && view.recording_note().is_none());
+        wait_until("rest", || written().contains("Process ended."));
+        assert!(written().contains("open") && written().contains("got <abcx>"));
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(&file).expect("meta").permissions(),
+        );
+        assert_eq!(mode & 0o777, 0o600);
+        // A file that cannot be written is said.
+        window.record_to(&view, home.clone());
+        wait_until("message", || {
+            let messages = window.messages.borrow();
+            messages.iter().any(|m| m.contains("cannot be recorded"))
+        });
+        assert!(!view.is_recording());
+
+        view.press_reconnect();
+        wait_until("again", || text().matches("ready").count() == 2);
+        assert!(!view.reconnect_offered());
+        assert_eq!(window.sessions.running_aliases(), ["one"]);
+        // And once more after the next end; a second press does nothing.
+        clipboard.set_text("again");
+        activate("win.paste");
+        wait_until("paste", || text().contains("again"));
+        term.paste_text("\n");
+        wait_until("end", || view.reconnect_offered());
+        assert!(text().contains("got <again>"), "{}", text());
+        view.press_reconnect();
+        view.press_reconnect();
+        wait_until("again", || text().matches("ready").count() == 3);
+        settle(300);
+        assert_eq!(text().matches("ready").count(), 3);
+
+        // Output in a tab that is not looked at marks its tab, until it is.
+        assert!(!window.strip.has_activity(&page));
+        window.open_terminal(&command, Some("two".into()));
+        let second = window.tabs.selected_page().expect("page");
+        settle(500);
+        assert!(!window.strip.has_activity(&page) && !window.strip.has_activity(&second));
+        term.feed(b"news\r\n");
+        wait_until("mark", || window.strip.has_activity(&page));
+        assert!(!window.strip.has_activity(&second));
+        window.tabs.set_selected_page(&page);
+        wait_until("seen", || !window.strip.has_activity(&page));
+
+        // Colors and font apply to open terminals at once and are stored.
+        let color = |text: &str| gtk::gdk::RGBA::parse(text).ok();
+        let background = || Some(platform::background(&shown(&page)));
+        assert_eq!(background(), color("#0f1115"));
+        let dialog = window.show_terminal_settings();
+        dialog.choose_colors(settings::TerminalColors::SolarizedLight);
+        assert_eq!(background(), color("#fdf6e3"));
+        dialog.set_font("Monospace 15");
+        let font = platform::font(&shown(&page));
+        assert_eq!(font.as_deref(), Some("Monospace 15"));
+        let stored = || std::fs::read_to_string(home.join(".config/lotse/settings.toml"));
+        wait_until("stored", || {
+            stored().is_ok_and(|text| {
+                text.contains("terminal-colors = \"solarized-light\"")
+                    && text.contains("terminal-font = \"Monospace 15\"")
+            })
+        });
+        // A new terminal looks the same.
+        window.open_terminal(&command, Some("three".into()));
+        let third = window.tabs.selected_page().expect("page");
+        assert_eq!(Some(platform::background(&shown(&third))), color("#fdf6e3"));
+        assert_eq!(
+            platform::font(&shown(&third)).as_deref(),
+            Some("Monospace 15")
+        );
+        dialog.close();
+        // Closing a tab ends its recording.
+        let view = window.selected_view().expect("view");
+        let file = home.join("three.log");
+        window.record_to(&view, file.clone());
+        wait_until("recording", || view.is_recording());
+        window
+            .selected_terminal()
+            .expect("terminal")
+            .feed(b" last words");
+        wait_until("shown", || {
+            platform::text(&shown(&third)).contains("last words")
+        });
+        drop(view);
+        window.tabs.close_page(&third);
+        wait_until("written", || {
+            std::fs::read_to_string(&file).is_ok_and(|text| text.contains("last words"))
+        });
+        // The end of the window waits for the last lines of a recording.
+        let view = window.selected_view().expect("view");
+        let file = home.join("end.log");
+        window.record_to(&view, file.clone());
+        wait_until("recording", || view.is_recording());
+        let term = window.selected_terminal().expect("terminal");
+        term.feed(b"\r\nfarewell");
+        let page = window.tabs.selected_page().expect("page");
+        wait_until("shown", || {
+            platform::text(&shown(&page)).contains("farewell")
+        });
+        window.tear_down();
+        assert!(!view.is_recording());
+        wait_until("written", || {
+            std::fs::read_to_string(&file).is_ok_and(|text| text.ends_with("farewell\n"))
+        });
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display"]
+    fn multi_exec_sends_to_the_chosen_terminals_only() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(300);
+        let activate = |name: &str| {
+            WidgetExt::activate_action(&window.window, name, None).expect("action");
+        };
+        // With the local terminal of the start alone there is nothing to choose.
+        assert!(window.choose_multi().is_none());
+        assert!(
+            window
+                .messages
+                .borrow()
+                .iter()
+                .any(|m| m.contains("two terminal tabs"))
+        );
+        let script =
+            "printf 'ready\\n'; while read -r line; do printf 'got <%s>\\n' \"$line\"; done";
+        let open = |title: &str| {
+            let command = Command {
+                argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
+                title: title.into(),
+            };
+            window.open_terminal(&command, Some(title.into()));
+            let page = window.tabs.selected_page().expect("page");
+            wait_until("start", || platform::text(&shown(&page)).contains("ready"));
+            page
+        };
+        let (a, b, c) = (open("a"), open("b"), open("c"));
+        let text = |page: &adw::TabPage| platform::text(&shown(page));
+        let view = |page: &adw::TabPage| {
+            let open = window.open.borrow();
+            let session = open.iter().find(|s| s.page == *page).expect("session");
+            session.view.clone().expect("view")
+        };
+        let term = |page: &adw::TabPage| {
+            let open = window.open.borrow();
+            let session = open.iter().find(|s| s.page == *page).expect("session");
+            session.terminal.clone().expect("terminal")
+        };
+        let marked = |page: &adw::TabPage| {
+            let (tab, bar) = (window.strip.is_multi(page), view(page).is_multi());
+            assert_eq!(tab, bar);
+            tab
+        };
+        assert_eq!(window.multi_band.shown(), None);
+
+        // Typing goes to one terminal as long as nothing was turned on.
+        platform::type_text(&shown(&a), "alone\n");
+        wait_until("alone", || text(&a).contains("got <alone>"));
+        settle(200);
+        assert!(!text(&b).contains("alone") && !text(&c).contains("alone"));
+
+        // The dialog lists the terminals, none ticked, and wants two.
+        activate("win.multi-exec");
+        let chooser = window.multi_chooser.borrow().upgrade().expect("chooser");
+        assert_eq!(chooser.names(), ["Local", "a", "b", "c"]);
+        assert!(!chooser.can_start());
+        assert_eq!(chooser.default_response().as_deref(), Some("cancel"));
+        chooser.tick(1, true);
+        assert!(!chooser.can_start());
+        chooser.tick(2, true);
+        assert!(chooser.can_start());
+        chooser.respond("cancel");
+        assert_eq!(window.multi_band.shown(), None);
+        assert!(!marked(&a) && !marked(&b));
+        let chooser = window.choose_multi().expect("chooser");
+        chooser.tick(1, true);
+        chooser.tick(2, true);
+        chooser.respond("start");
+        let band = window.multi_band.shown().expect("band");
+        assert!(
+            band.contains("these 2 terminals") && band.ends_with(": a, b"),
+            "{band}"
+        );
+        assert!(marked(&a) && marked(&b) && !marked(&c));
+        // The dialog shows what is on.
+        let chooser = window.choose_multi().expect("chooser");
+        assert!(chooser.can_start());
+        chooser.respond("cancel");
+        assert!(marked(&a) && marked(&b));
+
+        // What is typed in one of the two reaches both, and only them.
+        platform::type_text(&shown(&a), "both\n");
+        wait_until("both", || {
+            text(&a).contains("got <both>") && text(&b).contains("got <both>")
+        });
+        platform::type_text(&shown(&b), "back\n");
+        wait_until("back", || {
+            text(&a).contains("got <back>") && text(&b).contains("got <back>")
+        });
+        // Once each: what is passed on is not passed on again.
+        settle(300);
+        assert_eq!(text(&a).matches("got <both>").count(), 1);
+        assert_eq!(text(&b).matches("got <back>").count(), 1);
+        assert!(!text(&c).contains("got"), "{}", text(&c));
+        // Typing in a terminal that does not take part stays there.
+        platform::type_text(&shown(&c), "apart\n");
+        wait_until("apart", || text(&c).contains("got <apart>"));
+        settle(200);
+        assert!(!text(&a).contains("apart") && !text(&b).contains("apart"));
+        // Text that an input method hands over after the key press (a dead
+        // key and its letter) is typed as well, in the terminal that has the
+        // keyboard only.
+        window.tabs.set_selected_page(&a);
+        term(&a).grab_focus();
+        wait_until("focus", || platform::terminal_has_focus(&shown(&a)));
+        platform::compose_text(&shown(&a), "^é");
+        platform::type_text(&shown(&a), "\n");
+        wait_until("composed", || text(&b).contains("got <^é>"));
+        platform::compose_text(&shown(&b), "unfocused");
+        settle(200);
+        assert!(!text(&a).contains("unfocused"), "{}", text(&a));
+        platform::type_text(&shown(&b), "\n");
+        wait_until("line", || text(&b).contains("got <unfocused>"));
+        // What is passed on to the terminal with the keyboard does not come
+        // back as if it were typed there.
+        platform::type_text(&shown(&b), "ping");
+        settle(200);
+        platform::type_text(&shown(&b), "\n");
+        wait_until("ping", || text(&a).contains("ping>"));
+        assert!(text(&a).contains("got <ping>") && text(&b).contains("got <ping>"));
+        // What a terminal answers a program by itself is not typed.
+        term(&a).feed(b"\x1b[6n");
+        term(&a).send(b"sent\n");
+        wait_until("sent", || text(&a).contains("got <"));
+        wait_until("sent", || text(&a).contains("sent>"));
+        settle(200);
+        assert!(
+            !text(&b).contains("sent") && !text(&b).contains(";1R"),
+            "{}",
+            text(&b)
+        );
+
+        // A paste goes to both as well, each as a paste of its own.
+        window.tabs.set_selected_page(&a);
+        let clipboard = shown(&a).clipboard();
+        clipboard.set_text("pasted");
+        activate("win.paste");
+        wait_until("pasted", || {
+            text(&a).contains("pasted") && text(&b).contains("pasted")
+        });
+        platform::type_text(&shown(&a), "\n");
+        wait_until("line", || text(&b).contains("got <pasted>"));
+        assert_eq!(text(&a).matches("got <pasted>").count(), 1);
+        // Also a paste that comes with a key press is one paste for each.
+        platform::press_key(
+            &shown(&a),
+            gtk::gdk::Key::v,
+            gtk::gdk::ModifierType::empty(),
+        );
+        window.paste_text(&term(&a), "guard");
+        settle(200);
+        platform::type_text(&shown(&a), "\n");
+        wait_until("guard", || text(&b).contains("guard>"));
+        assert!(text(&b).contains("got <guard>"), "{}", text(&b));
+        // Several lines: the question says to how many.
+        clipboard.set_text("one\ntwo\n");
+        activate("win.paste");
+        wait_until("question", || window.paste_question.upgrade().is_some());
+        let body = window.paste_question.upgrade().expect("question").body();
+        assert!(
+            body.starts_with("MultiExec is on: the text goes to 2 terminals. Lines: 2."),
+            "{body}"
+        );
+        answer_paste(&window, "paste");
+        wait_until("lines", || {
+            text(&a).contains("got <two>") && text(&b).contains("got <two>")
+        });
+        assert!(!text(&c).contains("two"));
+        // In a terminal that does not take part, a paste is its own.
+        window.tabs.set_selected_page(&c);
+        clipboard.set_text("single");
+        activate("win.paste");
+        wait_until("single", || text(&c).contains("single"));
+        settle(200);
+        assert!(!text(&a).contains("single") && !text(&b).contains("single"));
+
+        // "Stop" ends it: band and marks go, typing is alone again.
+        window.multi_band.press_stop();
+        assert_eq!(window.multi_band.shown(), None);
+        assert!(!marked(&a) && !marked(&b) && window.multi.borrow().is_empty());
+        platform::type_text(&shown(&a), "after\n");
+        wait_until("after", || text(&a).contains("got <after>"));
+        settle(200);
+        assert!(!text(&b).contains("after"));
+
+        // On again with all three; closing one of them turns it off for all.
+        window.start_multi(vec![a.clone(), b.clone(), c.clone()]);
+        let band = window.multi_band.shown().expect("band");
+        assert!(
+            band.contains("these 3 terminals") && band.ends_with(": a, b, c"),
+            "{band}"
+        );
+        // A tab that opens later does not take part.
+        let d = open("d");
+        assert!(!marked(&d));
+        platform::type_text(&shown(&d), "late\n");
+        wait_until("late", || text(&d).contains("got <late>"));
+        settle(200);
+        assert!(!text(&a).contains("late"));
+        window.tabs.close_page(&d);
+        settle(200);
+        assert!(window.multi_band.shown().is_some() && marked(&a));
+        window.tabs.close_page(&b);
+        wait_until("off", || window.multi_band.shown().is_none());
+        assert!(!marked(&a) && !marked(&c) && window.multi.borrow().is_empty());
+        platform::type_text(&shown(&a), "end\n");
+        wait_until("end", || text(&a).contains("got <end>"));
+        settle(200);
+        assert!(!text(&c).contains("end"));
+        // A session that ends in a tab that stays turns it off as well:
+        // nobody types blind, and a password for a new session is not for
+        // the others.
+        window.start_multi(vec![a.clone(), c.clone()]);
+        assert!(marked(&a) && marked(&c));
+        // Twice: the first one only hands over the line that was begun.
+        term(&c).send(b"\x04\x04");
+        wait_until("ended", || view(&c).reconnect_offered());
+        assert!(window.multi_band.shown().is_none() && !marked(&a) && !marked(&c));
+        assert!(
+            window
+                .messages
+                .borrow()
+                .iter()
+                .any(|m| m.contains("MultiExec was stopped"))
+        );
+        // A terminal whose session has ended is not offered and cannot take
+        // part.
+        let chooser = window.choose_multi().expect("chooser");
+        assert_eq!(chooser.names(), ["Local", "a"]);
+        chooser.respond("cancel");
+        window.start_multi(vec![a.clone(), c.clone()]);
+        assert!(window.multi_band.shown().is_none() && !marked(&a));
+        view(&c).press_reconnect();
+        wait_until("again", || text(&c).matches("ready").count() == 2);
+        assert!(window.multi_band.shown().is_none());
+        platform::type_text(&shown(&c), "secret\n");
+        wait_until("secret", || text(&c).contains("got <secret>"));
+        settle(200);
+        assert!(!text(&a).contains("secret"));
+        // One terminal, or tabs that are gone, are no MultiExec; and nothing
+        // of it is in the settings.
+        window.start_multi(vec![a.clone(), b]);
+        assert_eq!(window.multi_band.shown(), None);
+        window.start_multi(vec![a.clone(), c.clone()]);
+        assert!(window.multi_band.shown().is_some());
+        let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+        let stored = std::fs::read_to_string(home.join(".config/lotse/settings.toml"));
+        assert!(!stored.unwrap_or_default().to_lowercase().contains("multi"));
+        // The end of the window ends it.
+        window.tear_down();
+        assert!(window.multi.borrow().is_empty() && window.multi_band.shown().is_none());
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display"]
+    fn processes_end_with_their_tab_or_window() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(300);
+        let dir = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+        let open = |name: &str, alias: Option<&str>| {
+            let file = dir.join(name);
+            let script = format!("echo $$ > {name}.new; mv {name}.new {name}; exec sleep 60");
+            let command = Command {
+                argv: vec!["sh".into(), "-c".into(), script],
+                title: name.into(),
+            };
+            window.open_terminal(&command, alias.map(str::to_owned));
+            wait_for("start", || file.exists());
+            let pid = std::fs::read_to_string(&file).expect("pid");
+            pid.trim().parse::<libc::pid_t>().expect("number")
+        };
+        // A zombie has ended, only nobody has asked for its status.
+        let alive = |pid: libc::pid_t| {
+            let status = std::fs::read_to_string(format!("/proc/{pid}/status"));
+            status.is_ok_and(|s| !s.contains("State:\tZ"))
+        };
+        let (ssh, local, kept) = (
+            open("ssh-pid", Some("one")),
+            open("local-pid", None),
+            open("kept-pid", Some("two")),
+        );
+        let pages: Vec<_> = (0..window.tabs.n_pages())
+            .map(|i| window.tabs.nth_page(i))
+            .collect();
+        let titled = |title: &str| pages.iter().find(|p| p.title() == title).expect("page");
+        assert!(alive(ssh) && alive(local) && alive(kept));
+        window.tabs.close_page(titled("ssh-pid"));
+        window.tabs.close_page(titled("local-pid"));
+        drop(pages);
+        wait_for("tabs", || !alive(ssh) && !alive(local));
+        assert!(alive(kept));
+        window.window.close();
+        drop(window);
+        wait_for("window", || !alive(kept));
+    }
+
+    /// Children of this process with their state, such as 'Z' for a zombie.
+    fn children() -> Vec<(u32, char)> {
+        let me = std::process::id();
+        let entries = std::fs::read_dir("/proc").expect("proc").flatten();
+        let child = |entry: std::fs::DirEntry| {
+            let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+            // The name in parentheses may hold anything.
+            let (head, tail) = stat.rsplit_once(')')?;
+            let mut fields = tail.split_whitespace();
+            let state = fields.next()?.chars().next()?;
+            (fields.next()?.parse() == Ok(me)).then_some(())?;
+            Some((head.split(' ').next()?.parse().ok()?, state))
+        };
+        entries.filter_map(child).collect()
+    }
+
+    /// Control sockets of masters that answer, or of any kind with `dead`.
+    fn control_sockets(dead: bool) -> Vec<std::path::PathBuf> {
+        let dir = glib::user_runtime_dir().join("lotse");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let alive = |path: &std::path::Path| {
+            let option = format!("ControlPath={}", path.display());
+            std::process::Command::new("/usr/bin/ssh")
+                .args(["-F", "none", "-o", &option, "-O", "check", "x"])
+                .output()
+                .is_ok_and(|out| out.status.success())
+        };
+        let paths = entries.flatten().map(|e| e.path());
+        paths
+            .filter(|p| p.file_name().is_some_and(|n| n != "lock" && n != "keep"))
+            .filter(|p| dead || alive(p))
+            .collect()
+    }
+
+    /// The processes of all masters that answer.
+    fn master_pids() -> Vec<u32> {
+        let pid = |path: std::path::PathBuf| {
+            let option = format!("ControlPath={}", path.display());
+            let out = std::process::Command::new("/usr/bin/ssh")
+                .args(["-F", "none", "-o", &option, "-O", "check", "x"])
+                .output()
+                .ok()?;
+            let text = String::from_utf8_lossy(&out.stderr).into_owned();
+            text.split_once("pid=")?.1.split_once(')')?.0.parse().ok()
+        };
+        control_sockets(false).into_iter().filter_map(pid).collect()
+    }
+
+    /// A socket that is gone proves nothing: a master that was only told to take no
+    /// new sessions removes it as well.
+    fn running(pids: &[u32]) -> bool {
+        pids.iter()
+            .any(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists())
+    }
+
+    /// Runs the application with the real ssh, against the server that the script
+    /// started on 127.0.0.1. `script` gets the window once it is there.
+    fn run_with_ssh(script: impl Fn(Rc<MainWindow>) + 'static) {
+        assert!(std::env::var_os("LOTSE_TEST_SSHD").is_some());
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.connect_startup(startup);
+        app.connect_activate(move |app| {
+            let window = MainWindow::new(app);
+            window.present();
+            script(window);
+        });
+        app.run_with_args::<&str>(&[]);
+    }
+
+    async fn until(what: &str, done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < end, "timeout: {what}");
+            glib::timeout_future(Duration::from_millis(50)).await;
+        }
+    }
+
+    fn close_tab(window: &MainWindow, page: &adw::TabPage) {
+        window.tabs.close_page(page);
+    }
+
+    /// Opens a tab and waits until the server has answered and its master is known.
+    async fn open_shared(window: &Rc<MainWindow>, alias: &str) -> adw::TabPage {
+        let count = window.tabs.n_pages();
+        window.open_ssh(&Target::alias(alias));
+        until("tab", || window.tabs.n_pages() > count).await;
+        let page = window.tabs.selected_page().expect("page");
+        until("login", || {
+            platform::select_text(&shown(&page)).contains("ready")
+        })
+        .await;
+        until("path", ssh_masters::tests::is_known).await;
+        // ssh starts after the notice; its connection is confirmed by the
+        // next check, at most a quarter second after the shell is there.
+        until("up", || {
+            window
+                .open
+                .borrow()
+                .iter()
+                .any(|s| s.page == page && s.connected.get() == Some(true))
+        })
+        .await;
+        page
+    }
+
+    #[test]
+    fn the_server_load_is_shown_as_the_session_and_settings_say() {
+        let (off, on) = (
+            Settings::default(),
+            Settings {
+                server_load: true,
+                ..Settings::default()
+            },
+        );
+        let own = |load| Extras {
+            server_load: load,
+            ..Extras::default()
+        };
+        // Off by default; the settings switch it on for SSH tabs only.
+        assert!(!load_wanted(Kind::Ssh, &own(None), &off));
+        assert!(load_wanted(Kind::Ssh, &own(None), &on));
+        for kind in [Kind::Local, Kind::Sftp, Kind::Rdp, Kind::Ftp, Kind::Telnet] {
+            assert!(!load_wanted(kind, &own(Some(true)), &on), "{kind:?}");
+        }
+        // A session says otherwise.
+        assert!(load_wanted(Kind::Ssh, &own(Some(true)), &off));
+        assert!(!load_wanted(Kind::Ssh, &own(Some(false)), &on));
+        // Answers: a failed one (also an empty one, see `ask_load`) is asked
+        // again, later each time; one with nothing understood marks the
+        // server.
+        let mut state = LoadState {
+            asking: true,
+            ..LoadState::default()
+        };
+        state.take(None);
+        assert!(!state.asking && !state.unavailable && state.load.is_none());
+        assert_eq!(state.wait(), LOAD_INTERVAL * 2);
+        for _ in 0..10 {
+            state.take(None);
+        }
+        assert_eq!(state.wait(), LOAD_INTERVAL * 16);
+        state.take(Some(
+            "cpu  100 0 50 800 50 0 0 0\nMemTotal: 1000 kB\nMemAvailable: 250 kB\n",
+        ));
+        let load = state.load.expect("load");
+        assert_eq!((load.cpu, load.memory), (None, Some(75)));
+        state.take(Some(
+            "cpu  200 0 100 1600 100 0 0 0\nMemTotal: 1000 kB\nMemAvailable: 500 kB\n",
+        ));
+        let load = state.load.expect("load");
+        assert_eq!((load.cpu, load.memory), (Some(15), Some(50)));
+        assert!(state.fresh());
+        assert_eq!(state.wait(), LOAD_INTERVAL);
+        state.take(Some("sh: head: not found\n"));
+        assert!(state.unavailable);
+    }
+
+    /// Run with: scripts/ui-test.sh. Step 41: the load of the server, off by
+    /// default, read over the shared connection once switched on.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_status_bar_shows_the_server_load_when_switched_on() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let _page = open_shared(&window, "shell").await;
+                let shown = || -> Vec<String> {
+                    window
+                        .status_load
+                        .iter()
+                        .filter(|label| label.is_visible())
+                        .map(|label| label.label().to_string())
+                        .collect()
+                };
+                // Off by default: nothing asked, nothing shown.
+                assert!(!window.settings.borrow().server_load);
+                for _ in 0..7 {
+                    glib::timeout_future(Duration::from_millis(1000)).await;
+                    assert!(shown().is_empty(), "{:?}", shown());
+                }
+                assert!(
+                    window
+                        .selected_session()
+                        .expect("tab")
+                        .load
+                        .borrow()
+                        .asked
+                        .is_none()
+                );
+                WidgetExt::activate_action(&window.window, "win.server-load", None)
+                    .expect("action");
+                assert!(window.settings.borrow().server_load);
+                // The first answer: memory and disk; the second: also CPU
+                // and network, which are counted between two.
+                until("first", || shown().len() == 2).await;
+                let first = shown();
+                assert!(
+                    first[0].starts_with("Memory ") && first[0].ends_with(" %"),
+                    "{first:?}"
+                );
+                assert!(
+                    first[1].starts_with("Disk / ") && first[1].ends_with(" %"),
+                    "{first:?}"
+                );
+                until("second", || shown().len() == 4).await;
+                let all = shown();
+                assert!(
+                    all[0].starts_with("CPU ") && all[0].ends_with(" %"),
+                    "{all:?}"
+                );
+                assert!(
+                    all[2].starts_with("Network ") && all[2].ends_with("B/s"),
+                    "{all:?}"
+                );
+                for label in &window.status_load {
+                    assert!(label.parent().expect("field").has_css_class("status-field"));
+                }
+                // Over the shared connection: still one login.
+                let dir = std::env::var("LOTSE_TEST_SSHD").expect("server");
+                let log = std::fs::read_to_string(dir + "/log").expect("log");
+                assert_eq!(log.matches("Accepted ").count(), 1, "{log}");
+                // Switched off: gone at once.
+                WidgetExt::activate_action(&window.window, "win.server-load", None)
+                    .expect("action");
+                assert!(shown().is_empty());
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. Step 41: before ssh starts, an SSH tab
+    /// shows where it goes, framed with "#"; the setting switches it off.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_connection_notice_comes_first() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let page = open_shared(&window, "shell").await;
+                let text = platform::select_text(&shown(&page));
+                let start = text.trim_start();
+                assert!(start.starts_with("####"), "{text}");
+                let notice = text.find("# Lotse: SSH connection").expect("notice");
+                assert!(notice < text.find("ready").expect("ready"), "{text}");
+                for part in [
+                    "Target:            127.0.0.1:3391",
+                    "File browser:      on, over the shared connection",
+                    "Shared connection: used",
+                    "Jump hosts:        none set",
+                ] {
+                    assert!(text.contains(part), "{part}: {text}");
+                }
+                let user = glib::user_name().to_string_lossy().into_owned();
+                assert!(
+                    text.contains(&format!("User:              {user}")),
+                    "{text}"
+                );
+                // Switched off: the next tab starts without it.
+                WidgetExt::activate_action(&window.window, "win.connection-notice", None)
+                    .expect("action");
+                assert!(!window.settings.borrow().connection_notice);
+                let again = open_shared(&window, "shell").await;
+                let text = platform::select_text(&shown(&again));
+                assert!(!text.contains("Lotse: SSH connection"), "{text}");
+                assert!(!text.contains("####"), "{text}");
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. Step 39: the rail. The tab Sftp is
+    /// there only while the selected tab is a connected SSH session (not on
+    /// the start page, a local tab or an RDP tab, and never greyed out); it
+    /// appears and is chosen when the connection stands; the double arrow
+    /// collapses and expands the sidebar; the quick-connect field sits above
+    /// the tree; the tab Tools lists tools that exist.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_sftp_tab_only_for_connected_ssh() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let there = || window.side.sftp.is_visible();
+                // The quick-connect field is above the tree, in the sidebar.
+                assert!(window.quick_entry.is_ancestor(&window.side.stack));
+                assert!(!there() && window.side.sessions.is_active());
+                let page = open_shared(&window, "reports").await;
+                until("files by themselves", || window.shows_sftp()).await;
+                assert!(there() && window.side.sftp.is_active());
+                assert!(window.side.sftp.is_sensitive());
+                assert!(!window.side.sessions.is_active() && !window.side.tools.is_active());
+                // The start page has no files.
+                window.strip.show_home(true);
+                assert!(!there() && !window.shows_sftp());
+                assert!(window.side.sessions.is_active());
+                window.strip.show_home(false);
+                until("back", || window.shows_sftp()).await;
+                // A local tab neither.
+                window.open_local_terminal();
+                until("local", || {
+                    window.tabs.selected_page().as_ref() != Some(&page)
+                })
+                .await;
+                let local = window.tabs.selected_page().expect("page");
+                assert!(!there() && !window.shows_sftp());
+                window.tabs.set_selected_page(&page);
+                until("again", || window.shows_sftp()).await;
+                assert!(there());
+                // An RDP tab neither.
+                let count = window.tabs.n_pages();
+                WidgetExt::activate_action(&window.window, "win.rdp-test", None).expect("action");
+                until("rdp", || window.tabs.n_pages() == count + 1).await;
+                let rdp = window.tabs.selected_page().expect("page");
+                assert!(rdp != page && rdp != local);
+                assert!(!there() && !window.shows_sftp());
+                close_tab(&window, &rdp);
+                window.tabs.set_selected_page(&page);
+                until("files", || window.shows_sftp()).await;
+
+                // The double arrow collapses the sidebar; the rail stays.
+                let rail = &window.side.rail;
+                assert_eq!(rail.collapse.icon_name().as_deref(), Some(rail::HIDE_ICON));
+                rail.collapse.emit_clicked();
+                assert!(!window.sidebar.is_visible() && rail.root.is_visible());
+                assert_eq!(rail.collapse.icon_name().as_deref(), Some(rail::SHOW_ICON));
+                assert_eq!(
+                    rail.collapse.tooltip_text().as_deref(),
+                    Some("Show sidebar")
+                );
+                assert!(there());
+                rail.collapse.emit_clicked();
+                assert!(window.sidebar.is_visible());
+                assert_eq!(
+                    rail.collapse.tooltip_text().as_deref(),
+                    Some("Hide sidebar")
+                );
+                // A tab chosen while it is collapsed opens it.
+                rail.collapse.emit_clicked();
+                window.side.tools.emit_clicked();
+                assert!(window.sidebar.is_visible() && window.side.tools.is_active());
+                assert_eq!(
+                    window.side.stack.visible_child_name().as_deref(),
+                    Some("tools")
+                );
+                assert!(!window.side.sessions.is_active() && !window.side.sftp.is_active());
+                // Tools by hand stays for this tab, like Sessions.
+                window.tabs.set_selected_page(&local);
+                window.tabs.set_selected_page(&page);
+                glib::timeout_future(CHECK_INTERVAL * 2).await;
+                assert!(window.side.tools.is_active() && !window.shows_sftp());
+                // Every tool of the list does something.
+                for (action, _, _) in rail::tools() {
+                    let name = action.trim_start_matches("win.");
+                    assert!(window.window.lookup_action(name).is_some(), "{action}");
+                }
+                // The action does what the tab does.
+                WidgetExt::activate_action(&window.window, "win.sftp", None).expect("action");
+                assert!(window.shows_sftp() && window.side.sftp.is_active());
+                assert!(!window.side.sessions.is_active());
+                let browser = window
+                    .selected_session()
+                    .and_then(|s| s.browser.borrow().clone())
+                    .expect("browser");
+
+                // Switched off, the tab appears but is not chosen.
+                WidgetExt::activate_action(&window.window, "win.sftp-sidebar-auto", None)
+                    .expect("action");
+                window.side.sessions.emit_clicked();
+                let second = open_shared(&window, "shell").await;
+                until("tab there", there).await;
+                glib::timeout_future(CHECK_INTERVAL * 2).await;
+                assert!(!window.shows_sftp() && window.side.sessions.is_active());
+                WidgetExt::activate_action(&window.window, "win.sftp-sidebar-auto", None)
+                    .expect("action");
+                // A second SSH tab has a browser of its own, which goes with
+                // its tab.
+                window.side.sftp.emit_clicked();
+                assert!(window.shows_sftp());
+                let other = window
+                    .selected_session()
+                    .and_then(|s| s.browser.borrow().clone())
+                    .expect("browser");
+                assert!(other.widget() != browser.widget());
+                assert_eq!(
+                    window.side.browsers.visible_child().as_ref(),
+                    Some(other.widget().upcast_ref())
+                );
+                close_tab(&window, &second);
+                until("browser gone", || other.widget().parent().is_none()).await;
+
+                // Ctrl+Shift+L reaches the field even from the files of a
+                // collapsed sidebar.
+                // Sessions was chosen by hand on this tab above.
+                window.tabs.set_selected_page(&page);
+                window.side.sftp.emit_clicked();
+                assert!(window.shows_sftp());
+                rail.collapse.emit_clicked();
+                WidgetExt::activate_action(&window.window, "win.quick-connect", None)
+                    .expect("action");
+                assert!(window.sidebar.is_visible() && window.side.sessions.is_active());
+                let focus = gtk::prelude::RootExt::focus(&window.window);
+                assert!(
+                    focus.is_some_and(|f| f.is_ancestor(&window.quick_entry)),
+                    "focus"
+                );
+                // A session that has ended has no files, although its shared
+                // connection may stand a while longer.
+                window.side.sftp.emit_clicked();
+                assert!(window.shows_sftp());
+                let view = window.selected_view().expect("view");
+                window.selected_terminal().expect("terminal").send(b"\x04");
+                until("end", || view.reconnect_offered()).await;
+                // At once, not when the shared connection ends (ControlPersist).
+                let end = Instant::now() + Duration::from_secs(3);
+                while there() && Instant::now() < end {
+                    glib::timeout_future(Duration::from_millis(50)).await;
+                }
+                assert!(!there(), "the tab Sftp outlived its session");
+                assert!(!window.shows_sftp() && window.side.sessions.is_active());
+                for page in [&local, &page] {
+                    close_tab(&window, page);
+                }
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. A session that ended starts again in its
+    /// tab, over a connection of its own or the shared one.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_tab_connects_again() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let page = open_shared(&window, "reports").await;
+                let text = || platform::text(&shown(&page));
+                let view = window.selected_view().expect("view");
+                let term = window.selected_terminal().expect("terminal");
+                assert!(!view.reconnect_offered());
+                assert_eq!(window.sessions.running_aliases(), ["reports"]);
+                term.send(b"\x04");
+                until("end", || view.reconnect_offered()).await;
+                assert!(window.sessions.running_aliases().is_empty());
+                let before = text().matches("ready").count();
+                view.press_reconnect();
+                until("again", || text().matches("ready").count() > before).await;
+                assert!(!view.reconnect_offered());
+                assert_eq!(window.sessions.running_aliases(), ["reports"]);
+                assert_eq!(window.tabs.n_pages(), 2);
+                until("dot", || {
+                    window.status_details.label().contains("shared connection")
+                })
+                .await;
+                // It is a session like the first one: it takes input and ends.
+                term.send(b"\x04");
+                until("end", || view.reconnect_offered()).await;
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. The status bar of an SSH tab: state of the
+    /// shared connection, host, port and user as ssh's configuration says,
+    /// how long it stands, and the tunnels that run. Nothing is asked from
+    /// the server for it.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_status_bar_shows_the_connection() {
+        use lotse_core::tunnels::Kind;
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let details = || window.status_details.label().to_string();
+                let _page = open_shared(&window, "shell").await;
+                until("shared", || {
+                    details().starts_with("SSH · shared connection")
+                })
+                .await;
+                let user = glib::user_name().to_string_lossy().into_owned();
+                until("endpoint", || {
+                    window.status_target.label() == "127.0.0.1:3391"
+                })
+                .await;
+                assert_eq!(window.status_user.label(), format!("User {user}"));
+                assert!(window.status_user.is_visible());
+                assert_eq!(window.status_tunnels.label(), "Tunnels: 0");
+                assert!(window.status_tunnels.is_visible());
+                // Each in a field of its own.
+                for part in [
+                    &window.status_target,
+                    &window.status_user,
+                    &window.status_time,
+                ] {
+                    let field = part.parent().expect("field");
+                    assert!(field.has_css_class("status-field"));
+                    assert!(field.is_visible());
+                }
+                assert!(window.status_time.is_visible());
+                let time = || window.status_time.label().to_string();
+                assert!(time().starts_with("Connected 0:00:0"), "{}", time());
+                let first = time();
+                until("seconds", || time() != first).await;
+                // A tunnel that runs is counted, and named in the tooltip.
+                let dialog = window.show_tunnels().expect("dialog");
+                assert!(dialog.empty_shown());
+                dialog.type_in(Kind::Local, "3397", "127.0.0.1:3391");
+                dialog.press_add();
+                until("tunnel", || dialog.shown().len() == 1).await;
+                assert!(!dialog.empty_shown());
+                until("counted", || window.status_tunnels.label() == "Tunnels: 1").await;
+                assert!(window.status_tunnels.is_visible());
+                let tip = window.status_tunnels.tooltip_text().unwrap_or_default();
+                assert!(tip.contains("3397"), "{tip}");
+                dialog.close();
+                // The start page has no connection to show.
+                window.strip.show_home(true);
+                assert!(!window.status_time.is_visible());
+                assert_eq!(details(), "");
+                assert!(!window.status_user.is_visible());
+                assert!(!window.status_tunnels.is_visible());
+                assert!(!window.status_time.parent().expect("field").is_visible());
+                window.strip.show_home(false);
+                until("back", || window.status_tunnels.label() == "Tunnels: 1").await;
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Like `respond`, inside a future: without waiting for the dialog to go.
+    fn answer(tab: &RdpTab, response: &str) {
+        let dialog = tab.dialog().expect("dialog");
+        dialog.emit_by_name::<()>("response", &[&response]);
+        dialog.force_close();
+    }
+
+    /// Makes these aliases sessions of the tree, as a gateway must be one: the
+    /// ssh of the tests reads its own configuration, the tree the one of the
+    /// test home.
+    async fn into_the_tree(window: &MainWindow, aliases: &[&str]) {
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let file = home.join(".ssh/config");
+        let mut text = std::fs::read_to_string(&file).expect("config");
+        text.push_str(&format!("\nHost {}\n", aliases.join(" ")));
+        std::fs::write(&file, text).expect("write");
+        window.sessions.reload();
+        until("in the tree", || {
+            let tree = window.sessions.tree();
+            aliases
+                .iter()
+                .all(|a| tree.ssh_hosts.iter().any(|h| h.alias == *a))
+        })
+        .await;
+    }
+
+    /// What the pictures show instead of the login name, the throwaway
+    /// folders and the address of the local server: example data, so that
+    /// no real user or host appears in docs/design.
+    fn samples() -> Vec<(String, &'static str)> {
+        let home = glib::home_dir();
+        let work = home.parent().map(|p| p.to_string_lossy().into_owned());
+        // The longest first: the home lies in the folder of the run.
+        let mut pairs = vec![(home.to_string_lossy().into_owned(), "/home/admin")];
+        if let Some(work) = work {
+            pairs.push((format!("{work}/sshd/files"), "/srv/files"));
+            pairs.push((work, "/srv"));
+        }
+        pairs.push(("127.0.0.1".to_owned(), "server01.example.com"));
+        pairs.push((glib::user_name().to_string_lossy().into_owned(), "admin"));
+        pairs
+    }
+
+    fn sampled(text: &str) -> String {
+        let mut text = text.to_owned();
+        for (real, sample) in samples() {
+            if !real.is_empty() {
+                text = text.replace(&real, sample);
+            }
+        }
+        text
+    }
+
+    /// Puts the example data of `samples` into every label and field below
+    /// this widget, for the pictures only.
+    fn sample_names(widget: &gtk::Widget) {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            let text = label.label();
+            let sampled = sampled(&text);
+            if sampled != text.as_str() {
+                label.set_label(&sampled);
+            }
+        } else if let Some(text) = widget.downcast_ref::<gtk::Text>() {
+            let shown = text.text();
+            let sampled = sampled(&shown);
+            if sampled != shown.as_str() {
+                text.set_text(&sampled);
+            }
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            sample_names(&widget);
+            child = widget.next_sibling();
+        }
+    }
+
+    /// The window as it is drawn, into a PNG file of this name. The content
+    /// is drawn, with the dialogs that libadwaita puts over it; the window
+    /// itself draws nothing into a paintable. Right after a change there may
+    /// be no picture yet, so it is tried again for a while.
+    async fn capture(window: &MainWindow, dir: &std::path::Path, name: &str) {
+        let widget = window.window.first_child().expect("content");
+        // Dialogs are drawn inside the window, so they are reached as well;
+        // once more after a frame, for what was laid out meanwhile.
+        sample_names(&widget);
+        glib::timeout_future(Duration::from_millis(150)).await;
+        sample_names(&widget);
+        let (width, height) = (widget.width(), widget.height());
+        // As sharp as on the screen.
+        let scale = widget.scale_factor() as f32;
+        let mut node = None;
+        for _ in 0..50 {
+            // Right before it is drawn, as the status bar changes on its own.
+            sample_names(&widget);
+            let paintable = gtk::WidgetPaintable::new(Some(&widget)).current_image();
+            let snapshot = gtk::Snapshot::new();
+            snapshot.scale(scale, scale);
+            paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+            node = snapshot.to_node();
+            if node.is_some() {
+                break;
+            }
+            glib::timeout_future(Duration::from_millis(100)).await;
+        }
+        let node = node.unwrap_or_else(|| panic!("{name}: nothing drawn"));
+        let renderer = widget
+            .native()
+            .and_then(|n| n.renderer())
+            .expect("renderer");
+        let area = gtk::graphene::Rect::new(0.0, 0.0, width as f32 * scale, height as f32 * scale);
+        let texture = renderer.render_texture(&node, Some(&area));
+        let file = dir.join(format!("{name}.png"));
+        texture.save_to_png(&file).expect("png");
+        let size = std::fs::metadata(&file).expect("file").len();
+        assert!(size > 10_000, "{name}: only {size} bytes");
+    }
+
+    /// Run with: scripts/ui-test.sh; for docs/design with
+    /// scripts/screenshots.sh. The views that DESIGN.md describes, drawn into
+    /// PNG files: the start page, an SSH tab with the SFTP sidebar, an SFTP
+    /// tab, the session dialog of each kind (and the tab Advanced of SSH) and
+    /// the preview of an import.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_screenshots_for_design() {
+        screenshots(None);
+    }
+
+    /// Run with: scripts/ui-test.sh. The same pictures with the icon theme
+    /// Breeze, as on KDE Plasma, each named with "-breeze" at the end.
+    #[test]
+    #[ignore = "needs a display, the local ssh server and breeze-icon-theme"]
+    fn sshd_screenshots_with_breeze() {
+        screenshots(Some(IconSet::Breeze));
+    }
+
+    fn screenshots(set: Option<IconSet>) {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        let dir = match std::env::var_os("LOTSE_SCREENSHOTS") {
+            Some(dir) => std::path::PathBuf::from(dir),
+            None => glib::home_dir().join("screenshots"),
+        };
+        std::fs::create_dir_all(&dir).expect("dir");
+        run_with_ssh(move |window| {
+            let (flag, dir) = (flag.clone(), dir.clone());
+            glib::spawn_future_local(async move {
+                let pause = || glib::timeout_future(Duration::from_millis(400));
+                let suffix = match set {
+                    Some(set) => {
+                        use_icon_set(set);
+                        format!("-{set:?}").to_lowercase()
+                    }
+                    None => String::new(),
+                };
+                let capture = |window: Rc<MainWindow>, name: &str| {
+                    let (dir, name) = (dir.clone(), format!("{name}{suffix}"));
+                    async move { super::tests::capture(&window, &dir, &name).await }
+                };
+                pause().await;
+                window.strip.show_home(true);
+                pause().await;
+                capture(window.clone(), "1-start").await;
+
+                let page = open_shared(&window, "reports").await;
+                // Waiting for the shell selected its text.
+                platform::unselect(&shown(&page));
+                // The tab Sftp comes once the connection stands.
+                until("files", || window.shows_sftp()).await;
+                let browser = window.open.borrow()[1]
+                    .browser
+                    .borrow()
+                    .clone()
+                    .expect("browser");
+                until("listing", || browser.names() == ["sub", "one.txt"]).await;
+                // The notice in the terminal is no label that `capture`
+                // reaches: written again with example data, aligned as
+                // Lotse aligns it.
+                let sample = lotse_core::ssh::Endpoint {
+                    host: "server01.example.com".into(),
+                    user: "admin".into(),
+                    port: 3391,
+                };
+                let notice = lotse_core::ssh::connection_notice(&sample, true, Some(&[]));
+                let term = window.selected_terminal().expect("terminal");
+                // Clear the screen and its scrollback, then the notice.
+                term.feed(format!("\x1b[H\x1b[2J\x1b[3J{notice}ready\r\n").as_bytes());
+                pause().await;
+                capture(window.clone(), "2-ssh-sftp").await;
+
+                let count = window.tabs.n_pages();
+                window.quick_entry.set_text("sftp://files-only");
+                window.quick_connect();
+                until("tab", || window.tabs.n_pages() > count).await;
+                let session = window.selected_session().expect("session");
+                let files = session.browser.borrow().clone().expect("browser");
+                until("files", || files.names() == ["sub", "one.txt"]).await;
+                pause().await;
+                capture(window.clone(), "3-sftp-tab").await;
+
+                let kinds = ["ssh", "sftp", "ftp", "rdp", "vnc", "telnet", "serial"];
+                for (index, kind) in kinds.iter().enumerate() {
+                    let dialog = window.new_session();
+                    dialog.click_tile(index);
+                    pause().await;
+                    capture(window.clone(), &format!("4-dialog-{kind}")).await;
+                    dialog.close();
+                    pause().await;
+                }
+                // The tab Advanced of SSH, with example values.
+                let dialog = window.new_session();
+                dialog.fill(&crate::store::NewSession {
+                    kind: crate::store::Kind::Ssh,
+                    name: "web1".into(),
+                    host: "web1.example.com".into(),
+                    user: "admin".into(),
+                    ssh: crate::store::SshOptions {
+                        key_file: "~/.ssh/id_example".into(),
+                        keepalive: "60".into(),
+                        agent: true,
+                        ..crate::store::SshOptions::default()
+                    },
+                    ..crate::store::NewSession::default()
+                });
+                pause().await;
+                capture(window.clone(), "4-dialog-ssh-advanced").await;
+                dialog.close();
+                pause().await;
+
+                let home = glib::home_dir();
+                let source = concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/mobaxterm/sample.mxtsessions"
+                );
+                let file = home.join("sample.mxtsessions");
+                std::fs::copy(source, &file).expect("copy");
+                window.import_file(file, ImportSource::MobaXterm);
+                until("preview", || {
+                    window.import_dialog.borrow().upgrade().is_some()
+                })
+                .await;
+                pause().await;
+                capture(window.clone(), "5-import").await;
+                if let Some(dialog) = window.import_dialog.borrow().upgrade() {
+                    dialog.close();
+                }
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// The icon themes the symbols are tried with.
+    #[derive(Clone, Copy, Debug)]
+    enum IconSet {
+        Adwaita,
+        Breeze,
+        /// A theme without a single symbol, and no other theme to fall back
+        /// to: only what Lotse, GTK and libadwaita bring along is left.
+        Empty,
+    }
+
+    fn use_icon_set(set: IconSet) {
+        let settings = gtk::Settings::default().expect("settings");
+        let display = gtk::gdk::Display::default().expect("display");
+        let theme = gtk::IconTheme::for_display(&display);
+        let name = match set {
+            IconSet::Adwaita => "Adwaita",
+            IconSet::Breeze => {
+                // Only for the tests: package breeze-icon-theme.
+                let index = std::path::Path::new("/usr/share/icons/breeze/index.theme");
+                assert!(index.is_file(), "breeze-icon-theme is not installed");
+                "breeze"
+            }
+            IconSet::Empty => {
+                let root = glib::home_dir().join("empty-icons");
+                std::fs::create_dir_all(root.join("lotse-empty")).expect("mkdir");
+                let index = "[Icon Theme]\nName=lotse-empty\nComment=No symbols\nDirectories=\n";
+                std::fs::write(root.join("lotse-empty/index.theme"), index).expect("write");
+                theme.set_search_path(&[root.as_path()]);
+                "lotse-empty"
+            }
+        };
+        settings.set_gtk_icon_theme_name(Some(name));
+        assert_eq!(theme.theme_name(), name);
+        // The theme is what it claims: it has a folder, or nothing at all.
+        let themed = !matches!(set, IconSet::Empty);
+        assert_eq!(theme.has_icon("folder"), themed, "{set:?}");
+        assert_eq!(theme.has_icon("text-x-generic"), themed, "{set:?}");
+    }
+
+    /// The pixels of a widget as it is drawn, not premultiplied: RGBA.
+    fn drawn_pixels(widget: &gtk::Widget) -> Vec<[u8; 4]> {
+        let (width, height) = (widget.width(), widget.height());
+        let paintable = gtk::WidgetPaintable::new(Some(widget)).current_image();
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+        let (Some(node), Some(renderer)) = (
+            snapshot.to_node(),
+            widget.native().and_then(|n| n.renderer()),
+        ) else {
+            return Vec::new();
+        };
+        let area = gtk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+        let texture = renderer.render_texture(&node, Some(&area));
+        let stride = texture.width() as usize * 4;
+        let mut data = vec![0; stride * texture.height() as usize];
+        texture.download(&mut data, stride);
+        data.chunks_exact(4)
+            .map(|p| {
+                // B, G, R, A, premultiplied.
+                let alpha = p[3];
+                let plain = |c: u8| match alpha {
+                    0 => 0,
+                    a => ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8,
+                };
+                [plain(p[2]), plain(p[1]), plain(p[0]), alpha]
+            })
+            .collect()
+    }
+
+    /// Where an image is, for a message: the tooltip or classes of the
+    /// nearest widget above it that has one.
+    fn whereabouts(image: &gtk::Image) -> String {
+        let mut widget = image.parent();
+        while let Some(current) = widget {
+            if let Some(tip) = current.tooltip_text() {
+                return format!("\"{tip}\"");
+            }
+            let classes = current.css_classes();
+            if !classes.is_empty() {
+                return format!("{} .{}", current.type_().name(), classes.join("."));
+            }
+            widget = current.parent();
+        }
+        "?".into()
+    }
+
+    /// Checks every image that is shown, in all windows and dialogs: GTK
+    /// found its symbol (not "image-missing"), it draws something, and one
+    /// that is meant to be colored has more than one color. Returns what is
+    /// wrong; `seen` gets the names of all that were checked.
+    fn bad_symbols(view: &str, seen: &mut std::collections::BTreeSet<String>) -> Vec<String> {
+        fn images(widget: &gtk::Widget, out: &mut Vec<gtk::Image>) {
+            if let Some(image) = widget.downcast_ref::<gtk::Image>() {
+                out.push(image.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(inner) = child {
+                images(&inner, out);
+                child = inner.next_sibling();
+            }
+        }
+        let mut found = Vec::new();
+        for top in gtk::Window::list_toplevels() {
+            images(&top, &mut found);
+        }
+        let mut bad = Vec::new();
+        for image in found {
+            if !image.is_mapped() || image.width() == 0 {
+                continue;
+            }
+            // A switch has symbols for on and off that Adwaita hides; they
+            // belong to GTK.
+            if image.parent().is_some_and(|p| p.is::<gtk::Switch>()) {
+                continue;
+            }
+            let place = whereabouts(&image);
+            let display = WidgetExt::display(&image);
+            let theme = gtk::IconTheme::for_display(&display);
+            let size = if image.pixel_size() > 0 {
+                image.pixel_size()
+            } else {
+                16
+            };
+            let (scale, ltr) = (image.scale_factor(), gtk::TextDirection::Ltr);
+            let flags = gtk::IconLookupFlags::empty();
+            let (names, paintable) = match image.storage_type() {
+                gtk::ImageType::IconName => {
+                    let name = image.icon_name().map(String::from).unwrap_or_default();
+                    let paintable = theme.lookup_icon(&name, &[], size, scale, ltr, flags);
+                    (vec![name], paintable)
+                }
+                gtk::ImageType::Gicon => {
+                    let Some(icon) = image.gicon() else {
+                        bad.push(format!("{view}: an image without a symbol at {place}"));
+                        continue;
+                    };
+                    let names = icon
+                        .downcast_ref::<gio::ThemedIcon>()
+                        .map(|t| t.names().iter().map(|n| n.to_string()).collect())
+                        .unwrap_or_default();
+                    (names, theme.lookup_by_gicon(&icon, size, scale, ltr, flags))
+                }
+                gtk::ImageType::Empty => {
+                    bad.push(format!("{view}: an empty image at {place}"));
+                    continue;
+                }
+                _ => continue,
+            };
+            let name = names.first().cloned().unwrap_or_default();
+            seen.insert(name.clone());
+            // The tools of the file browser are 16 px, not smaller: the size
+            // the image asks for, its button may give it more room.
+            if name.starts_with("io.github.der_felix.lotse.files-") {
+                let natural = |o| image.measure(o, -1).1;
+                let size = (
+                    natural(gtk::Orientation::Horizontal),
+                    natural(gtk::Orientation::Vertical),
+                );
+                if size != (16, 16) {
+                    bad.push(format!("{view}: {name} is {size:?} at {place}"));
+                }
+            }
+            let shown = paintable
+                .icon_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if shown == "image-missing" {
+                bad.push(format!(
+                    "{view}: {} is missing at {place}",
+                    names.join(" | ")
+                ));
+                continue;
+            }
+            // GTK shortens a name it does not know at its last dash and
+            // tries again: Lotse's own must be found as they are named.
+            if name.starts_with("io.github.der_felix.lotse") && shown != name {
+                bad.push(format!("{view}: {name} is shown as {shown} at {place}"));
+                continue;
+            }
+            let pixels = drawn_pixels(image.upcast_ref());
+            // A locked button shows its symbol at half strength.
+            let drawn = pixels.iter().filter(|p| p[3] >= 64).count();
+            if drawn < 3 {
+                bad.push(format!("{view}: {name} draws nothing at {place}"));
+                continue;
+            }
+            // Colored: Lotse's own and those of folders and files. A locked
+            // button greys its symbol on purpose.
+            if crate::icons::is_colored(&name) && image.is_sensitive() {
+                let flat: Vec<u8> = pixels.concat();
+                if !crate::icons::several_colors(&flat) || paintable.is_symbolic() {
+                    bad.push(format!(
+                        "{view}: {name} ({shown}) is in one color at {place}"
+                    ));
+                }
+            }
+        }
+        bad
+    }
+
+    /// Opens the views and dialogs of Lotse one after the other and checks
+    /// their symbols (see `bad_symbols`) with this icon theme.
+    fn symbols_in_every_view(set: IconSet) {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                use std::collections::BTreeSet;
+                let pause = || glib::timeout_future(Duration::from_millis(300));
+                use_icon_set(set);
+                pause().await;
+                let mut bad: Vec<String> = Vec::new();
+                let mut seen = BTreeSet::new();
+                let activate = |name: &str, value: Option<glib::Variant>| {
+                    let name = format!("win.{name}");
+                    WidgetExt::activate_action(&window.window, &name, value.as_ref())
+                        .expect("action");
+                };
+                let close_dialogs = || {
+                    while let Some(dialog) = window.window.visible_dialog() {
+                        dialog.force_close();
+                    }
+                };
+
+                window.strip.show_home(true);
+                pause().await;
+                bad.extend(bad_symbols("start page", &mut seen));
+                activate("toolbar", Some("compact".to_variant()));
+                pause().await;
+                bad.extend(bad_symbols("compact toolbar", &mut seen));
+                activate("toolbar", Some("large".to_variant()));
+                window.side.rail.tools.set_active(true);
+                pause().await;
+                bad.extend(bad_symbols("tools", &mut seen));
+                window.side.rail.sessions.set_active(true);
+                into_the_tree(&window, &["shell", "waiting"]).await;
+                pause().await;
+                bad.extend(bad_symbols("session tree", &mut seen));
+
+                // Files of several types, and a link, on the server.
+                let files = glib::home_dir().parent().expect("work").join("sshd/files");
+                for name in ["picture.png", "run.sh", "archive.tar.gz", "plain"] {
+                    std::fs::write(files.join(name), b"x").expect("write");
+                }
+                std::os::unix::fs::symlink("one.txt", files.join("to-one")).expect("link");
+                open_shared(&window, "reports").await;
+                until("files", || window.shows_sftp()).await;
+                let browser = window.open.borrow()[1]
+                    .browser
+                    .borrow()
+                    .clone()
+                    .expect("browser");
+                until("listing", || browser.names().len() == 7).await;
+                browser.select(&["one.txt"]);
+                pause().await;
+                bad.extend(bad_symbols("file browser", &mut seen));
+                for button in browser.menu_buttons() {
+                    button.popup();
+                    pause().await;
+                    bad.extend(bad_symbols("popover of the file browser", &mut seen));
+                    button.popdown();
+                }
+                activate("find", None);
+                pause().await;
+                bad.extend(bad_symbols("search in the terminal", &mut seen));
+                activate("find", None);
+                activate("multi-exec", None);
+                pause().await;
+                bad.extend(bad_symbols("MultiExec", &mut seen));
+                close_dialogs();
+
+                let count = window.tabs.n_pages();
+                window.quick_entry.set_text("sftp://files-only");
+                window.quick_connect();
+                until("tab", || window.tabs.n_pages() > count).await;
+                let session = window.selected_session().expect("session");
+                let tab = session.browser.borrow().clone().expect("browser");
+                until("files", || tab.names().len() == 7).await;
+                pause().await;
+                bad.extend(bad_symbols("SFTP tab", &mut seen));
+
+                // A desktop tab, whose gateway never answers: no connection.
+                let gateway = Gateway::Session("waiting".into());
+                window.open_vnc("127.0.0.1", 5900, Some(&gateway), "desk", None);
+                pause().await;
+                bad.extend(bad_symbols("VNC tab", &mut seen));
+                let page = window.tabs.selected_page().expect("page");
+                window.tabs.close_page(&page);
+
+                for index in 0..7 {
+                    let dialog = window.new_session();
+                    dialog.click_tile(index);
+                    for name in dialog.tab_names() {
+                        dialog.open_tab(&name);
+                        pause().await;
+                        let view = format!("session dialog, kind {index}, tab {name}");
+                        bad.extend(bad_symbols(&view, &mut seen));
+                    }
+                    dialog.close();
+                }
+                for action in [
+                    "terminal-settings",
+                    "tunnel",
+                    "export-sessions",
+                    "ssh-keygen",
+                    "shortcuts",
+                    "about",
+                ] {
+                    activate(action, None);
+                    pause().await;
+                    bad.extend(bad_symbols(&format!("dialog {action}"), &mut seen));
+                    close_dialogs();
+                    pause().await;
+                }
+                let source = concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/mobaxterm/sample.mxtsessions"
+                );
+                let file = glib::home_dir().join("sample.mxtsessions");
+                std::fs::copy(source, &file).expect("copy");
+                window.import_file(file, ImportSource::MobaXterm);
+                until("preview", || {
+                    window.import_dialog.borrow().upgrade().is_some()
+                })
+                .await;
+                pause().await;
+                bad.extend(bad_symbols("import", &mut seen));
+                close_dialogs();
+
+                assert!(bad.is_empty(), "{set:?}:\n{}", bad.join("\n"));
+                // The test saw what it is about.
+                for name in [
+                    crate::icons::TOOL_TUNNELING,
+                    crate::icons::TOOL_SESSION,
+                    crate::icons::FILES_UP,
+                    crate::icons::FILES_HIDDEN,
+                    crate::icons::FILES_FOLLOW_NOW,
+                    crate::icons::LINK,
+                    crate::icons::SERVER,
+                    crate::tabstrip::kind_icon(crate::tabstrip::Kind::Ssh),
+                ] {
+                    assert!(seen.contains(name), "{set:?}: {name} not seen in {seen:?}");
+                }
+                // Folders and files: Adwaita's colored ones; Breeze draws
+                // them in one color at 16 px, so Lotse's, as without a theme.
+                let files = match set {
+                    IconSet::Adwaita => ["folder", "text-x-generic"],
+                    IconSet::Breeze | IconSet::Empty => [crate::icons::FOLDER, crate::icons::FILE],
+                };
+                for name in files {
+                    assert!(seen.contains(name), "{set:?}: {name} not seen in {seen:?}");
+                }
+                assert!(seen.len() > 50, "{set:?}: only {}", seen.len());
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. Every symbol shows with Adwaita.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_symbols_with_adwaita() {
+        symbols_in_every_view(IconSet::Adwaita);
+    }
+
+    /// Run with: scripts/ui-test.sh. Every symbol shows with Breeze, which
+    /// lacks some names of Adwaita (KDE Plasma).
+    #[test]
+    #[ignore = "needs a display, the local ssh server and breeze-icon-theme"]
+    fn sshd_symbols_with_breeze() {
+        symbols_in_every_view(IconSet::Breeze);
+    }
+
+    /// Run with: scripts/ui-test.sh. Every symbol shows without any icon
+    /// theme: Lotse brings its own.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_symbols_without_icon_theme() {
+        symbols_in_every_view(IconSet::Empty);
+    }
+
+    /// Run with: scripts/ui-test.sh. An RDP profile behind an SSH gateway (the
+    /// local sshd): the desktop is reached through a forwarding from a free
+    /// port; the certificate is stored for the desktop, not for that port;
+    /// closing the tab ends the forwarding, while the connection stays for
+    /// the SSH tab that uses it as well.
+    #[test]
+    #[ignore = "needs a display, the local ssh server and the RDP test server"]
+    fn sshd_rdp_server_through_a_gateway() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                into_the_tree(&window, &["shell"]).await;
+                let shell = open_shared(&window, "shell").await;
+                let (mut profile, password) = rdp_test_server();
+                profile.gateway = Some(Gateway::Session("shell".into()));
+                let tab = window.open_rdp(&profile);
+                until("certificate", || heading(&tab) == "Unknown Certificate").await;
+                answer(&tab, "always");
+                until("login dialog", || heading(&tab) == "Log In").await;
+                // Not with type_password, which waits outside of this future.
+                let dialog = tab.dialog().expect("dialog");
+                let row = find_row(&dialog.extra_child().expect("rows")).expect("password row");
+                row.set_text(&password);
+                answer(&tab, "login");
+                until("image", || tab.texture().is_some()).await;
+                let link = {
+                    let open = window.open.borrow();
+                    let session = open.iter().find(|s| s.kind == Kind::Rdp).expect("rdp");
+                    session.gateway.clone().expect("gateway")
+                };
+                let port = link.local_port().expect("forwarding");
+                assert_ne!(port, 3390);
+                assert_eq!(knock(port).await, Some(false));
+                // The certificate belongs to the desktop.
+                let store = glib::user_config_dir().join("lotse/rdp_known_hosts.toml");
+                let stored = std::fs::read_to_string(&store).expect("store");
+                assert!(stored.contains("\"127.0.0.1:3390\""), "{stored}");
+                assert!(!stored.contains(&format!(":{port}\"")), "{stored}");
+                // Closing the tab ends the forwarding, not the connection.
+                let page = window.tabs.selected_page().expect("page");
+                window.tabs.close_page(&page);
+                until("forwarding ended", || {
+                    std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
+                })
+                .await;
+                window.tabs.set_selected_page(&shell);
+                until("still shared", || {
+                    window.status_details.label().contains("shared connection")
+                })
+                .await;
+                assert!(!control_sockets(false).is_empty());
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. A tab closed while it logs in to its
+    /// gateway starts nothing afterwards: no forwarding, no login left.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_gateway_closed_while_logging_in() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                // "waiting" never answers.
+                into_the_tree(&window, &["waiting"]).await;
+                let gateway = Gateway::Session("waiting".into());
+                let tab = window.open_vnc("127.0.0.1", 5900, Some(&gateway), "desk", None);
+                let link = {
+                    let open = window.open.borrow();
+                    let session = open.iter().find(|s| s.kind == Kind::Vnc).expect("vnc");
+                    session.gateway.clone().expect("gateway")
+                };
+                until("logging in", || {
+                    link.login().is_some() || tab.message_text().is_some()
+                })
+                .await;
+                assert!(link.login().is_some(), "{:?}", tab.message_text());
+                let page = window.tabs.selected_page().expect("page");
+                window.tabs.close_page(&page);
+                assert!(link.is_closed());
+                assert!(link.login().is_none());
+                glib::timeout_future(Duration::from_secs(2)).await;
+                assert!(link.local_port().is_none());
+                assert!(!link.is_busy(), "the attempt still runs");
+                assert!(link.begin().is_none(), "a closed tab tries again");
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. What went wrong on the way through an
+    /// SSH gateway is told apart: the gateway does not answer, it refuses
+    /// the login, it cannot reach the desktop.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_gateway_failures_are_told_apart() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                into_the_tree(&window, &["shell"]).await;
+                let host = |user: Option<&str>, port: u16| {
+                    Gateway::Host(Target {
+                        user: user.map(str::to_owned),
+                        host: "127.0.0.1".into(),
+                        port: Some(port),
+                    })
+                };
+                let cases = [
+                    (host(None, 3398), 5900, "cannot be reached"),
+                    (host(Some("lotse-nobody"), 3391), 5900, "refused the login"),
+                    (
+                        Gateway::Session("shell".into()),
+                        3398,
+                        "cannot reach 127.0.0.1:3398",
+                    ),
+                    // Never looked up as a host.
+                    (Gateway::Session("nowhere".into()), 5900, "does not exist"),
+                ];
+                for (gateway, port, said) in cases {
+                    let tab = window.open_vnc("127.0.0.1", port, Some(&gateway), "desk", None);
+                    until(said, || {
+                        tab.message_text().is_some_and(|text| text.contains(said))
+                    })
+                    .await;
+                    // A tab with an error holds no master of other tabs back.
+                    assert!(!ssh_masters::tests::is_waiting(), "{said}");
+                    let page = window.tabs.selected_page().expect("page");
+                    window.tabs.close_page(&page);
+                }
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. Closing the last tab ends a master at once, even
+    /// if the remote program would go on; other aliases of the host count as well.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_master_ends_with_its_last_tab() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let first = open_shared(&window, "shell").await;
+                let second = open_shared(&window, "same").await;
+                let third = open_shared(&window, "stubborn").await;
+                assert_eq!(control_sockets(false).len(), 1);
+                close_tab(&window, &first);
+                close_tab(&window, &third);
+                glib::timeout_future(Duration::from_millis(1500)).await;
+                assert_eq!(control_sockets(false).len(), 1);
+                assert!(platform::select_text(&shown(&second)).contains("ready"));
+                let start = Instant::now();
+                let pids = master_pids();
+                assert_eq!(pids.len(), 1);
+                close_tab(&window, &second);
+                until("end", || {
+                    control_sockets(true).is_empty() && !running(&pids)
+                })
+                .await;
+                ssh_masters::wait_until_idle().await;
+                // Other instances can share connections again.
+                drop(other_instance());
+                // Not by ControlPersist.
+                assert!(start.elapsed() < Duration::from_secs(4));
+                // A new tab right after that gets a connection of its own.
+                let again = open_shared(&window, "shell").await;
+                close_tab(&window, &again);
+                let next = open_shared(&window, "shell").await;
+                assert_eq!(control_sockets(false).len(), 1);
+                glib::timeout_future(Duration::from_millis(500)).await;
+                let text = platform::select_text(&shown(&next));
+                assert!(!text.contains("Process ended"), "{text}");
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+        assert!(control_sockets(true).is_empty());
+    }
+
+    /// Ends the program in some way while two masters run, one of them with a
+    /// remote program that would go on.
+    fn masters_are_gone_after(end: impl Fn(&MainWindow) + Copy + 'static) {
+        let ended = Rc::new(Cell::new(None));
+        let pids: Rc<RefCell<Vec<u32>>> = Rc::default();
+        let (start, known) = (ended.clone(), pids.clone());
+        run_with_ssh(move |window| {
+            let (start, known) = (start.clone(), known.clone());
+            glib::spawn_future_local(async move {
+                open_shared(&window, "stubborn").await;
+                open_shared(&window, "other-port").await;
+                assert_eq!(control_sockets(false).len(), 2);
+                *known.borrow_mut() = master_pids();
+                start.set(Some(Instant::now()));
+                end(&window);
+            });
+        });
+        // The program has returned, so they have to be gone right now.
+        assert!(control_sockets(true).is_empty());
+        // The socket goes a moment before its process.
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(pids.borrow().len(), 2);
+        assert!(!running(&pids.borrow()));
+        let start = ended.get().expect("ended");
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    fn raise(signal: i32) {
+        // SAFETY: a signal to this very process, which handles it.
+        unsafe { libc::kill(libc::getpid(), signal) };
+    }
+
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_end_with_the_window() {
+        masters_are_gone_after(|window| window.window.close());
+    }
+
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_end_with_sigint() {
+        masters_are_gone_after(|_| raise(libc::SIGINT));
+    }
+
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_end_with_sigterm() {
+        masters_are_gone_after(|_| raise(libc::SIGTERM));
+    }
+
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_end_with_sighup() {
+        masters_are_gone_after(|_| raise(libc::SIGHUP));
+    }
+
+    /// What a crashed run left behind: a master and a socket without one.
+    fn leave_orphans() {
+        let dir = glib::user_runtime_dir().join("lotse");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .expect("mode");
+        let path = format!("ControlPath=\"{}/%C\"", dir.display());
+        let status = std::process::Command::new("ssh")
+            .args([
+                "-o",
+                "ControlMaster=auto",
+                "-o",
+                &path,
+                "-o",
+                "ControlPersist=10",
+                "-f",
+                "--",
+                "stubborn",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        assert!(status.expect("ssh").success());
+        let dead = dir.join("0123456789abcdef0123456789abcdef01234567");
+        drop(std::os::unix::net::UnixListener::bind(dead).expect("socket"));
+        drop(std::os::unix::net::UnixListener::bind(dir.join("keep")).expect("socket"));
+        assert_eq!(
+            (control_sockets(false).len(), control_sockets(true).len()),
+            (1, 2)
+        );
+    }
+
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_orphans_are_removed_at_the_start() {
+        leave_orphans();
+        let pids = master_pids();
+        assert!(pids.len() == 1 && running(&pids));
+        run_with_ssh(|window| {
+            glib::spawn_future_local(async move {
+                until("cleanup", || control_sockets(true).is_empty()).await;
+                window.window.close();
+            });
+        });
+        assert!(!running(&pids));
+        // Not one of ours, by its name.
+        let keep = glib::user_runtime_dir().join("lotse/keep");
+        assert!(keep.exists());
+    }
+
+    /// Holds the lock as another instance does.
+    fn other_instance() -> std::fs::File {
+        use std::os::fd::AsRawFd;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(glib::user_runtime_dir().join("lotse/lock"))
+            .expect("lock");
+        // SAFETY: an all-zero flock is valid; it is filled in and only read.
+        let rc = unsafe {
+            let mut lock: libc::flock = std::mem::zeroed();
+            lock.l_type = libc::F_RDLCK as libc::c_short;
+            libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock)
+        };
+        assert_eq!(rc, 0);
+        file
+    }
+
+    /// Ending the program while another instance runs leaves its masters usable.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_of_another_instance_outlive_this_one() {
+        leave_orphans();
+        let other = other_instance();
+        run_with_ssh(|window| {
+            glib::timeout_add_local_once(Duration::from_secs(1), move || window.window.close());
+        });
+        assert_eq!(control_sockets(false).len(), 1);
+        drop(other);
+    }
+
+    /// As with a logout, or a terminal that closes.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_end_with_several_signals_at_once() {
+        masters_are_gone_after(|_| {
+            for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGHUP, libc::SIGINT] {
+                raise(signal);
+            }
+        });
+    }
+
+    /// No window opens any more, and none is left.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_no_new_window_after_a_signal() {
+        masters_are_gone_after(|window| {
+            let app = window.window.application().expect("application");
+            let app = app.downcast::<adw::Application>().expect("application");
+            raise(libc::SIGTERM);
+            glib::timeout_add_local_once(Duration::from_millis(20), move || {
+                super::activate(&app);
+                assert!(app.windows().is_empty());
+            });
+        });
+    }
+
+    /// Not a way that Lotse uses itself.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_end_with_a_destroyed_window() {
+        masters_are_gone_after(|window| window.window.destroy());
+    }
+
+    /// A close request would only close the dialog.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_end_with_a_signal_despite_a_dialog() {
+        masters_are_gone_after(|window| {
+            adw::AlertDialog::new(Some("question"), None).present(Some(&window.window));
+            glib::timeout_add_local_once(Duration::from_millis(500), || raise(libc::SIGTERM));
+        });
+    }
+
+    /// Nothing is left to do, but the second signal ends whatever is still going on.
+    #[test]
+    #[ignore = "needs a display"]
+    fn the_second_signal_ends_the_process() {
+        const CHILD: &str = "LOTSE_TEST_SIGNAL_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            platform::watch_end_signals(|| ());
+            for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
+                raise(signal);
+                settle(100);
+            }
+            settle(1200);
+            raise(libc::SIGHUP);
+            settle(100);
+            println!("still there");
+            raise(libc::SIGINT);
+            settle(1000);
+            return;
+        }
+        let name = "window::tests::the_second_signal_ends_the_process";
+        let out = std::process::Command::new(std::env::current_exe().expect("program"))
+            .args(["--ignored", "--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .expect("child");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("still there"));
+        assert_eq!(out.status.code(), Some(128 + libc::SIGINT));
+    }
+
+    /// As with nohup.
+    #[test]
+    #[ignore = "changes how the process handles signals"]
+    fn ignored_signals_stay_ignored() {
+        // SAFETY: the test runs alone in its process.
+        unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+        let asked = Rc::new(Cell::new(0));
+        let count = asked.clone();
+        platform::watch_end_signals(move || count.set(count.get() + 1));
+        raise(libc::SIGHUP);
+        settle(200);
+        assert_eq!(asked.get(), 0);
+        raise(libc::SIGTERM);
+        settle(200);
+        assert_eq!(asked.get(), 1);
+    }
+
+    /// The program still ends if the masters cannot be ended in time.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_end_has_a_time_limit() {
+        let start = Rc::new(Cell::new(None));
+        let set = start.clone();
+        run_with_ssh(move |window| {
+            let set = set.clone();
+            glib::spawn_future_local(async move {
+                ssh_masters::wait_until_idle().await;
+                // Work that never ends.
+                ssh_masters::tests::set_busy(true);
+                set.set(Some(Instant::now()));
+                window.window.close();
+            });
+        });
+        let time = start.get().expect("start").elapsed();
+        assert!(time < Duration::from_secs(9), "{time:?}");
+    }
+
+    /// Also if ending the masters itself takes too long.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_end_does_not_wait_for_a_stuck_thread() {
+        let start = Rc::new(Cell::new(None));
+        let set = start.clone();
+        run_with_ssh(move |window| {
+            let set = set.clone();
+            glib::spawn_future_local(async move {
+                ssh_masters::wait_until_idle().await;
+                set.set(Some(Instant::now()));
+                ssh_masters::tests::shut_down_slowly(Duration::from_secs(20));
+                window.window.close();
+            });
+        });
+        let time = start.get().expect("start").elapsed();
+        assert!(
+            time > Duration::from_secs(1) && time < Duration::from_secs(10),
+            "{time:?}"
+        );
+    }
+
+    /// The window is gone, the program still ends its masters, and the user starts
+    /// it again: the new window's connections are not ended with the old ones.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_new_window_during_the_end_keeps_its_connections() {
+        let done = Rc::new(Cell::new(false));
+        let (flag, count) = (done.clone(), Cell::new(0));
+        run_with_ssh(move |window| {
+            count.set(count.get() + 1);
+            let (first, flag) = (count.get() == 1, flag.clone());
+            glib::spawn_future_local(async move {
+                if first {
+                    open_shared(&window, "stubborn").await;
+                    let app = window.window.application().expect("application");
+                    window.window.close();
+                    // New SSH tabs wait from here on.
+                    assert!(!ssh_masters::tests::is_idle());
+                    app.activate();
+                } else {
+                    let page = open_shared(&window, "shell").await;
+                    let pids = master_pids();
+                    glib::timeout_future(Duration::from_secs(3)).await;
+                    assert!(pids.len() == 1 && running(&pids));
+                    let text = platform::select_text(&shown(&page));
+                    assert!(!text.contains("Process ended"), "{text}");
+                    flag.set(true);
+                    window.window.close();
+                }
+            });
+        });
+        assert!(done.get() && control_sockets(true).is_empty());
+    }
+
+    /// The dot shows a connection that answers, not a process that runs.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_dot_follows_the_connection() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                // Its ssh waits for a connection that never comes.
+                window.open_ssh(&Target::alias("waiting"));
+                until("path", ssh_masters::tests::is_known).await;
+                glib::timeout_future(Duration::from_secs(5)).await;
+                let open = window.open.borrow().len();
+                assert_eq!(open, 2);
+                assert!(window.open.borrow()[1].running.get());
+                assert!(window.sessions.running_aliases().is_empty());
+                assert!(window.status_dot.has_css_class("status-off"));
+
+                let page = open_shared(&window, "shell").await;
+                until("dot", || window.sessions.running_aliases() == ["shell"]).await;
+                assert!(!window.status_dot.has_css_class("status-off"));
+                // The connection hangs while its process is still there.
+                let pids = master_pids();
+                assert_eq!(pids.len(), 1);
+                let signal = |signal| {
+                    // SAFETY: a signal for a process that this test started.
+                    assert_eq!(unsafe { libc::kill(pids[0] as libc::pid_t, signal) }, 0);
+                };
+                // Also if the test fails: a stopped master would hold up the cleanup.
+                struct Resume(libc::pid_t);
+                impl Drop for Resume {
+                    fn drop(&mut self) {
+                        // SAFETY: a signal for a process that this test started.
+                        unsafe { libc::kill(self.0, libc::SIGCONT) };
+                    }
+                }
+                let resume = Resume(pids[0] as libc::pid_t);
+                signal(libc::SIGSTOP);
+                until("no dot", || window.sessions.running_aliases().is_empty()).await;
+                assert!(window.open.borrow()[2].running.get());
+                drop(resume);
+                until("dot", || window.sessions.running_aliases() == ["shell"]).await;
+                close_tab(&window, &page);
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// SFTP runs on the connection of the tab: the server sees one login.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_sftp_uses_the_shared_connection() {
+        use crate::sftp::{Client, Error};
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let page = open_shared(&window, "shell").await;
+                let path = control_sockets(false).pop().expect("socket");
+                let argv = platform::ssh().sftp_command(&path).expect("command");
+                let command = argv.clone();
+                // Only the directory of this test run is looked at.
+                let dir = std::env::var("LOTSE_TEST_SSHD").expect("server");
+                let listed = dir.clone().into_bytes();
+                let (client, start, entries) = io::run(async move {
+                    let client = Client::connect(&command).await.expect("connect");
+                    let start = client.real_path(b".").await.expect("start");
+                    let entries = client.list(&listed).await.expect("list");
+                    (client, start, entries)
+                })
+                .await
+                .expect("run");
+                assert!(start.starts_with(b"/"));
+                for name in [&b"sshd_config"[..], b"host_key", b"authorized"] {
+                    assert!(entries.iter().any(|e| e.name == name), "{name:?}");
+                }
+                let log = dir + "/log";
+                let logins = || {
+                    std::fs::read_to_string(&log)
+                        .expect("log")
+                        .matches("Accepted ")
+                        .count()
+                };
+                assert_eq!(logins(), 1);
+                // It goes away with the connection, and nothing new is opened.
+                close_tab(&window, &page);
+                until("end", || control_sockets(true).is_empty()).await;
+                let (gone, again) = io::run(async move {
+                    let gone = client.real_path(b".").await;
+                    (gone, Client::connect(&argv).await.err())
+                })
+                .await
+                .expect("run");
+                assert_eq!(gone, Err(Error::Closed));
+                assert!(again.is_some());
+                assert_eq!(logins(), 1);
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Whether something answers on a port of this computer, and whether it is
+    /// the ssh server of the tests.
+    async fn knock(port: u16) -> Option<bool> {
+        let asked = gio::spawn_blocking(move || {
+            use std::io::Read;
+            let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let time = Duration::from_secs(2);
+            let mut stream = std::net::TcpStream::connect_timeout(&address, time).ok()?;
+            stream.set_read_timeout(Some(time)).ok()?;
+            let mut start = [0; 4];
+            Some(stream.read_exact(&mut start).is_ok() && &start == b"SSH-")
+        });
+        asked.await.expect("thread")
+    }
+
+    /// Tunnels on the connection of a tab, in all three directions. Run with:
+    /// scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_tunnels_start_stop_and_come_back() {
+        use lotse_core::tunnels::Kind;
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let file = glib::user_config_dir().join("lotse/tunnels.toml");
+                let text = || std::fs::read_to_string(&file).unwrap_or_default();
+                let page = open_shared(&window, "shell").await;
+                assert!(window.tunnel_button.is_sensitive());
+                until("dot", || {
+                    window.status_details.label().contains("shared connection")
+                })
+                .await;
+                let path = control_sockets(false).pop().expect("socket");
+                let dialog = window.show_tunnels().expect("dialog");
+                assert!(dialog.shown().is_empty() && !dialog.can_add());
+
+                // What is typed is checked before ssh sees it.
+                dialog.type_in(Kind::Local, "99999", "127.0.0.1:3391");
+                assert_eq!(
+                    (dialog.marked_wrong(), dialog.can_add()),
+                    ((true, false), false)
+                );
+                dialog.type_in(Kind::Local, "3393", "-oProxyCommand=x:1");
+                assert_eq!(
+                    (dialog.marked_wrong(), dialog.can_add()),
+                    ((false, true), false)
+                );
+                dialog.type_in(Kind::Dynamic, "3394", "");
+                assert!(dialog.can_add() && !dialog.target_is_asked());
+
+                // A local port that leads to the ssh server itself.
+                let (local, proxy, remote) = (
+                    "Local port 3393 \u{2192} 127.0.0.1:3391",
+                    "SOCKS proxy on local port 3394",
+                    "Port 3395 on the server \u{2192} 127.0.0.1:3391",
+                );
+                assert_eq!(knock(3393).await, None);
+                dialog.type_in(Kind::Local, "3393", "127.0.0.1:3391");
+                assert!(dialog.can_add() && dialog.target_is_asked());
+                dialog.press_add();
+                until("local", || {
+                    dialog.shown() == [(local.to_owned(), "Running".to_owned())]
+                })
+                .await;
+                assert_eq!(knock(3393).await, Some(true));
+                assert_eq!(dialog.message(), None);
+                // Not kept unless the user says so, and never started unasked.
+                assert_eq!(dialog.switches(local), (false, false, false));
+                assert!(forwards::saved("shell").is_empty() && !file.exists());
+                // The same port again is refused here.
+                dialog.type_in(Kind::Dynamic, "3393", "");
+                dialog.press_add();
+                until("refusal", || dialog.message().is_some()).await;
+                assert!(
+                    dialog
+                        .message()
+                        .expect("message")
+                        .contains("uses this port already")
+                );
+                // A port that is taken on this computer is refused by ssh.
+                let taken = [
+                    std::net::TcpListener::bind("127.0.0.1:3396").ok(),
+                    std::net::TcpListener::bind("[::1]:3396").ok(),
+                ];
+                assert!(taken[0].is_some());
+                dialog.type_in(Kind::Local, "3396", "127.0.0.1:3391");
+                dialog.press_add();
+                until("failure", || {
+                    dialog.message().is_some_and(|m| m.contains("3396"))
+                })
+                .await;
+                // After the name of the tunnel comes what ssh said.
+                let message = dialog.message().expect("message");
+                let said = message.split_once("3391: ").expect("reason").1;
+                assert!(said.contains("forwarding"), "{message}");
+                assert_eq!(dialog.shown().len(), 1);
+                drop(taken);
+                // A proxy and a port on the side of the server.
+                dialog.type_in(Kind::Dynamic, "3394", "");
+                dialog.press_add();
+                until("proxy", || dialog.shown().len() == 2).await;
+                assert_eq!(knock(3394).await, Some(false));
+                dialog.type_in(Kind::Remote, "3395", "127.0.0.1:3391");
+                dialog.press_add();
+                until("remote", || dialog.shown().len() == 3).await;
+                assert_eq!(knock(3395).await, Some(true));
+                assert_eq!(forwards::active(&path).len(), 3);
+
+                // Stopping ends the forwarding and takes it from the list.
+                dialog.toggle(local);
+                until("stopped", || dialog.shown().len() == 2).await;
+                assert_eq!(knock(3393).await, None);
+                assert_eq!(knock(3395).await, Some(true));
+
+                // Kept for the session, and one of them set to start by itself.
+                dialog.set_keep(proxy, true);
+                dialog.set_keep(remote, true);
+                until("kept", || dialog.switches(remote) == (true, true, false)).await;
+                until("saved", || text().matches("[[tunnel]]").count() == 2).await;
+                assert!(!text().contains("auto"));
+                dialog.set_auto(remote, true);
+                until("automatic", || text().contains("auto = true")).await;
+                assert_eq!(text().matches("auto").count(), 1);
+                until("shown", || dialog.switches(remote) == (true, true, true)).await;
+                // Forgetting a tunnel and keeping it again does not bring that back.
+                dialog.set_keep(remote, false);
+                until("forgotten", || {
+                    dialog.switches(remote) == (false, false, false)
+                })
+                .await;
+                dialog.set_keep(remote, true);
+                until("kept again", || {
+                    dialog.switches(remote) == (true, true, false)
+                })
+                .await;
+                until("written", || text().matches("[[tunnel]]").count() == 2).await;
+                assert!(!text().contains("auto"));
+                dialog.set_auto(remote, true);
+                until("automatic", || text().contains("auto = true")).await;
+                dialog.close();
+
+                // The tunnels end with the connection.
+                close_tab(&window, &page);
+                until("end", || control_sockets(true).is_empty()).await;
+                assert!(forwards::active(&path).is_empty());
+                assert_eq!((knock(3394).await, knock(3395).await), (None, None));
+                // With the next connection the one that was set to starts again,
+                // and only that one.
+                let page = open_shared(&window, "shell").await;
+                until("automatic start", || !forwards::active(&path).is_empty()).await;
+                assert_eq!(knock(3395).await, Some(true));
+                assert_eq!(knock(3394).await, None);
+                let dialog = window.show_tunnels().expect("dialog");
+                until("list", || dialog.shown().len() == 2).await;
+                let state = |title: &str| {
+                    let shown = dialog.shown();
+                    shown
+                        .iter()
+                        .find(|(t, _)| t == title)
+                        .expect("row")
+                        .1
+                        .clone()
+                };
+                assert_eq!(
+                    (state(remote).as_str(), state(proxy).as_str()),
+                    ("Running", "Not running")
+                );
+                // A kept one is started by hand.
+                dialog.toggle(proxy);
+                until("started", || state(proxy) == "Running").await;
+                assert_eq!(knock(3394).await, Some(false));
+                // The other two kinds are ended like the local one; kept ones
+                // stay in the list.
+                dialog.toggle(proxy);
+                until("proxy ended", || state(proxy) == "Not running").await;
+                assert_eq!(knock(3394).await, None);
+                dialog.toggle(remote);
+                until("remote ended", || state(remote) == "Not running").await;
+                assert_eq!(knock(3395).await, None);
+                // A second tab on the connection does not start it again: that
+                // is done once per connection.
+                let second = open_shared(&window, "shell").await;
+                assert_eq!(control_sockets(false).len(), 1);
+                glib::timeout_future(Duration::from_secs(5)).await;
+                assert_eq!(knock(3395).await, None);
+                assert!(forwards::active(&path).is_empty());
+                close_tab(&window, &second);
+                dialog.toggle(remote);
+                until("remote again", || state(remote) == "Running").await;
+                // Forgetting one takes it out of the file, not out of the connection.
+                dialog.set_keep(remote, false);
+                until("forgotten", || text().matches("[[tunnel]]").count() == 1).await;
+                assert!(!text().contains("auto"));
+                until("still there", || state(remote) == "Running").await;
+
+                // The file stays the user's own. What is written into it by
+                // hand is taken over with "Refresh" and survives a change made
+                // in the dialog, with its comments and what Lotse cannot use.
+                let by_hand = concat!(
+                    "\n# by hand\n[[tunnel]]\nsession = \"shell\"   # the test server\n",
+                    "kind = \"dynamic\"\nlisten = 3396\n\n",
+                    "[[tunnel]]\nsession = \"shell\"\nkind = \"sideways\"\nlisten = 1\n",
+                );
+                let own = format!("# my tunnels\n\n{}{by_hand}", text());
+                std::fs::write(&file, &own).expect("write");
+                WidgetExt::activate_action(&window.window, "win.reload-sessions", None)
+                    .expect("action");
+                until("taken over", || forwards::saved("shell").len() == 2).await;
+                let notes = forwards::notes();
+                let line = own.lines().count() - 3;
+                let place = format!("{}:{line}: ", file.display());
+                assert!(
+                    notes.len() == 1 && notes[0].starts_with(&place),
+                    "{notes:?}"
+                );
+                dialog.set_keep(remote, true);
+                until("added", || text().matches("[[tunnel]]").count() == 4).await;
+                assert!(text().starts_with(&own), "{}", text());
+                let by_hand = "SOCKS proxy on local port 3396";
+                until("shown", || dialog.switches(by_hand) == (true, true, false)).await;
+                dialog.set_keep(remote, false);
+                until("as before", || text() == own).await;
+                // Without "Refresh": what was added by hand meanwhile is neither
+                // lost with the next change nor unknown after it.
+                let more = "\n[[tunnel]]\nsession = \"shell\"\nkind = \"dynamic\"\nlisten = 3397\n";
+                std::fs::write(&file, format!("{own}{more}")).expect("write");
+                assert_eq!(forwards::saved("shell").len(), 2);
+                dialog.set_keep(remote, true);
+                until("both", || forwards::saved("shell").len() == 4).await;
+                assert!(text().starts_with(&format!("{own}{more}")), "{}", text());
+                dialog.set_keep(remote, false);
+                until("without it", || text() == format!("{own}{more}")).await;
+                // A change that the file cannot take is said and not made, and
+                // the next one works once the file can take it.
+                let inline = "tunnel = [{ session = 'shell', kind = 'dynamic', listen = 3397 }]\n";
+                std::fs::write(&file, inline).expect("write");
+                dialog.set_keep(remote, true);
+                until("refused", || {
+                    dialog.message().is_some_and(|m| m.contains("[[tunnel]]"))
+                })
+                .await;
+                assert_eq!(text(), inline);
+                assert_eq!(forwards::saved("shell").len(), 1);
+                std::fs::write(&file, &own).expect("write");
+                dialog.set_keep(remote, true);
+                until("taken", || text().matches("[[tunnel]]").count() == 4).await;
+                dialog.set_keep(remote, false);
+                until("back", || text() == own).await;
+
+                // A file that cannot be read is said so and never overwritten.
+                std::fs::write(&file, "not toml").expect("write");
+                forwards::load(true).await;
+                dialog.set_keep(remote, true);
+                let message = dialog.message().expect("message");
+                assert!(message.contains("tunnels.toml"), "{message}");
+                // Nor is a tunnel kept for a name that the file could not hold.
+                assert!(!forwards::set_saved(
+                    "a\nb",
+                    &forwards::active(&path)[0],
+                    Some(true)
+                ));
+                glib::timeout_future(Duration::from_millis(300)).await;
+                assert_eq!(text(), "not toml");
+                dialog.close();
+                std::fs::remove_file(&file).expect("remove");
+                forwards::load(true).await;
+
+                // No tunnels for tabs without ssh.
+                window.open_local_terminal();
+                assert!(!window.tunnel_button.is_sensitive());
+                assert!(window.show_tunnels().is_none());
+                close_tab(&window, &page);
+                until("end", || control_sockets(true).is_empty()).await;
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Only SSH tabs have files. Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and a stand-in ssh"]
+    fn sftp_is_offered_for_ssh_tabs_only() {
+        let log = std::env::var("LOTSE_TEST_SSH_LOG").expect("run through scripts/ui-test.sh");
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(500);
+        // The toolbar has no SFTP button any more (step 32): the tab of the
+        // rail and the action are what is left. The tab exists only while
+        // the selected tab is a connected SSH session (step 39, decision
+        // 275); the stand-in ssh never connects.
+        assert!(!carries_action(window.window.upcast_ref(), "win.sftp"));
+        let offered = || {
+            let side = window.side.sftp.is_visible();
+            // Never greyed out: there or not there.
+            assert!(window.side.sftp.is_sensitive());
+            side
+        };
+        // The local tab.
+        assert!(!offered() && !window.shows_sftp());
+        let local = window.tabs.selected_page().expect("page");
+        window.show_sftp(true);
+        assert!(!window.shows_sftp());
+        window.sessions.activate_host("web1");
+        wait_for_calls(&log, 1);
+        settle(300);
+        let ssh = window.tabs.selected_page().expect("page");
+        // An SSH tab whose connection does not stand has no files.
+        assert!(!offered() && !window.shows_sftp());
+        WidgetExt::activate_action(&window.window, "win.sftp", None).expect("action");
+        assert!(!window.shows_sftp());
+        window.show_sftp(true);
+        assert!(!window.shows_sftp() && !offered());
+        assert!(window.side.sessions.is_active() && !window.side.sftp.is_active());
+        assert!(window.open.borrow()[1].browser.borrow().is_none());
+        // Another tab has other files, or none.
+        window.tabs.set_selected_page(&local);
+        settle(100);
+        assert!(!offered() && !window.shows_sftp());
+        assert!(window.side.sessions.is_active() && !window.side.sftp.is_active());
+        WidgetExt::activate_action(&window.window, "win.rdp-test", None).expect("action");
+        settle(300);
+        assert_eq!(window.tabs.n_pages(), 3);
+        assert!(!offered());
+        window.tabs.set_selected_page(&ssh);
+        settle(100);
+        assert!(!offered() && !window.shows_sftp());
+        window.window.close();
+        settle(300);
+    }
+
+    /// Run with: scripts/ui-test.sh. The sidebar turns to the files of an SSH
+    /// tab once it is connected and follows the selected tab; "Sessions"
+    /// chosen by hand stays for its tab; the setting switches it off.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_sidebar_follows_the_tab() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                assert!(!window.shows_sftp());
+                let page = open_shared(&window, "reports").await;
+                until("files by themselves", || window.shows_sftp()).await;
+                let browser = window
+                    .selected_session()
+                    .expect("session")
+                    .browser
+                    .borrow()
+                    .clone();
+                let browser = browser.expect("browser");
+                assert_eq!(
+                    window.side.browsers.visible_child().as_ref(),
+                    Some(browser.widget().upcast_ref())
+                );
+                assert!(window.side.sftp.is_active() && !window.side.sessions.is_active());
+                until("listing", || browser.names() == ["sub", "one.txt"]).await;
+                // A second SSH tab, opened while the files are shown and the
+                // sidebar is hidden: its own files once it stands, listed,
+                // and the sidebar stays hidden.
+                WidgetExt::activate_action(&window.window, "win.toggle-sidebar", None)
+                    .expect("action");
+                assert!(!window.sidebar.is_visible());
+                let second = open_shared(&window, "reports").await;
+                let files = || {
+                    window
+                        .selected_session()
+                        .and_then(|s| s.browser.borrow().clone())
+                };
+                until("second listing", || {
+                    files().is_some_and(|b| b.names() == ["sub", "one.txt"])
+                })
+                .await;
+                let other_files = files().expect("browser");
+                assert!(other_files.widget() != browser.widget());
+                assert_eq!(
+                    window.side.browsers.visible_child().as_ref(),
+                    Some(other_files.widget().upcast_ref())
+                );
+                assert!(window.shows_sftp() && !window.sidebar.is_visible());
+                WidgetExt::activate_action(&window.window, "win.toggle-sidebar", None)
+                    .expect("action");
+                close_tab(&window, &second);
+                window.tabs.set_selected_page(&page);
+                assert!(window.shows_sftp() && window.sidebar.is_visible());
+                // Any other tab shows the sessions, the SSH tab its files again.
+                window.open_local_terminal();
+                until("local", || {
+                    window.tabs.selected_page().as_ref() != Some(&page)
+                })
+                .await;
+                let local = window.tabs.selected_page().expect("page");
+                assert!(!window.shows_sftp() && window.side.sessions.is_active());
+                window.tabs.set_selected_page(&page);
+                until("back", || window.shows_sftp()).await;
+                // "Sessions" by hand stays for this tab, also while the
+                // connection is checked again.
+                window.side.sessions.emit_clicked();
+                assert!(!window.shows_sftp());
+                window.tabs.set_selected_page(&local);
+                window.tabs.set_selected_page(&page);
+                glib::timeout_future(CHECK_INTERVAL * 2).await;
+                assert!(!window.shows_sftp());
+                // The files by hand let it follow again.
+                window.side.sftp.emit_clicked();
+                assert!(window.shows_sftp());
+                window.tabs.set_selected_page(&local);
+                assert!(!window.shows_sftp());
+                window.tabs.set_selected_page(&page);
+                assert!(window.shows_sftp());
+                // Switched off: the sidebar stays as the user left it.
+                WidgetExt::activate_action(&window.window, "win.sftp-sidebar-auto", None)
+                    .expect("action");
+                assert!(!window.follows_tabs());
+                let file = glib::user_config_dir().join("lotse/settings.toml");
+                until("saved", || {
+                    std::fs::read_to_string(&file)
+                        .is_ok_and(|text| text.contains("sftp_sidebar_auto = false"))
+                })
+                .await;
+                window.side.sessions.emit_clicked();
+                let other = open_shared(&window, "shell").await;
+                glib::timeout_future(CHECK_INTERVAL * 2).await;
+                assert!(!window.shows_sftp());
+                window.tabs.set_selected_page(&page);
+                assert!(!window.shows_sftp());
+                WidgetExt::activate_action(&window.window, "win.sftp-sidebar-auto", None)
+                    .expect("action");
+                assert!(window.follows_tabs());
+                window.tabs.set_selected_page(&other);
+                assert!(window.shows_sftp());
+                for page in [&other, &local, &page] {
+                    close_tab(&window, page);
+                }
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// The whole way: the files of the server in the sidebar, on the connection of
+    /// the tab, following what the remote shell reports.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_sftp_browser_follows_the_terminal() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let page = open_shared(&window, "reports").await;
+                window.show_sftp(true);
+                assert!(window.shows_sftp());
+                let browser = window.open.borrow()[1]
+                    .browser
+                    .borrow()
+                    .clone()
+                    .expect("browser");
+                until("listing", || browser.names() == ["sub", "one.txt"]).await;
+                assert!(browser.path_text().ends_with("/sshd/files"));
+                // A download over the shared connection.
+                let down = std::env::var("LOTSE_TEST_SSHD").expect("server") + "/down";
+                std::fs::create_dir(&down).expect("mkdir");
+                browser.select(&["one.txt", "sub"]);
+                let answer = browser.download(down.clone().into()).expect("download");
+                let summary = answer.await.expect("answer").expect("summary");
+                assert_eq!((summary.files, summary.failed), (1, 0));
+                let files = std::env::var("LOTSE_TEST_SSHD").expect("server") + "/files";
+                let (there, here) = (files + "/one.txt", down.clone() + "/one.txt");
+                assert_eq!(
+                    std::fs::read(here).expect("read"),
+                    std::fs::read(there).expect("read")
+                );
+                assert!(std::path::Path::new(&(down + "/sub/deep")).is_dir());
+                // A double click in the sidebar opens a file from the cache;
+                // the cache folder goes with the tab (below).
+                browser.activate_row("one.txt");
+                until("opened", || browser.opened_files().len() == 1).await;
+                let opened_folder = browser.open_folder().expect("folder");
+                let opened = browser.opened_files()[0].clone();
+                assert!(opened.starts_with(&opened_folder));
+                assert_eq!(std::fs::read(&opened).expect("read"), b"one\n");
+                browser.select(&[]);
+                until("dot", || {
+                    window.status_details.label().contains("shared connection")
+                })
+                .await;
+                assert!(!window.status_details.label().contains("SFTP follows"));
+                // The shell has said where it is.
+                browser.set_follow(true);
+                until("follow", || browser.names() == ["deep"]).await;
+                assert!(browser.path_text().ends_with("/sshd/files/sub"));
+                let details = window.status_details.label();
+                assert!(details.contains("SFTP follows: ") && details.contains("/files/sub"));
+                // A later report reaches the browser through the terminal.
+                let dir = std::env::var("LOTSE_TEST_SSHD").expect("server");
+                let term = window.selected_terminal().expect("terminal");
+                term.feed(format!("\x1b]7;file://test{dir}/files/sub/deep\x1b\\").as_bytes());
+                until("report", || {
+                    browser.path_text().ends_with("/files/sub/deep")
+                })
+                .await;
+                assert!(browser.names().is_empty());
+                let log = dir.clone() + "/log";
+                let logins = std::fs::read_to_string(&log).expect("log");
+                assert_eq!(logins.matches("Accepted ").count(), 1);
+                // The server process of SFTP goes with the tab, not with the program.
+                // Those of the test server only: other logins of this machine do
+                // not count.
+                let listener: u32 = std::env::var("LOTSE_TEST_SSHD_PID")
+                    .expect("server")
+                    .parse()
+                    .expect("pid");
+                let servers = move || {
+                    let out = std::process::Command::new("ps")
+                        .args(["-eo", "pid=,ppid=,args="])
+                        .output()
+                        .expect("ps");
+                    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+                    let rows: Vec<(u32, u32, &str)> = text
+                        .lines()
+                        .filter_map(|line| {
+                            let mut parts = line.split_whitespace();
+                            let pid = parts.next()?.parse().ok()?;
+                            let ppid = parts.next()?.parse().ok()?;
+                            Some((pid, ppid, line))
+                        })
+                        .collect();
+                    let mut family = vec![listener];
+                    loop {
+                        let more: Vec<u32> = rows
+                            .iter()
+                            .filter(|(pid, ppid, _)| family.contains(ppid) && !family.contains(pid))
+                            .map(|(pid, _, _)| *pid)
+                            .collect();
+                        if more.is_empty() {
+                            break;
+                        }
+                        family.extend(more);
+                    }
+                    rows.iter()
+                        .filter(|(pid, _, args)| {
+                            family.contains(pid) && args.contains("internal-sftp")
+                        })
+                        .count()
+                };
+                assert_eq!(servers(), 1);
+                // The second tab only keeps the connection; without the
+                // sidebar following tabs it starts no SFTP of its own.
+                WidgetExt::activate_action(&window.window, "win.sftp-sidebar-auto", None)
+                    .expect("action");
+                assert!(!window.follows_tabs());
+                window.side.sessions.emit_clicked();
+                let other = open_shared(&window, "shell").await;
+                close_tab(&window, &page);
+                until("server", || servers() == 0).await;
+                until("cache removed", || !opened_folder.exists()).await;
+                close_tab(&window, &other);
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// A master that is about to end would take a new tab with it.
+    #[test]
+    #[ignore = "needs a display"]
+    fn new_ssh_tabs_wait_for_masters_that_end() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        wait_for("start", ssh_masters::tests::is_idle);
+        let count = window.tabs.n_pages();
+        ssh_masters::tests::set_busy(true);
+        window.open_ssh(&Target::alias("web1"));
+        settle(500);
+        assert_eq!(window.tabs.n_pages(), count);
+        ssh_masters::tests::set_busy(false);
+        wait_for("tab", || window.tabs.n_pages() == count + 1);
+        ssh_masters::tests::shut_down_slowly(Duration::from_millis(800));
+        window.open_ssh(&Target::alias("web1"));
+        settle(400);
+        assert_eq!(window.tabs.n_pages(), count + 1);
+        wait_for("tab", || window.tabs.n_pages() == count + 2);
+    }
+
+    /// Another instance: neither its masters nor its tabs are touched.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_masters_of_another_instance_stay() {
+        leave_orphans();
+        let other = other_instance();
+        run_with_ssh(|window| {
+            glib::spawn_future_local(async move {
+                glib::timeout_future(Duration::from_secs(1)).await;
+                assert_eq!(control_sockets(true).len(), 2);
+                // Shares the connection of the other instance, as its tabs do.
+                let page = open_shared(&window, "shell").await;
+                assert_eq!(control_sockets(false).len(), 1);
+                close_tab(&window, &page);
+                glib::timeout_future(Duration::from_secs(1)).await;
+                window.window.close();
+            });
+        });
+        // The other instance keeps what it has, and can still end it.
+        assert_eq!(control_sockets(false).len(), 1);
+        let stays = || {
+            let out = std::process::Command::new("ps")
+                .args(["-eo", "args="])
+                .output()
+                .expect("ps");
+            let dir = glib::user_runtime_dir().display().to_string();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines()
+                .any(|l| l.contains("ssh") && l.contains(&dir) && l.ends_with("stubborn"))
+        };
+        assert!(stays());
+        drop(other);
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display"]
+    fn processes_of_closed_tabs_leave_no_zombies() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(500);
+        let before = children();
+        let open = |script: &str, alias: Option<&str>| {
+            let command = Command {
+                argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
+                title: "x".into(),
+            };
+            window.open_terminal(&command, alias.map(str::to_owned));
+            window.tabs.selected_page().expect("page")
+        };
+        // The second one ignores that its terminal goes away.
+        let scripts = ["exec sleep 60", "trap '' HUP; exec sleep 1", "exit 0"];
+        for wait in [0, 500] {
+            for script in scripts {
+                for alias in [None, Some("one")] {
+                    let page = open(script, alias);
+                    let terminal = window.selected_terminal().expect("terminal");
+                    // Right away, VTE has not reported the start yet. Tabs of
+                    // ended local shells are gone by themselves.
+                    if wait > 0 {
+                        settle(wait);
+                    }
+                    if window.open.borrow().iter().any(|s| s.page == page) {
+                        window.tabs.close_page(&page);
+                    }
+                    drop(page);
+                    if wait == 0 {
+                        // Otherwise VTE would wait for the process.
+                        assert_eq!(terminal.size(), None);
+                    }
+                    settle(200);
+                }
+            }
+            let new = || {
+                let mut all = children();
+                all.retain(|(pid, _)| before.iter().all(|b| b.0 != *pid));
+                all
+            };
+            let end = Instant::now() + Duration::from_secs(10);
+            while !new().is_empty() {
+                assert!(Instant::now() < end, "still there: {:?}", new());
+                settle(20);
+            }
+        }
+    }
+
+    fn wait_for(what: &str, done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < end, "timeout: {what}");
+            settle(20);
+        }
+    }
+
+    fn rdp_window() -> Rc<MainWindow> {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        window
+    }
+
+    fn rdp_test_server() -> (Profile, String) {
+        let profile = Profile::from_url("rdp://lotsetest@127.0.0.1:3390");
+        let password = std::env::var("LOTSE_TEST_RDP_PASSWORD").expect("test server");
+        (profile.expect("rdp").expect("valid"), password)
+    }
+
+    /// Certificate (first use, stored, changed), NLA with a wrong and the right
+    /// password, and the image, against the local test server.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_server_certificate_login_and_image() {
+        let window = rdp_window();
+        let (profile, password) = rdp_test_server();
+
+        // Declining the certificate: no question for a password.
+        let tab = window.open_rdp(&profile);
+        wait_until("certificate", || heading(&tab) == "Unknown Certificate");
+        let body = tab.dialog().expect("dialog").body().to_string();
+        let digits: String = body.chars().filter(char::is_ascii_hexdigit).collect();
+        let expected = std::env::var("LOTSE_TEST_RDP_FINGERPRINT").expect("fingerprint");
+        assert!(digits.contains(&expected.to_lowercase()), "{body}");
+        respond(&tab, "no");
+        wait_until("message", || tab.message_text().is_some());
+        let text = tab.message_text().expect("text");
+        assert!(text.contains("not accepted"), "{text}");
+        assert_eq!(tab.last_signal(), None);
+
+        // Trusting it, then a wrong password.
+        tab.connect(&profile);
+        wait_until("certificate", || heading(&tab) == "Unknown Certificate");
+        respond(&tab, "always");
+        type_password(&tab, "wrong");
+        respond(&tab, "login");
+        wait_until("refusal", || tab.message_text().is_some());
+        let text = tab.message_text().expect("text");
+        assert!(text.contains("refused the login"), "{text}");
+        assert_eq!(tab.last_signal(), None);
+
+        // The certificate is known now.
+        tab.connect(&profile);
+        type_password(&tab, &password);
+        respond(&tab, "login");
+        wait_until("image", || tab.texture().is_some());
+        settle(500);
+        let texture = tab.texture().expect("image");
+        let (width, height) = (texture.width() as usize, texture.height() as usize);
+        assert_eq!((width, height), (800, 600));
+        let mut pixels = vec![0; width * height * 4];
+        texture.download(&mut pixels, width * 4);
+        let expected = [0x99, 0x66, 0x33];
+        let same = pixels
+            .chunks(4)
+            .filter(|p| p.iter().zip(expected).all(|(a, b)| a.abs_diff(b) < 8))
+            .count();
+        assert!(same * 10 > width * height * 8, "{same} pixels match");
+        tab.close();
+
+        // Another certificate than the stored one.
+        let store = glib::user_config_dir().join("lotse/rdp_known_hosts.toml");
+        let stored = std::fs::read_to_string(&store).expect("store");
+        assert!(stored.contains(&expected_fingerprint()), "{stored}");
+        let other = format!("\"127.0.0.1:3390\" = \"{}\"\n", "00".repeat(32));
+        std::fs::write(&store, &other).expect("write");
+        tab.connect(&profile);
+        wait_until("warning", || heading(&tab).contains("Has Changed"));
+        assert!(tab.dialog().expect("dialog").body().contains("00:00:00"));
+        // Closing the tab while the question is open ends the worker.
+        let pid = tab.worker_pid().expect("pid");
+        let page = window.tabs.selected_page().expect("page");
+        window.tabs.close_page(&page);
+        wait_until("worker exit", || !alive(pid));
+        assert_eq!(std::fs::read_to_string(&store).expect("store"), other);
+        // No password has been written anywhere below HOME.
+        let home = glib::home_dir();
+        let found = std::process::Command::new("grep")
+            .args(["-rlF", "--", &password])
+            .arg(&home)
+            .output()
+            .expect("grep");
+        assert_eq!(String::from_utf8_lossy(&found.stdout), "");
+        window.window.close();
+        settle(200);
+    }
+
+    fn expected_fingerprint() -> String {
+        std::env::var("LOTSE_TEST_RDP_FINGERPRINT")
+            .expect("fingerprint")
+            .to_lowercase()
+    }
+
+    fn server_log() -> Vec<String> {
+        let path = std::env::var_os("LOTSE_TEST_RDP_LOG").expect("log");
+        let text = std::fs::read_to_string(path).expect("server log");
+        text.lines().map(str::to_owned).collect()
+    }
+
+    fn logged(line: &str) -> bool {
+        server_log().iter().any(|l| l == line)
+    }
+
+    fn log_in(window: &Rc<MainWindow>, trust: &str) -> Rc<RdpTab> {
+        log_in_with(window, trust, ClipMode::default())
+    }
+
+    fn log_in_with(window: &Rc<MainWindow>, trust: &str, clipboard: ClipMode) -> Rc<RdpTab> {
+        log_in_as(window, trust, |profile| profile.clipboard = clipboard)
+    }
+
+    fn log_in_as(
+        window: &Rc<MainWindow>,
+        trust: &str,
+        set: impl FnOnce(&mut Profile),
+    ) -> Rc<RdpTab> {
+        let (mut profile, password) = rdp_test_server();
+        set(&mut profile);
+        let tab = window.open_rdp(&profile);
+        wait_until("certificate", || heading(&tab) == "Unknown Certificate");
+        // Meant for nobody: the session does not exist yet.
+        tab.test_input();
+        respond(&tab, trust);
+        type_password(&tab, &password);
+        respond(&tab, "login");
+        tab
+    }
+
+    /// Input, dynamic resolution, the bar and the status line.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_input_resize_and_bar() {
+        let window = rdp_window();
+        let tab = log_in(&window, "always");
+        wait_until("display control", || {
+            server_log().iter().any(|l| l.starts_with("layout "))
+        });
+        let in_view = || {
+            let (width, height) = tab.device_size();
+            (width & !1, height)
+        };
+        let matches = || {
+            let size = tab.texture_size().unwrap_or_default();
+            let (width, height) = in_view();
+            (u32::try_from(size.0), u32::try_from(size.1)) == (Ok(width), Ok(height))
+        };
+        wait_until("image in the size of the view", matches);
+        assert!(!server_log().iter().any(|l| l.starts_with("key ")));
+        assert!(window.status_details.label().contains("RDP · NLA"));
+        assert!(window.status_details.label().contains("dynamic"));
+        assert!(window.status_details.label().contains("CPU decoding"));
+        assert_eq!(window.status_target.label(), "lotsetest@127.0.0.1:3390");
+
+        // Dragging: many sizes, but only the last one is asked for.
+        let layouts = || {
+            let log = server_log();
+            log.iter().filter(|l| l.starts_with("layout ")).count()
+        };
+        let before = layouts();
+        for step in 0..60 {
+            window.window.set_default_size(900 + step, 600 + step);
+            settle(8);
+        }
+        wait_until("a new layout", || layouts() > before);
+        settle(400);
+        assert!(layouts() - before <= 3, "{} layouts", layouts() - before);
+        wait_until("image in the new size", matches);
+
+        tab.test_input();
+        for line in [
+            "key 1e down",
+            "key 1e up",
+            "key 56 down",
+            "key 4d down extended",
+            "key 38 up extended",
+            "mouse 0800 11 22",
+            "xmouse 8001 11 22",
+            "xmouse 0001 11 22",
+            // One notch down, in two's complement.
+            "mouse 9000 11 22",
+            "mouse 1000 11 22",
+            "mouse 0388 5 6",
+            "mouse 02ff 5 6",
+            "mouse 02e1 5 6",
+            "mouse 04f0 5 6",
+            "key 2a down",
+            "key 2a up",
+        ] {
+            wait_until(line, || logged(line));
+        }
+        let log = server_log().join("\n");
+        assert!(log.contains("\nsync "), "{log}");
+        assert!(log.contains("key 1d down extended1"), "pause: {log}");
+        assert!(!log.contains("key ff"), "{log}");
+
+        tab.press("delete");
+        for line in ["key 1d down", "key 38 down", "key 53 down extended"] {
+            wait_until(line, || logged(line));
+        }
+        wait_until("release", || logged("key 53 up extended"));
+
+        tab.press("fullscreen");
+        // Without a window manager the state may not change; the rest of the
+        // window must follow the state in any case.
+        settle(300);
+        let full = window.window.is_fullscreen();
+        assert_eq!(window.chrome.iter().all(|w| !w.is_visible()), full);
+        tab.press("fullscreen");
+        settle(300);
+        assert!(window.chrome.iter().all(|w| w.is_visible()));
+        for button in ["scaling", "shortcuts"] {
+            tab.press(button);
+            settle(50);
+        }
+        assert!(!tab.inhibits_shortcuts());
+
+        tab.press("disconnect");
+        wait_until("end", || tab.message_text().is_some());
+        assert_eq!(tab.last_signal(), None);
+        wait_until("server", || logged("disconnected"));
+        assert!(!window.status_details.label().contains("NLA"));
+        window.window.close();
+        settle(200);
+    }
+
+    /// A redirected client must check the certificate and ask for a login again,
+    /// although the password of the first server is known.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_redirect_asks_again() {
+        let window = rdp_window();
+        let tab = log_in(&window, "once");
+        wait_until("redirection", || logged("redirect 1"));
+        let (_, password) = rdp_test_server();
+        // "Once" was meant for the first server only.
+        wait_until("certificate", || heading(&tab) == "Unknown Certificate");
+        respond(&tab, "once");
+        wait_until("second login", || heading(&tab) == "Log In");
+        type_password(&tab, &password);
+        respond(&tab, "login");
+        let logins = || {
+            server_log()
+                .iter()
+                .filter(|l| *l == "connected lotsetest")
+                .count()
+        };
+        wait_until("second session", || logins() == 2);
+        window.window.close();
+        settle(200);
+    }
+
+    /// Reads the clipboard the way a paste does.
+    fn paste(window: &MainWindow) -> Option<String> {
+        let result: Rc<RefCell<Option<Option<String>>>> = Rc::default();
+        let slot = result.clone();
+        let clipboard = window.window.clipboard();
+        glib::spawn_future_local(async move {
+            let text = clipboard.read_text_future().await.ok().flatten();
+            *slot.borrow_mut() = Some(text.map(String::from));
+        });
+        wait_until("paste", || result.borrow().is_some());
+        result.take().flatten()
+    }
+
+    /// A TigerVNC server on 127.0.0.1 with a desktop of its own, ended with
+    /// the test.
+    struct Xvnc {
+        child: std::process::Child,
+        display: String,
+        folder: PathBuf,
+    }
+
+    impl Drop for Xvnc {
+        fn drop(&mut self) {
+            // SIGTERM, so that it removes its lock and socket.
+            let _ = std::process::Command::new("kill")
+                .args(["-TERM", &self.child.id().to_string()])
+                .status();
+            let start = std::time::Instant::now();
+            while self.child.try_wait().ok().flatten().is_none() {
+                if start.elapsed() > Duration::from_secs(5) {
+                    let _ = self.child.kill();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let _ = self.child.wait();
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    impl Xvnc {
+        /// `security`: the -SecurityTypes of the server, or its default
+        /// (TLSVnc and VncAuth in TigerVNC 1.15).
+        fn start(number: u32, port: u16, password: &str, security: Option<&str>) -> Self {
+            let socket = PathBuf::from(format!("/tmp/.X11-unix/X{number}"));
+            assert!(!socket.exists(), "display :{number} is in use");
+            let used = std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+            assert!(!used, "port {port} is in use");
+            let folder =
+                std::env::temp_dir().join(format!("lotse-xvnc-{}-{number}", std::process::id()));
+            std::fs::create_dir_all(&folder).expect("dir");
+            let file = folder.join("passwd");
+            let mut made = std::process::Command::new("vncpasswd")
+                .arg("-f")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .expect("vncpasswd");
+            use std::io::Write;
+            made.stdin
+                .take()
+                .expect("input")
+                .write_all(format!("{password}\n").as_bytes())
+                .expect("write");
+            let out = made.wait_with_output().expect("vncpasswd");
+            std::fs::write(&file, out.stdout).expect("write");
+            let display = format!(":{number}");
+            let child = std::process::Command::new("Xvnc")
+                .arg(&display)
+                .args([
+                    "-rfbport",
+                    &port.to_string(),
+                    "-localhost",
+                    "-interface",
+                    "127.0.0.1",
+                ])
+                .args(
+                    security
+                        .map(|s| ["-SecurityTypes", s])
+                        .into_iter()
+                        .flatten(),
+                )
+                .arg("-PasswordFile")
+                .arg(&file)
+                .args(["-geometry", "800x600", "-depth", "24", "-nolisten", "tcp"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("Xvnc");
+            let this = Self {
+                child,
+                display,
+                folder,
+            };
+            wait_until("Xvnc", || {
+                std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() && socket.exists()
+            });
+            this
+        }
+
+        fn run(&self, program: &str, args: &[&str]) {
+            let done = std::process::Command::new(program)
+                .args(["-display", &self.display])
+                .args(args)
+                .status()
+                .expect(program);
+            assert!(done.success(), "{program}");
+        }
+    }
+
+    /// The colour of a pixel of the image in the tab, as B, G, R.
+    fn pixel(tab: &RdpTab, x: i32, y: i32) -> Option<[u8; 3]> {
+        let texture = tab.texture()?;
+        if x >= texture.width() || y >= texture.height() {
+            return None;
+        }
+        let mut download = gtk::gdk::TextureDownloader::new(&texture);
+        download.set_format(gtk::gdk::MemoryFormat::B8g8r8a8);
+        let (bytes, stride) = download.download_bytes();
+        let at = usize::try_from(y).ok()? * stride + usize::try_from(x).ok()? * 4;
+        Some([bytes[at], bytes[at + 1], bytes[at + 2]])
+    }
+
+    /// Run with: scripts/ui-test.sh. A VNC session against a TigerVNC server
+    /// on 127.0.0.1: password with the password store, image, size, keyboard,
+    /// mouse, wheel and clipboard text both ways. The server's side is seen
+    /// through a second connection of GTK to its display.
+    #[test]
+    #[ignore = "needs a display, the worker binary, Xvnc and a keyring"]
+    fn vnc_tab_with_tigervnc_and_keyring() {
+        assert!(std::env::var("LOTSE_TEST_KEYRING").is_ok());
+        // TigerVNC as it comes: it offers TLS as well, which Lotse does not
+        // take, and the VNC password (decision 219).
+        let server = Xvnc::start(47, 3411, "geheim12", None);
+        server.run("xsetroot", &["-solid", "#ff0000"]);
+        let window = rdp_window();
+        settle(300);
+        let dir = glib::user_config_dir().join("lotse/sessions.d");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = "type = 'vnc'\nname = 'Desk'\nhost = '127.0.0.1'\nport = 3411\n";
+        std::fs::write(dir.join("desk.toml"), file).expect("write");
+        let (stored, _) = crate::plain::load_all(&glib::user_config_dir());
+        let desk = stored.iter().find(|s| s.name == "Desk").expect("desk");
+        window.open_plain(desk);
+        let session = window.selected_session().expect("session");
+        assert_eq!(session.kind, Kind::Vnc);
+        let tab = session.rdp.clone().expect("tab");
+        // A password only, and a wrong one first.
+        wait_until("login", || heading(&tab) == "Log In");
+        let rows = tab.dialog().and_then(|d| d.extra_child()).expect("rows");
+        let user = find_widget::<adw::EntryRow>(&rows).expect("user row");
+        assert!(!user.is_visible());
+        // Cancelled: no refusal, and the tab's own words.
+        respond(&tab, "cancel");
+        wait_until("cancelled", || tab.message_text().is_some());
+        let text = tab.message_text().expect("text");
+        assert!(text.contains("The login was cancelled."), "{text}");
+        tab.press("again");
+        wait_until("login again", || heading(&tab) == "Log In");
+        type_password(&tab, "falsch12");
+        respond(&tab, "login");
+        wait_until("refused", || {
+            tab.message_text().is_some_and(|t| t.contains("refused"))
+        });
+        tab.press("again");
+        wait_until("second login", || heading(&tab) == "Log In");
+        type_password(&tab, "geheim12");
+        let rows = tab.dialog().and_then(|d| d.extra_child()).expect("rows");
+        find_widget::<adw::SwitchRow>(&rows)
+            .expect("save")
+            .set_active(true);
+        respond(&tab, "login");
+        wait_until("image", || pixel(&tab, 5, 5).is_some());
+        // The red of the server's desktop, in B, G, R.
+        wait_until("red", || pixel(&tab, 5, 5) == Some([0, 0, 255]));
+        wait_until("status", || {
+            window
+                .status_details
+                .label()
+                .starts_with("VNC · not encrypted")
+        });
+        // The desktop takes the size of the tab.
+        let (width, height) = tab.device_size();
+        wait_until("size", || {
+            tab.texture_size()
+                == Some((
+                    i32::try_from(width).expect("w"),
+                    i32::try_from(height).expect("h"),
+                ))
+        });
+
+        // A window on the server's desktop sees keys, buttons and the wheel.
+        let remote = gtk::gdk::Display::open(Some(&server.display)).expect("server display");
+        let seen: Rc<RefCell<Vec<String>>> = Rc::default();
+        let target = gtk::Window::builder()
+            .default_width(400)
+            .default_height(300)
+            .build();
+        target.set_display(&remote);
+        let keys = gtk::EventControllerKey::new();
+        let log = seen.clone();
+        keys.connect_key_pressed(move |_, keyval, _, _| {
+            log.borrow_mut()
+                .push(format!("key {}", keyval.name().unwrap_or_default()));
+            glib::Propagation::Stop
+        });
+        target.add_controller(keys);
+        let click = gtk::GestureClick::builder().button(0).build();
+        let log = seen.clone();
+        click.connect_pressed(move |gesture, _, _, _| {
+            log.borrow_mut()
+                .push(format!("button {}", gesture.current_button()));
+        });
+        target.add_controller(click);
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        let log = seen.clone();
+        wheel.connect_scroll(move |_, _, dy| {
+            log.borrow_mut()
+                .push(format!("wheel {}", if dy < 0.0 { "up" } else { "down" }));
+            glib::Propagation::Stop
+        });
+        target.add_controller(wheel);
+        target.present();
+        settle(500);
+        tab.grab_focus();
+        // Into the window, whose position the server chose.
+        tab.send_raw(&ToWorker::MouseMove { x: 50, y: 50 });
+        settle(300);
+        for (button, pressed) in [
+            (crate::rdp::proto::Button::Left, true),
+            (crate::rdp::proto::Button::Left, false),
+            (crate::rdp::proto::Button::Right, true),
+            (crate::rdp::proto::Button::Right, false),
+        ] {
+            tab.send_raw(&ToWorker::MouseButton {
+                button,
+                pressed,
+                x: 50,
+                y: 50,
+            });
+        }
+        tab.send_raw(&ToWorker::Wheel {
+            dx: 0,
+            dy: 120,
+            x: 50,
+            y: 50,
+        });
+        tab.send_raw(&ToWorker::Wheel {
+            dx: 0,
+            dy: -120,
+            x: 50,
+            y: 50,
+        });
+        // "A" with Shift: the keysym as GTK names it, and its release as the
+        // same keysym even when Shift goes first.
+        let (shift, a) = (50, 38);
+        tab.press_key(shift, 0xffe1, true);
+        tab.press_key(a, 0x41, true);
+        tab.press_key(shift, 0xffe1, false);
+        tab.press_key(a, 0x61, false);
+        tab.press_key(36, 0xff0d, true);
+        tab.press_key(36, 0xff0d, false);
+        wait_until("input", || seen.borrow().iter().any(|e| e == "key Return"));
+        let events: Vec<String> = seen
+            .borrow()
+            .iter()
+            .filter(|e| !e.starts_with("key Shift"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            events,
+            [
+                "button 1",
+                "button 3",
+                "wheel up",
+                "wheel down",
+                "key A",
+                "key Return"
+            ]
+        );
+
+        // Clipboard text, both ways, with the image in use again.
+        target.close();
+        window.window.present();
+        tab.grab_focus();
+        settle(300);
+        let clipboard = window.window.clipboard();
+        clipboard.set_text("from here \u{e4} \u{20ac}");
+        wait_until("on the server", || {
+            let result: Rc<RefCell<Option<Option<String>>>> = Rc::default();
+            let slot = result.clone();
+            let remote_clipboard = remote.clipboard();
+            glib::spawn_future_local(async move {
+                let text = remote_clipboard.read_text_future().await.ok().flatten();
+                *slot.borrow_mut() = Some(text.map(String::from));
+            });
+            wait_until("read", || result.borrow().is_some());
+            result.take().flatten().as_deref() == Some("from here \u{e4} \u{20ac}")
+        });
+        remote.clipboard().set_text("from there \u{df} \u{20ac}");
+        wait_until("here", || {
+            paste(&window).as_deref() == Some("from there \u{df} \u{20ac}")
+        });
+        tab.close();
+        settle(200);
+
+        // `remote` stays open: closing it while GDK still has its devices
+        // gives a Gdk-CRITICAL.
+
+        // The password was kept: the next tab logs in without asking.
+        window.open_plain(desk);
+        let again = window
+            .selected_session()
+            .and_then(|s| s.rdp.clone())
+            .expect("tab");
+        wait_until("again", || pixel(&again, 5, 5).is_some());
+        assert!(again.dialog().is_none());
+        again.close();
+
+        // A server that offers TLS only: an error, no password question.
+        let tls_only = Xvnc::start(48, 3412, "geheim12", Some("TLSVnc"));
+        let file = "type = 'vnc'\nname = 'Tls'\nhost = '127.0.0.1'\nport = 3412\n";
+        std::fs::write(dir.join("tls.toml"), file).expect("write");
+        let (stored, _) = crate::plain::load_all(&glib::user_config_dir());
+        let tls = stored.iter().find(|s| s.name == "Tls").expect("tls");
+        window.open_plain(tls);
+        let refused = window
+            .selected_session()
+            .and_then(|s| s.rdp.clone())
+            .expect("tab");
+        wait_until("no common security type", || {
+            refused.message_text().is_some()
+        });
+        let text = refused.message_text().expect("text");
+        assert!(text.contains("no login that Lotse supports"), "{text}");
+        assert!(refused.dialog().is_none());
+        assert!(refused.texture().is_none());
+        refused.close();
+        drop(tls_only);
+        window.window.close();
+        settle(200);
+    }
+
+    /// Text in both directions, transferred only when it is pasted.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_clipboard() {
+        let window = rdp_window();
+        let tab = log_in(&window, "once");
+        let label = || window.status_details.label();
+        wait_until("clipboard", || label().contains("Clipboard: text"));
+        tab.grab_focus();
+        settle(200);
+        let clipboard = window.window.clipboard();
+        let count = |line: &str| server_log().iter().filter(|l| l.starts_with(line)).count();
+        let (copy, copy_long, server_paste, copy_other) = (75, 76, 74, 73);
+
+        // Local to remote: the offer first, the text when the server pastes.
+        clipboard.set_text("a\n\u{e4}");
+        wait_until("offer", || count("clip offer 1") == 1);
+        settle(200);
+        assert_eq!(count("clip text"), 0);
+        tab.tap(server_paste);
+        wait_until("text", || logged("clip text 61 00 0d 00 0a 00 e4 00 00 00"));
+        clipboard.set_text(&"y".repeat(100_000));
+        wait_until("second offer", || count("clip offer 1") == 2);
+        tab.tap(server_paste);
+        wait_until("long text", || logged("clip data 1 200002"));
+
+        // Remote to local.
+        tab.tap(copy);
+        wait_until("remote offer", || logged("clip accepted 1"));
+        wait_until("our content", || clipboard.content().is_some());
+        settle(300);
+        assert_eq!(count("clip request"), 0);
+        assert_eq!(paste(&window).as_deref(), Some("Gr\u{fc}\u{df}e\nx"));
+        assert_eq!(count("clip request 13"), 1);
+        // What came from the server is not offered back to it.
+        assert_eq!(count("clip offer 1"), 2);
+        tab.tap(copy_long);
+        wait_until("second remote offer", || count("clip accepted 1") >= 2);
+        settle(300);
+        let text = paste(&window).expect("long text");
+        assert!(text.len() == 200_000 && text.bytes().all(|b| b == b'L'));
+
+        // Something else than text on the server ends our text, but must not
+        // reach back there: an empty offer would clear the server's clipboard.
+        tab.tap(copy_other);
+        wait_until("other content", || clipboard.content().is_none());
+        settle(300);
+        // Checked here, because the test server does not see empty lists after the
+        // first one; its log would prove nothing.
+        assert_eq!(tab.empty_offers.get(), 0);
+        assert!(tab.offers.get() >= 2);
+        // Taking back our own text does send one, once.
+        clipboard.set_text("ours");
+        wait_until("own offer", || count("clip offer 1") == 3);
+        let _ = clipboard.set_content(None::<&gtk::gdk::ContentProvider>);
+        settle(300);
+        assert_eq!(tab.empty_offers.get(), 1);
+
+        // Without the focus the server learns nothing and changes nothing.
+        window.quick_entry.grab_focus();
+        settle(100);
+        clipboard.set_text("secret");
+        settle(200);
+        assert_eq!(count("clip offer 1"), 3);
+        let refused = count("clip data 0");
+        tab.tap(server_paste);
+        wait_until("refusal", || count("clip data 0") > refused);
+        tab.tap(copy);
+        settle(400);
+        assert_eq!(paste(&window).as_deref(), Some("secret"));
+        assert_eq!(count("clip offer 1"), 3);
+
+        // With the focus, the newest copy wins: first the server's, then ours.
+        tab.grab_focus();
+        settle(200);
+        assert_eq!(paste(&window).as_deref(), Some("Gr\u{fc}\u{df}e\nx"));
+        window.quick_entry.grab_focus();
+        settle(100);
+        clipboard.set_text("later");
+        tab.grab_focus();
+        wait_until("offer on focus", || count("clip offer 1") == 4);
+
+        // With the session, the remote text goes away.
+        tab.tap(copy);
+        settle(400);
+        assert_eq!(paste(&window).as_deref(), Some("Gr\u{fc}\u{df}e\nx"));
+        tab.press("disconnect");
+        wait_until("end", || tab.message_text().is_some());
+        settle(100);
+        assert_eq!(paste(&window), None);
+        assert_eq!(tab.last_signal(), None);
+        window.window.close();
+        settle(200);
+    }
+
+    /// The menu of the session tree: sessions are edited, copied, moved and
+    /// deleted, folders are made, renamed and deleted. HOME is a throwaway copy.
+    #[test]
+    #[ignore = "needs a display"]
+    fn session_tree_menu_manages_sessions_and_folders() {
+        use crate::store::{NewSession, SshOptions};
+        use crate::tunnels::{Kind as Way, Tunnel};
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let config = std::fs::read(home.join(".ssh/config")).expect("config");
+        let tree = || window.sessions.texts();
+        let has = |name: &str| tree().iter().any(|row| row == name);
+        let menu = |row: Option<&str>| window.sessions.menu_of(row);
+        let enabled = |row: Option<&str>| -> Vec<bool> { menu(row).iter().map(|e| e.1).collect() };
+        let file = |alias: &str| home.join(format!(".ssh/lotse_config.d/{alias}.conf"));
+        let text = |alias: &str| std::fs::read_to_string(file(alias)).expect("session file");
+        // Answers the question that is open; `typed` goes into its field.
+        let answer = |typed: Option<&str>, response: &str| {
+            wait_until("question", || window.tree_question.upgrade().is_some());
+            let question = window.tree_question.upgrade().expect("question");
+            if let Some(typed) = typed {
+                let entry = question.extra_child().and_downcast::<gtk::Entry>();
+                entry.expect("entry").set_text(typed);
+            }
+            question.emit_by_name::<()>("response", &[&response]);
+            question.force_close();
+            settle(50);
+        };
+
+        // A host of ~/.ssh/config is not Lotse's: it can only be moved.
+        wait_until("tree", || has("web1"));
+        let labels: Vec<String> = menu(Some("web1")).into_iter().map(|e| e.0).collect();
+        assert_eq!(
+            labels,
+            [
+                "Edit\u{2026}",
+                "Duplicate",
+                "Move to Folder\u{2026}",
+                "Delete\u{2026}",
+                "Ping",
+                "Check Port"
+            ]
+        );
+        assert_eq!(
+            enabled(Some("web1")),
+            [false, false, true, false, true, true]
+        );
+        assert_eq!(enabled(Some("Databases 2")), [true; 5]);
+        let labels: Vec<String> = menu(Some("Databases 2")).into_iter().map(|e| e.0).collect();
+        assert_eq!(labels.last().map(String::as_str), Some("Open All Sessions"));
+        assert_eq!(menu(None).len(), 2);
+        assert!(window.sessions.menu_by_key("web1"));
+
+        // A new session in a folder, with what only ssh knows.
+        menu(Some("Databases 2"));
+        window.sessions.pick("new-session");
+        let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
+        assert_eq!(dialog.title(), "New Session");
+        assert_eq!(dialog.shown().folder, "Databases");
+        assert_eq!(dialog.more_shown(), (true, false));
+        let options = SshOptions {
+            key_file: "~/.ssh/id_test".into(),
+            jump: "me@bastion".into(),
+            x11: true,
+            agent: false,
+            command: "uptime".into(),
+            keepalive: "30".into(),
+            forwards: Vec::new(),
+            compression: false,
+            proxy_command: String::new(),
+        };
+        dialog.fill(&NewSession {
+            name: "fresh".into(),
+            host: "192.0.2.60".into(),
+            folder: "Databases".into(),
+            ssh: options.clone(),
+            ..NewSession::default()
+        });
+        assert_eq!(dialog.more_shown(), (true, true));
+        // Forwardings: one per port, and only what ssh can take.
+        assert!(!dialog.type_forward(Way::Local, "80", "nonsense"));
+        assert!(dialog.type_forward(Way::Local, "8080", "db:5432"));
+        assert!(!dialog.type_forward(Way::Dynamic, "8080", ""));
+        assert!(dialog.type_forward(Way::Dynamic, "1080", ""));
+        assert_eq!(
+            dialog.forward_titles(),
+            [
+                "Local port 8080 \u{2192} db:5432",
+                "SOCKS proxy on local port 1080"
+            ]
+        );
+        dialog.press_remove_forward(1);
+        assert_eq!(dialog.forward_titles().len(), 1);
+        dialog.press_save();
+        wait_until("question", || dialog.question().is_some());
+        let question = dialog.question().expect("question");
+        question.emit_by_name::<()>("response", &[&"add"]);
+        question.force_close();
+        wait_until("saved", || has("fresh"));
+        let saved = text("fresh");
+        for line in [
+            "# lotse-folder: Databases\n",
+            "    IdentityFile ~/.ssh/id_test\n",
+            "    ProxyJump me@bastion\n",
+            "    ForwardX11 yes\n",
+            "    ServerAliveInterval 30\n",
+            "    RemoteCommand uptime\n    RequestTTY yes\n",
+            "    LocalForward localhost:8080 db:5432\n",
+        ] {
+            assert!(saved.contains(line), "{line} not in {saved}");
+        }
+        assert!(!saved.contains("ForwardAgent"));
+        assert_eq!(enabled(Some("fresh")), [true; 6]);
+
+        // Editing shows what the file says, and what was added by hand stays.
+        std::fs::write(file("fresh"), format!("{saved}    IPQoS throughput\n")).expect("write");
+        menu(Some("fresh"));
+        window.sessions.pick("edit");
+        wait_until("dialog", || {
+            let dialog = window.session_dialog.borrow().upgrade();
+            dialog.is_some_and(|dialog| dialog.title() == "Edit Session")
+        });
+        let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
+        assert!(!dialog.kind_can_change());
+        let shown = dialog.shown();
+        assert_eq!(
+            (shown.name.as_str(), shown.host.as_str()),
+            ("fresh", "192.0.2.60")
+        );
+        let forward = Tunnel::parse(Way::Local, "8080", "db:5432").expect("tunnel");
+        assert_eq!(
+            shown.ssh,
+            SshOptions {
+                forwards: vec![forward],
+                ..options
+            }
+        );
+        dialog.fill(&NewSession {
+            name: "fresher".into(),
+            user: "me".into(),
+            ..shown
+        });
+        dialog.press_save();
+        wait_until("renamed", || has("fresher") && !has("fresh"));
+        assert!(!file("fresh").exists());
+        let expected =
+            saved.replace("Host fresh\n", "Host fresher\n") + "    IPQoS throughput\n    User me\n";
+        assert_eq!(text("fresher"), expected);
+
+        // A copy, and moving it into a folder that does not exist yet.
+        menu(Some("fresher"));
+        window.sessions.pick("duplicate");
+        wait_until("copy", || has("fresher-copy"));
+        assert_eq!(
+            text("fresher-copy"),
+            expected.replace("Host fresher", "Host fresher-copy")
+        );
+        menu(Some("fresher-copy"));
+        window.sessions.pick("move");
+        let question = window.tree_question.upgrade().expect("question");
+        let entry = question.extra_child().and_downcast::<gtk::Entry>();
+        assert_eq!(entry.expect("entry").text(), "Databases");
+        answer(Some("Lab/One"), "yes");
+        wait_until("moved", || has("Lab 1") && has("One 1"));
+        assert!(text("fresher-copy").contains("# lotse-folder: Lab/One\n"));
+        // A host of ~/.ssh/config goes into sessions.toml.
+        menu(Some("web1"));
+        window.sessions.pick("move");
+        answer(Some("Lab"), "yes");
+        wait_until("listed", || has("Lab 2"));
+        // Its row under "Favorites" starts from the folder that it is in.
+        menu(Some("web1"));
+        window.sessions.pick("move");
+        let question = window.tree_question.upgrade().expect("question");
+        let entry = question.extra_child().and_downcast::<gtk::Entry>();
+        assert_eq!(entry.expect("entry").text(), "Lab");
+        answer(None, "cancel");
+
+        // Folders: made, renamed, and deleted without deleting a session.
+        menu(Some("Lab 2"));
+        window.sessions.pick("new-folder");
+        answer(Some("Two"), "yes");
+        wait_until("folder", || has("Two 0"));
+        menu(None);
+        window.sessions.pick("new-folder");
+        answer(Some("a/b"), "yes");
+        wait_until("refusal", || {
+            window
+                .messages
+                .borrow()
+                .iter()
+                .any(|t| t.contains("cannot be used"))
+        });
+        menu(Some("One 1"));
+        window.sessions.pick("rename-folder");
+        answer(Some("First"), "yes");
+        wait_until("renamed", || has("First 1"));
+        assert!(text("fresher-copy").contains("# lotse-folder: Lab/First\n"));
+        menu(Some("Lab 2"));
+        window.sessions.pick("delete-folder");
+        // Declined first: nothing happens.
+        let question = window.tree_question.upgrade().expect("question");
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        answer(None, "cancel");
+        settle(300);
+        assert!(has("Lab 2"));
+        menu(Some("Lab 2"));
+        window.sessions.pick("delete-folder");
+        answer(None, "yes");
+        wait_until("folder gone", || !has("Lab 2") && !has("First 1"));
+        assert!(has("fresher-copy") && file("fresher-copy").exists());
+        assert!(!text("fresher-copy").contains("lotse-folder"));
+
+        // Deleting a session asks first.
+        menu(Some("fresher"));
+        window.sessions.pick("delete");
+        answer(None, "cancel");
+        settle(300);
+        assert!(file("fresher").exists());
+        menu(Some("fresher"));
+        window.sessions.pick("delete");
+        answer(None, "yes");
+        wait_until("deleted", || !has("fresher"));
+        assert!(!file("fresher").exists() && file("fresher-copy").exists());
+        // ~/.ssh/config got its one line and nothing else.
+        let now = std::fs::read(home.join(".ssh/config")).expect("config");
+        let expected = [b"Include lotse_config.d/*.conf\n".to_vec(), config].concat();
+        assert_eq!(now, expected);
+        window.window.close();
+    }
+
+    /// Both kinds of sessions through the dialog. HOME is a throwaway copy.
+    #[test]
+    #[ignore = "needs a display"]
+    fn new_session_dialog_saves_and_reloads() {
+        use crate::store::{Kind, NewSession};
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let ssh = NewSession {
+            name: "fresh".into(),
+            host: "192.0.2.60".into(),
+            port: "2200".into(),
+            user: "me".into(),
+            folder: "Databases".into(),
+            favorite: true,
+            ..NewSession::default()
+        };
+        let old = std::fs::read(home.join(".ssh/config")).expect("config");
+        let tree = || window.sessions.texts();
+        assert!(!tree().contains(&"fresh".to_owned()));
+
+        // What the toolbar button does.
+        assert!(window.window.visible_dialog().is_none());
+        WidgetExt::activate_action(&window.window, "win.new-session", None).expect("action");
+        settle(100);
+        let shown = window.window.visible_dialog().expect("dialog");
+        assert_eq!(shown.title(), "New Session");
+        shown.force_close();
+        settle(100);
+
+        let dialog = window.new_session();
+        settle(100);
+        assert!(!dialog.can_save());
+        assert!(!dialog.domain_shown() && !dialog.clipboard_shown());
+        assert_eq!(dialog.error_text(), None);
+        dialog.fill(&NewSession {
+            name: "a b".into(),
+            ..ssh.clone()
+        });
+        assert!(!dialog.can_save());
+        assert!(dialog.error_text().is_some());
+        dialog.fill(&ssh);
+        assert!(dialog.can_save());
+        dialog.press_save();
+        // Neither a second save nor closing while this one runs.
+        assert!(!dialog.can_save() && !dialog.can_close());
+
+        // The first time, the change of ~/.ssh/config is shown. Declined, nothing
+        // is written and the input stays.
+        wait_until("question", || dialog.question().is_some());
+        settle(50);
+        let question = dialog.question().expect("question");
+        let body = question.body();
+        for part in [
+            "Include lotse_config.d/*.conf",
+            &home.join(".ssh/config").display().to_string(),
+            &home
+                .join(".ssh/.config.lotse-backup-1")
+                .display()
+                .to_string(),
+        ] {
+            assert!(body.contains(part), "{part} not in {body}");
+        }
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        question.emit_by_name::<()>("response", &[&"cancel"]);
+        question.force_close();
+        settle(200);
+        assert_eq!(
+            std::fs::read(home.join(".ssh/config")).expect("config"),
+            old
+        );
+        assert!(!home.join(".ssh/lotse_config.d").exists());
+        assert!(!home.join(".ssh/.config.lotse-backup-1").exists());
+        assert!(dialog.can_save() && dialog.can_close());
+        assert!(dialog.question().is_none());
+
+        dialog.press_save();
+        wait_until("second question", || dialog.question().is_some());
+        settle(50);
+        let question = dialog.question().expect("question");
+        question.emit_by_name::<()>("response", &[&"add"]);
+        question.force_close();
+        // In the favorites and in the existing folder.
+        wait_until("reload", || {
+            tree().iter().filter(|t| *t == "fresh").count() == 2
+        });
+        let new = std::fs::read(home.join(".ssh/config")).expect("config");
+        let expected = [b"Include lotse_config.d/*.conf\n".to_vec(), old.clone()].concat();
+        assert_eq!(new, expected);
+        let backup = std::fs::read(home.join(".ssh/.config.lotse-backup-1")).expect("backup");
+        assert_eq!(backup, old);
+
+        // An existing name is reported and the dialog stays.
+        let dialog = window.new_session();
+        dialog.fill(&ssh);
+        dialog.press_save();
+        wait_until("refusal", || dialog.error_text().is_some());
+        assert!(dialog.can_save() && dialog.can_close());
+        dialog.close();
+        settle(50);
+
+        let dialog = window.new_session();
+        dialog.fill(&NewSession {
+            kind: Kind::Rdp,
+            name: "Win box".into(),
+            domain: "DOM".into(),
+            port: String::new(),
+            folder: "Brand/New".into(),
+            favorite: false,
+            clipboard: ClipMode::Off,
+            ..ssh
+        });
+        assert!(dialog.clipboard_shown());
+        assert!(dialog.domain_shown());
+        assert!(dialog.can_save());
+        dialog.press_save();
+        let file = glib::user_config_dir().join("lotse/rdp.d/win-box.toml");
+        wait_until("profile", || file.exists());
+        let text = std::fs::read_to_string(&file).expect("profile");
+        assert!(text.contains("clipboard = \"off\""), "{text}");
+        wait_until("reload", || tree().contains(&"Win box".to_owned()));
+        assert_eq!(
+            std::fs::read(home.join(".ssh/config")).expect("config"),
+            new
+        );
+        // Telnet, serial and SFTP show only their own rows.
+        let dialog = window.new_session();
+        let telnet = NewSession {
+            kind: Kind::Telnet,
+            name: "Old switch".into(),
+            host: "192.0.2.7".into(),
+            port: String::new(),
+            user: String::new(),
+            domain: String::new(),
+            folder: "Network".into(),
+            favorite: true,
+            ..NewSession::default()
+        };
+        dialog.fill(&telnet);
+        let rows = ["Name", "Host", "Port", "Folder"];
+        assert_eq!(dialog.rows_shown(), rows);
+        // A user from an earlier kind in the hidden row does not count.
+        dialog.fill(&NewSession {
+            user: "me".into(),
+            ..telnet.clone()
+        });
+        assert!(dialog.can_save());
+        let line = NewSession {
+            kind: Kind::Serial,
+            name: "Console".into(),
+            serial: crate::plain::Serial {
+                device: "/dev/ttyUSB7".into(),
+                baud: 115_200,
+                data_bits: 7,
+                parity: crate::plain::Parity::Even,
+                stop_bits: 2,
+                flow: crate::plain::Flow::Software,
+            },
+            ..NewSession::default()
+        };
+        dialog.fill(&line);
+        let rows = [
+            "Name",
+            "Folder",
+            "Device",
+            "Speed (baud)",
+            "Data bits",
+            "Parity",
+            "Stop bits",
+            "Flow control",
+        ];
+        assert_eq!(dialog.rows_shown(), rows);
+        dialog.fill(&NewSession {
+            serial: crate::plain::Serial {
+                device: "ttyUSB7".into(),
+                ..line.serial.clone()
+            },
+            ..line.clone()
+        });
+        assert!(!dialog.can_save());
+        assert_eq!(
+            dialog.error_text().as_deref(),
+            Some("The device must be a path such as /dev/ttyUSB0.")
+        );
+        dialog.fill(&line);
+        assert!(dialog.can_save());
+        dialog.press_save();
+        let saved = glib::user_config_dir().join("lotse/sessions.d/console.toml");
+        wait_until("serial file", || saved.exists());
+        let text = std::fs::read_to_string(&saved).expect("file");
+        for part in [
+            "device = \"/dev/ttyUSB7\"",
+            "baud = 115200",
+            "data-bits = 7",
+            "parity = \"even\"",
+            "stop-bits = 2",
+            "flow = \"software\"",
+        ] {
+            assert!(text.contains(part), "{part} not in {text}");
+        }
+        wait_until("serial in tree", || tree().contains(&"Console".to_owned()));
+        let dialog = window.new_session();
+        dialog.fill(&NewSession {
+            kind: Kind::Sftp,
+            name: "Files".into(),
+            host: "192.0.2.8".into(),
+            user: "me".into(),
+            ..NewSession::default()
+        });
+        assert!(dialog.rows_shown().contains(&"Specify user".to_owned()));
+        assert!(!dialog.rows_shown().contains(&"Domain".to_owned()));
+        dialog.press_save();
+        wait_until("sftp in tree", || tree().contains(&"Files".to_owned()));
+        let dialog = window.new_session();
+        dialog.fill(&NewSession {
+            kind: Kind::Ftps,
+            name: "Backups".into(),
+            host: "192.0.2.9".into(),
+            user: "me@corp".into(),
+            port: "2121".into(),
+            ..NewSession::default()
+        });
+        let rows = ["Name", "Host", "Port", "Specify user", "Folder"];
+        assert_eq!(dialog.rows_shown(), rows);
+        dialog.press_save();
+        let saved = glib::user_config_dir().join("lotse/sessions.d/backups.toml");
+        wait_until("ftps file", || saved.exists());
+        let text = std::fs::read_to_string(&saved).expect("file");
+        assert!(
+            text.contains("type = \"ftps\"") && text.contains("user = \"me@corp\""),
+            "{text}"
+        );
+        assert!(
+            text.contains("port = 2121") && !text.contains("password"),
+            "{text}"
+        );
+        // VNC: no user row, and a user from before does not count.
+        let dialog = window.new_session();
+        let vnc = NewSession {
+            kind: Kind::Vnc,
+            name: "Screen".into(),
+            host: "192.0.2.10".into(),
+            user: "me".into(),
+            ..NewSession::default()
+        };
+        dialog.fill(&vnc);
+        let rows = ["Name", "Host", "Port", "Folder"];
+        assert_eq!(dialog.rows_shown(), rows);
+        assert!(dialog.can_save());
+        dialog.press_save();
+        let saved = glib::user_config_dir().join("lotse/sessions.d/screen.toml");
+        wait_until("vnc file", || saved.exists());
+        let text = std::fs::read_to_string(&saved).expect("file");
+        assert!(
+            text.contains("type = \"vnc\"")
+                && text.contains("port = 5900")
+                && !text.contains("user"),
+            "{text}"
+        );
+        wait_until("vnc in tree", || tree().contains(&"Screen".to_owned()));
+        let dialog = window.new_session();
+        dialog.fill(&telnet);
+        dialog.press_save();
+        wait_until("telnet in tree", || {
+            tree().iter().filter(|t| *t == "Old switch").count() == 2
+        });
+        assert_eq!(
+            std::fs::read(home.join(".ssh/config")).expect("config"),
+            new
+        );
+        // The state goes away with the dialog.
+        let weak = Rc::downgrade(&dialog);
+        drop(dialog);
+        settle(500);
+        assert!(weak.upgrade().is_none());
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. Lotse's own symbols in the tree, the
+    /// tabs, the toolbar and the session dialog; folders in color; a symbol
+    /// chosen for a folder and one written for a session.
+    #[test]
+    #[ignore = "needs a display"]
+    fn own_symbols_everywhere() {
+        use crate::extras::Icon;
+        use crate::sidebar::symbol_icon;
+        use crate::tabstrip::kind_icon;
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        // The bundle is there for the icon theme.
+        let theme = gtk::IconTheme::for_display(&WidgetExt::display(&window.window));
+        let kinds = [
+            Kind::Ssh,
+            Kind::Rdp,
+            Kind::Telnet,
+            Kind::Serial,
+            Kind::Sftp,
+            Kind::Ftp,
+            Kind::Ftps,
+            Kind::Vnc,
+        ];
+        let names = kinds
+            .map(kind_icon)
+            .into_iter()
+            .chain(Icon::ALL.map(symbol_icon));
+        for name in names {
+            assert!(theme.has_icon(name), "{name}");
+        }
+        // The tree: the kind of a session, colored folders.
+        wait_until("tree", || {
+            window.sessions.texts().contains(&"web1".to_owned())
+        });
+        settle(200);
+        let own = |name: &str| Some(name.to_owned());
+        assert_eq!(
+            window.sessions.icons_of("web1"),
+            (None, own(kind_icon(Kind::Ssh)))
+        );
+        assert_eq!(
+            window.sessions.icons_of("rds1"),
+            (None, own(kind_icon(Kind::Rdp)))
+        );
+        assert_eq!(
+            window.sessions.icons_of("Databases 2"),
+            (own("folder"), None)
+        );
+        // A symbol for a folder, from the Tools menu.
+        window.sessions.select("Databases 2");
+        WidgetExt::activate_action(&window.window, "win.folder-symbol-selected", None)
+            .expect("action");
+        let question = window.tree_question.upgrade().expect("question");
+        assert_eq!(question.heading().as_deref(), Some("Symbol of the Folder"));
+        let choice = question
+            .extra_child()
+            .and_downcast::<gtk::DropDown>()
+            .expect("choice");
+        assert_eq!(choice.selected(), 0);
+        choice.set_selected(3);
+        question.emit_by_name::<()>("response", &[&"set"]);
+        question.force_close();
+        let tree = home.join(".config/lotse/sessions.toml");
+        wait_until("stored", || {
+            std::fs::read_to_string(&tree).is_ok_and(|t| t.contains("icon = \"database\""))
+        });
+        wait_until("folder symbol", || {
+            window.sessions.icons_of("Databases 2")
+                == (own("folder"), own(symbol_icon(Icon::Database)))
+        });
+        // A symbol written for a session stands for its kind in the tree.
+        let desk = home.join(".config/lotse/rdp.d/desk.toml");
+        let text = std::fs::read_to_string(&desk).expect("profile");
+        std::fs::write(&desk, format!("{text}icon = \"windows\"\n")).expect("write");
+        WidgetExt::activate_action(&window.window, "win.reload-sessions", None).expect("action");
+        wait_until("session symbol", || {
+            window.sessions.icons_of("Desk PC") == (None, own(symbol_icon(Icon::Windows)))
+        });
+        // Tabs: the kind, a terminal for a local one.
+        let command = Command {
+            argv: ["sh", "-c", "sleep 30"].map(str::to_owned).to_vec(),
+            title: "here".into(),
+        };
+        window.open_terminal(&command, None);
+        let page = window.tabs.selected_page().expect("page");
+        assert_eq!(
+            window.strip.icon_of(&page).as_deref(),
+            Some(crate::icons::TERMINAL)
+        );
+        window.open_terminal(&command, Some("web1".into()));
+        let page = window.tabs.selected_page().expect("page");
+        assert_eq!(
+            window.strip.icon_of(&page).as_deref(),
+            Some(kind_icon(Kind::Ssh))
+        );
+        // The toolbar (step 38, decision 274): every button a symbol of 32
+        // pixels above its text, all of the same height and width.
+        fn find(widget: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
+            if widget.has_css_class(class) {
+                return Some(widget.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(inner) = child {
+                if let Some(found) = find(&inner, class) {
+                    return Some(found);
+                }
+                child = inner.next_sibling();
+            }
+            None
+        }
+        let row = find(window.window.upcast_ref(), "main-toolbar").expect("toolbar");
+        let mut buttons = Vec::new();
+        let mut widths = Vec::new();
+        let mut child = row.first_child();
+        while let Some(widget) = child {
+            if widget.has_css_class("tool") {
+                let content = if let Some(menu) = widget.downcast_ref::<gtk::MenuButton>() {
+                    menu.child()
+                } else {
+                    widget.downcast_ref::<gtk::Button>().and_then(|b| b.child())
+                };
+                let content = content.expect("content");
+                let image = content
+                    .first_child()
+                    .and_downcast::<gtk::Image>()
+                    .expect("image");
+                let label = content
+                    .last_child()
+                    .and_downcast::<gtk::Label>()
+                    .expect("label");
+                // With padding and border, which a menu button has inside.
+                let (width, height) = toolbar::outer_size(&widget, &row);
+                buttons.push((label.label().to_string(), image.pixel_size(), height));
+                widths.push(width);
+            }
+            child = widget.next_sibling();
+        }
+        let labels: Vec<&str> = buttons.iter().map(|(l, ..)| l.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Session",
+                "Tools",
+                "View",
+                "Split",
+                "MultiExec",
+                "Tunneling",
+                "Settings",
+                "Help"
+            ]
+        );
+        assert!(
+            buttons.iter().all(|(_, size, _)| *size == 32),
+            "{buttons:?}"
+        );
+        assert!(
+            widths[0] > 0 && widths.iter().all(|w| *w == widths[0]),
+            "{widths:?}"
+        );
+        let height = buttons[0].2;
+        assert!(
+            height > 0 && buttons.iter().all(|(.., h)| *h == height),
+            "{buttons:?}"
+        );
+        // The tiles of the session dialog.
+        let dialog = window.new_session();
+        assert_eq!(
+            dialog.tile_icons(),
+            [
+                Kind::Ssh,
+                Kind::Sftp,
+                Kind::Ftp,
+                Kind::Rdp,
+                Kind::Vnc,
+                Kind::Telnet,
+                Kind::Serial
+            ]
+            .map(kind_icon)
+        );
+        dialog.close();
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. The start page is the first tab: quick
+    /// connect, the sessions opened last as tiles, buttons for a new session
+    /// and a local terminal; it is shown when no tab is left.
+    #[test]
+    #[ignore = "needs a display"]
+    fn start_page_with_recent_sessions() {
+        use crate::tabstrip::kind_icon;
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        // Kept from an earlier run; a session that is gone is left out.
+        let state = home.join(".local/state/lotse");
+        std::fs::create_dir_all(&state).expect("state");
+        let file = state.join("recent.toml");
+        std::fs::write(&file, "sessions = [\"gone\", \"db1\"]\n").expect("recent");
+        let window = rdp_window();
+        settle(300);
+        // It starts with a terminal; the start page is the tab before it.
+        assert_eq!(window.tabs.n_pages(), 1);
+        assert!(!window.strip.home_shown() && !window.strip.home_marked());
+        window.strip.show_home(true);
+        assert!(window.strip.home_marked());
+        assert_eq!(window.views.visible_child_name().as_deref(), Some("home"));
+        assert_eq!(window.active_page(), None);
+        assert!(!window.status_dot.is_visible());
+        assert_eq!(
+            window.home.action_texts(),
+            ["New session", "Local terminal"]
+        );
+        wait_until("tiles", || window.home.tiles().len() == 1);
+        assert!(!window.home.shows_empty());
+        assert!(!window.home.places_take_focus());
+        assert_eq!(
+            window.home.tiles(),
+            [("db1".to_owned(), kind_icon(Kind::Ssh).to_owned())]
+        );
+        let names = || -> Vec<String> { window.home.tiles().into_iter().map(|(n, _)| n).collect() };
+        // A session from the tree comes first; its tab is shown.
+        window.sessions.activate_host("web1");
+        wait_until("tab", || window.tabs.n_pages() == 2);
+        assert!(!window.strip.home_shown() && !window.strip.home_marked());
+        assert_eq!(window.views.visible_child_name().as_deref(), Some("tabs"));
+        assert_eq!(names(), ["web1", "db1"]);
+        // The file keeps what is not shown: the session may come back.
+        let kept = || crate::recent::parse(&std::fs::read_to_string(&file).unwrap_or_default());
+        wait_until("saved", || kept() == ["web1", "gone", "db1"]);
+        // A tile opens its session.
+        window.strip.show_home(true);
+        window.home.press_tile("db1");
+        wait_until("tile", || window.tabs.n_pages() == 3);
+        assert!(!window.strip.home_shown());
+        assert_eq!(names(), ["db1", "web1"]);
+        // The quick connect of the start page.
+        window.strip.show_home(true);
+        let entry = window.home.entry();
+        entry.set_text("no host here");
+        entry.emit_activate();
+        assert!(entry.has_css_class("error"));
+        assert_eq!(window.tabs.n_pages(), 3);
+        entry.set_text("no host her");
+        assert!(!entry.has_css_class("error"));
+        entry.set_text("me@127.0.0.1:2200");
+        entry.emit_activate();
+        wait_until("quick", || window.tabs.n_pages() == 4);
+        assert_eq!(entry.text(), "");
+        assert!(!window.strip.home_shown());
+        // A typed address is no session of the tree.
+        assert_eq!(names(), ["db1", "web1"]);
+        // A tab that closes behind the start page does not end it; the
+        // next tab does.
+        window.strip.show_home(true);
+        let behind = window.tabs.selected_page().expect("page");
+        window.tabs.close_page(&behind);
+        settle(100);
+        assert_eq!(window.tabs.n_pages(), 3);
+        assert!(window.strip.home_shown());
+        WidgetExt::activate_action(&window.window, "win.next-tab", None).expect("action");
+        assert!(!window.strip.home_shown());
+        // Without tabs the start page is shown.
+        while let Some(page) = window.tabs.selected_page() {
+            window.tabs.close_page(&page);
+            settle(50);
+        }
+        wait_until("home", || window.strip.home_shown());
+        assert_eq!(window.views.visible_child_name().as_deref(), Some("home"));
+        // Its button for a local terminal.
+        WidgetExt::activate_action(&window.window, "win.new-tab", None).expect("action");
+        assert_eq!(window.tabs.n_pages(), 1);
+        assert!(!window.strip.home_shown());
+        assert_eq!(window.views.visible_child_name().as_deref(), Some("tabs"));
+        window.window.close();
+        settle(200);
+    }
+
+    fn sample_of_mobaxterm() -> std::path::PathBuf {
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let source = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/mobaxterm/sample.mxtsessions"
+        );
+        let file = home.join("sample.mxtsessions");
+        std::fs::copy(source, &file).expect("copy");
+        file
+    }
+
+    fn import_dialog_of(window: &MainWindow, old: Option<&Rc<ImportDialog>>) -> Rc<ImportDialog> {
+        let new = || {
+            let shown = window.import_dialog.borrow().upgrade();
+            shown.filter(|d| old.is_none_or(|old| !Rc::ptr_eq(d, old)))
+        };
+        let failed = || {
+            let messages = window.messages.borrow();
+            messages
+                .iter()
+                .find(|m| m.contains("cannot be imported"))
+                .cloned()
+        };
+        let end = Instant::now() + Duration::from_secs(10);
+        while new().is_none() && failed().is_none() && Instant::now() < end {
+            settle(50);
+        }
+        assert_eq!(failed(), None);
+        let messages = window.messages.borrow().clone();
+        new().unwrap_or_else(|| panic!("no preview: {messages:?}"))
+    }
+
+    /// Run with: scripts/ui-test.sh. A file of MobaXterm is shown before it
+    /// is imported: each session with a check box; ~/.ssh/config gets its
+    /// Include line only after the question; the report names what was done.
+    /// A second import meets taken names: skipped unless renamed.
+    #[test]
+    #[ignore = "needs a display"]
+    fn sessions_are_imported_from_mobaxterm() {
+        let window = rdp_window();
+        settle(300);
+        let home = glib::home_dir();
+        let file = sample_of_mobaxterm();
+        let config = home.join(".ssh/config");
+        let old = std::fs::read_to_string(&config).expect("config");
+        window.import_file(file.clone(), ImportSource::MobaXterm);
+        let dialog = import_dialog_of(&window, None);
+        let row = |name: &str, conflict: bool| (name.to_owned(), true, conflict);
+        assert_eq!(
+            dialog.shown(),
+            [
+                row("GiteaPublic", false),
+                row("RDS Host", false),
+                row("NextcloudDMZ", false)
+            ]
+        );
+        for name in ["GiteaPublic", "RDS Host", "NextcloudDMZ"] {
+            dialog.set_checked(name, false);
+        }
+        assert!(!dialog.can_import());
+        dialog.set_checked("GiteaPublic", true);
+        dialog.set_checked("RDS Host", true);
+        assert!(dialog.can_import());
+        dialog.press_import();
+        // Nothing is written before the question is answered.
+        wait_until("question", || dialog.answer("add"));
+        wait_until("report", || dialog.report().is_some());
+        let report = dialog.report().expect("report");
+        assert!(report.contains("Imported: 2"), "{report}");
+        let now = std::fs::read_to_string(&config).expect("config");
+        assert!(
+            now.ends_with(&old) && now.starts_with("Include lotse_config.d/"),
+            "{now}"
+        );
+        assert_eq!(now.lines().count(), old.lines().count() + 1);
+        dialog.close_report();
+        wait_until("tree", || {
+            let texts = window.sessions.texts();
+            texts.contains(&"GiteaPublic".to_owned()) && texts.contains(&"RDS Host".to_owned())
+        });
+        assert!(!window.sessions.texts().contains(&"NextcloudDMZ".to_owned()));
+        let gitea = crate::manage::read(
+            &home,
+            &paths().config(),
+            &crate::manage::Target::Ssh("GiteaPublic".into()),
+        )
+        .expect("read");
+        assert_eq!(
+            gitea.ssh.jump,
+            "alice@jump.example.org:22,alice@jump-dmz.example.org:22,alice-wan@jump-wan.example.org:22"
+        );
+        assert_eq!(gitea.extras.comment, "Gitea Server");
+
+        // Again: two names are taken now.
+        window.import_file(file, ImportSource::MobaXterm);
+        let again = import_dialog_of(&window, Some(&dialog));
+        assert_eq!(
+            again.shown(),
+            [
+                row("GiteaPublic", true),
+                row("RDS Host", true),
+                row("NextcloudDMZ", false)
+            ]
+        );
+        again.choose("RDS Host", Choice::Rename);
+        again.press_import();
+        wait_until("report", || again.report().is_some());
+        let report = again.report().expect("report");
+        assert!(report.contains("Imported: 2"), "{report}");
+        assert!(
+            report.contains("Renamed: RDS Host to RDS Host (2)"),
+            "{report}"
+        );
+        assert!(report.contains("Not imported: GiteaPublic"), "{report}");
+        // No second Include line.
+        assert_eq!(std::fs::read_to_string(&config).expect("config"), now);
+        again.close_report();
+        wait_until("renamed", || {
+            window.sessions.texts().contains(&"RDS Host (2)".to_owned())
+        });
+        assert!(window.sessions.texts().contains(&"NextcloudDMZ".to_owned()));
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. Chosen sessions and folders go into one
+    /// file; sessions of ~/.ssh/config are shown but not exported. Imported
+    /// again, every name is taken and can be replaced.
+    #[test]
+    #[ignore = "needs a display"]
+    fn sessions_are_exported_and_imported_again() {
+        let window = rdp_window();
+        settle(300);
+        let home = glib::home_dir();
+        window.import_file(sample_of_mobaxterm(), ImportSource::MobaXterm);
+        let first = import_dialog_of(&window, None);
+        first.press_import();
+        wait_until("question", || first.answer("add"));
+        wait_until("report", || first.report().is_some());
+        first.close_report();
+
+        window.export_sessions();
+        wait_until("export", || {
+            window.export_dialog.borrow().upgrade().is_some()
+        });
+        let export = window.export_dialog.borrow().upgrade().expect("export");
+        let shown = export.shown();
+        assert!(
+            shown.contains(&("web1".to_owned(), false, false)),
+            "{shown:?}"
+        );
+        assert!(
+            shown.contains(&("GiteaPublic".to_owned(), true, true)),
+            "{shown:?}"
+        );
+        // The folder takes its sessions along.
+        export.set_folder(&["DMZ"], false);
+        assert!(
+            export
+                .shown()
+                .contains(&("NextcloudDMZ".to_owned(), false, true))
+        );
+        export.set_session("RDS Host", false);
+        assert!(
+            export
+                .shown()
+                .contains(&("RDS Host".to_owned(), false, true))
+        );
+        export.set_session("RDS Host", true);
+        assert!(export.can_export());
+        let file = home.join("exported.toml");
+        export.write_to(file.clone());
+        wait_until("written", || {
+            window
+                .messages
+                .borrow()
+                .iter()
+                .any(|m| m.starts_with("Sessions exported"))
+        });
+        assert!(
+            window
+                .messages
+                .borrow()
+                .contains(&"Sessions exported: 5".to_owned()),
+            "{:?}",
+            window.messages.borrow()
+        );
+        let text = std::fs::read_to_string(&file).expect("file");
+        assert!(
+            text.contains("name = \"GiteaPublic\"")
+                && text.contains("gateway-host = \"jump.example.org\""),
+            "{text}"
+        );
+        assert!(
+            !text.contains("NextcloudDMZ") && !text.contains("name = \"web1\""),
+            "{text}"
+        );
+
+        window.import_file(file, ImportSource::Lotse);
+        let again = import_dialog_of(&window, Some(&first));
+        let names: Vec<(String, bool)> =
+            again.shown().into_iter().map(|(n, _, c)| (n, c)).collect();
+        assert!(
+            names.contains(&("GiteaPublic".to_owned(), true)),
+            "{names:?}"
+        );
+        assert!(names.contains(&("RDS Host".to_owned(), true)), "{names:?}");
+        again.choose("GiteaPublic", Choice::Replace);
+        again.press_import();
+        wait_until("report", || again.report().is_some());
+        let report = again.report().expect("report");
+        assert!(report.contains("Replaced: GiteaPublic"), "{report}");
+        again.close_report();
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. Importing and exporting are under
+    /// "Tools" and, for importing, on the start page.
+    #[test]
+    #[ignore = "needs a display"]
+    fn import_and_export_are_offered() {
+        let window = rdp_window();
+        settle(300);
+        assert_eq!(
+            window.home.import_texts(),
+            ["Import from MobaXterm…", "Import Sessions…"]
+        );
+        for name in ["import-mobaxterm", "import-sessions", "export-sessions"] {
+            let action = window.window.lookup_action(name).expect(name);
+            assert!(action.is_enabled(), "{name}");
+        }
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. A comment is kept with the session.
+    #[test]
+    #[ignore = "needs a display"]
+    fn new_session_dialog_keeps_a_comment() {
+        use crate::store::{Kind, NewSession};
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let dialog = window.new_session();
+        let mut session = NewSession {
+            kind: Kind::Telnet,
+            name: "Noted".into(),
+            host: "192.0.2.80".into(),
+            ..NewSession::default()
+        };
+        session.extras.comment = "Rack 3, Büro".into();
+        dialog.fill(&session);
+        assert_eq!(dialog.shown().extras.comment, "Rack 3, Büro");
+        session.extras.comment = "two\nlines".into();
+        dialog.fill(&session);
+        assert!(!dialog.can_save());
+        session.extras.comment = "Rack 3, Büro".into();
+        dialog.fill(&session);
+        assert!(dialog.can_save());
+        dialog.press_save();
+        let file = home.join(".config/lotse/sessions.d/noted.toml");
+        wait_until("saved", || file.exists());
+        let text = std::fs::read_to_string(&file).expect("file");
+        assert!(text.contains("comment = \"Rack 3, Büro\""), "{text}");
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. RDP and VNC sessions keep an SSH gateway
+    /// through the dialog: a session or a host with port and user, never
+    /// both; other kinds have none. The tab "Network" is not shown for them
+    /// (decision 255).
+    #[test]
+    #[ignore = "needs a display"]
+    fn new_session_dialog_takes_an_ssh_gateway() {
+        use crate::store::{Kind, NewSession};
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let values = |list: [&str; 4]| list.map(str::to_owned);
+        let network = || "Network".to_owned();
+        let dialog = window.new_session();
+        let rdp = NewSession {
+            kind: Kind::Rdp,
+            name: "Behind".into(),
+            host: "192.0.2.70".into(),
+            gateway: values(["bastion", "", "", ""]),
+            ..NewSession::default()
+        };
+        dialog.fill(&rdp);
+        // Not shown for RDP and VNC (decision 255), but kept.
+        assert!(!dialog.tabs_shown().1.contains(&network()));
+        assert_eq!(dialog.network_rows(), (true, false));
+        assert_eq!(dialog.shown().gateway, rdp.gateway);
+        assert!(dialog.can_save());
+        // A session and a host at once.
+        dialog.fill(&NewSession {
+            gateway: values(["bastion", "jump", "", ""]),
+            ..rdp.clone()
+        });
+        assert!(!dialog.can_save());
+        let text = dialog.error_text().unwrap_or_default();
+        assert!(text.starts_with("The SSH gateway is not valid"), "{text}");
+        // SSH has its jump host there, telnet no tab "Network" at all.
+        dialog.fill(&NewSession {
+            kind: Kind::Ssh,
+            name: "behind".into(),
+            ..rdp.clone()
+        });
+        assert_eq!(dialog.network_rows(), (false, true));
+        assert_eq!(dialog.shown().gateway, <[String; 4]>::default());
+        dialog.fill(&NewSession {
+            kind: Kind::Telnet,
+            ..rdp.clone()
+        });
+        assert!(!dialog.tabs_shown().1.contains(&network()));
+        assert_eq!(dialog.shown().gateway, <[String; 4]>::default());
+        // VNC behind a host with port and user, saved.
+        let vnc = NewSession {
+            kind: Kind::Vnc,
+            name: "Screen".into(),
+            host: "192.0.2.71".into(),
+            gateway: values(["", "127.0.0.1", "2222", "me"]),
+            ..NewSession::default()
+        };
+        dialog.fill(&vnc);
+        assert_eq!(dialog.network_rows(), (true, false));
+        assert!(dialog.can_save());
+        dialog.press_save();
+        let file = home.join(".config/lotse/sessions.d/screen.toml");
+        wait_until("saved", || file.exists());
+        let text = std::fs::read_to_string(&file).expect("file");
+        assert!(
+            text.contains(
+                "gateway-host = \"127.0.0.1\"\ngateway-port = 2222\ngateway-user = \"me\"\n"
+            ),
+            "{text}"
+        );
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. Step 42: a fixed size, a framed block of
+    /// basic settings with a heading per kind, fields in two columns that
+    /// close up, "Specify user", OK and Cancel in the middle, and without a
+    /// host OK is insensitive and the host is marked.
+    #[test]
+    #[ignore = "needs a display"]
+    fn session_dialog_is_laid_out_in_two_columns() {
+        use crate::store::{Kind, NewSession, SshOptions};
+        let window = rdp_window();
+        settle(300);
+        let dialog = window.new_session();
+        settle(100);
+        let (size, buttons) = dialog.size_and_buttons();
+        assert_eq!(size, (860, 640));
+        assert_eq!(buttons, ["_OK", "_Cancel"]);
+        assert_eq!(dialog.heading(), "Basic SSH settings");
+        // Fields 28 px with their border, tabs as high, and room for the two
+        // lines of a serial line whatever the kind.
+        assert_eq!(dialog.heights(), (28, 28, 64));
+        // Empty: OK is insensitive and the host is marked from the start.
+        assert!(!dialog.can_save() && dialog.layout().0);
+        let ssh = NewSession {
+            kind: Kind::Ssh,
+            name: "web1".into(),
+            host: "192.0.2.20".into(),
+            ..NewSession::default()
+        };
+        dialog.fill(&ssh);
+        assert!(dialog.can_save() && !dialog.layout().0);
+        dialog.fill(&NewSession {
+            host: String::new(),
+            ..ssh.clone()
+        });
+        assert!(!dialog.can_save() && dialog.layout().0);
+        dialog.fill(&ssh);
+        // The user counts only where it is ticked.
+        assert!(dialog.shown().user.is_empty());
+        dialog.type_user(Some("admin"));
+        assert_eq!(dialog.shown().user, "admin");
+        dialog.type_user(None);
+        assert!(dialog.shown().user.is_empty());
+        // The keyboard reaches everything: Alt+U goes on to the field, the
+        // buttons that choose a path take the focus.
+        assert!(dialog.press_specify_user_key());
+        dialog.type_user(None);
+        assert!(dialog.choosers_focusable());
+        // Bookmark in front: two columns, labels before their fields.
+        let at = |text: &str, column: i32, row: i32| (text.to_owned(), column, row);
+        assert_eq!(
+            dialog.layout().1,
+            [
+                at("Name", 1, 0),
+                at("Folder", 3, 0),
+                at("Comment", 1, 1),
+                at("Symbol", 3, 1),
+                at("Favorite", 1, 2),
+            ]
+        );
+        // Something set under Advanced brings it to the front.
+        dialog.fill(&NewSession {
+            ssh: SshOptions {
+                x11: true,
+                ..SshOptions::default()
+            },
+            ..ssh.clone()
+        });
+        assert_eq!(
+            dialog.layout().1,
+            [
+                at("Key file", 1, 0),
+                at("Keepalive", 3, 0),
+                at("Command at login", 1, 1),
+                at("Forward X11", 3, 1),
+                at("Forward the agent", 1, 2),
+                at("Compression", 3, 2),
+                at("Follow terminal folder", 1, 3),
+                at("Server load", 3, 3),
+            ]
+        );
+        // RDP: the hidden SSH fields leave no gap.
+        dialog.press_tile(3);
+        assert_eq!(dialog.heading(), "Basic RDP settings");
+        assert_eq!(
+            dialog.layout().1,
+            [at("Clipboard", 1, 0), at("Decoding", 3, 0)]
+        );
+        for (tile, heading) in [
+            (1, "Basic SFTP settings"),
+            (2, "Basic FTP settings"),
+            (4, "Basic VNC settings"),
+            (5, "Basic Telnet settings"),
+            (6, "Basic serial line settings"),
+        ] {
+            dialog.press_tile(tile);
+            assert_eq!(dialog.heading(), heading);
+        }
+        // A serial line needs no host, and its empty line takes no room.
+        assert!(!dialog.layout().0);
+        assert!(!dialog.serial_state().0);
+        dialog.fill(&NewSession {
+            kind: Kind::Serial,
+            name: "Console".into(),
+            ..NewSession::default()
+        });
+        assert_eq!(dialog.serial_state(), (false, true));
+        dialog.close();
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. The kinds are tiles, the rest is in tabs
+    /// that only the kinds that need them show. What the tabs hold is stored,
+    /// shown again for a change, and used by the tabs of the session.
+    #[test]
+    #[ignore = "needs a display"]
+    fn new_session_dialog_has_tiles_and_tabs() {
+        use crate::extras::{Extras, Icon};
+        use crate::settings::TerminalColors;
+        use crate::store::{Kind, NewSession};
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let dialog = window.new_session();
+        settle(100);
+        let (tiles, tabs, front) = dialog.tabs_shown();
+        assert_eq!(
+            tiles,
+            ["SSH", "SFTP", "FTP", "RDP", "VNC", "Telnet", "Serial"]
+        );
+        assert_eq!(tabs, ["Advanced", "Terminal", "Network", "Bookmark"]);
+        assert_eq!(front, "bookmark");
+        assert_eq!(dialog.chosen_tile().as_deref(), Some("SSH"));
+        assert_eq!(
+            dialog.button_texts(),
+            ("_Cancel".to_owned(), "_OK".to_owned())
+        );
+        // Each kind shows only the tabs that it needs.
+        let wanted: [(usize, &[&str]); 7] = [
+            (1, &["Bookmark"]),
+            (2, &["Bookmark"]),
+            (3, &["Advanced", "Bookmark"]),
+            (4, &["Bookmark"]),
+            (5, &["Terminal", "Bookmark"]),
+            (6, &["Terminal", "Bookmark"]),
+            (0, &["Advanced", "Terminal", "Network", "Bookmark"]),
+        ];
+        for (tile, tabs) in wanted {
+            dialog.press_tile(tile);
+            assert_eq!(dialog.tabs_shown().1, tabs, "tile {tile}");
+        }
+        // The FTP tile is FTPS until its switch is turned off; what that
+        // means is said.
+        dialog.press_tile(2);
+        assert_eq!(dialog.shown().kind, Kind::Ftps);
+        assert_eq!(dialog.hint_text(), None);
+        dialog.set_encrypted(false);
+        assert_eq!(dialog.shown().kind, Kind::Ftp);
+        assert!(dialog.hint_text().is_some_and(|t| t.contains("plain text")));
+        dialog.press_tile(4);
+        assert!(dialog.hint_text().is_some_and(|t| t.contains("SSH tunnel")));
+        // The font of the settings, until one is chosen.
+        dialog.press_tile(0);
+        assert_eq!(dialog.shown().extras.terminal_font, "");
+        dialog.choose_font("Monospace 13");
+        assert_eq!(dialog.shown().extras.terminal_font, "Monospace 13");
+        dialog.press_font_reset();
+        assert_eq!(dialog.shown().extras.terminal_font, "");
+
+        // A folder for recordings must say where it is.
+        let extras = Extras {
+            icon: Some(Icon::Network),
+            follow_folder: true,
+            server_load: None,
+            terminal_font: "Monospace 13".into(),
+            terminal_colors: Some(TerminalColors::SolarizedLight),
+            record_to: "recordings".into(),
+            comment: String::new(),
+        };
+        let telnet = NewSession {
+            kind: Kind::Telnet,
+            name: "Lab switch".into(),
+            host: "127.0.0.1".into(),
+            port: "9".into(),
+            extras: extras.clone(),
+            ..NewSession::default()
+        };
+        dialog.fill(&telnet);
+        assert_eq!(dialog.tabs_shown().2, "terminal");
+        assert_eq!(
+            dialog.recording_note(),
+            "A recording holds what is typed and shown in the terminal as plain text."
+        );
+        assert!(!dialog.can_save());
+        assert_eq!(
+            dialog.error_text().as_deref(),
+            Some("The folder for recordings must start with / or ~/.")
+        );
+        let extras = Extras {
+            record_to: "~/recordings".into(),
+            comment: String::new(),
+            ..extras
+        };
+        let telnet = NewSession {
+            extras: extras.clone(),
+            ..telnet
+        };
+        dialog.fill(&telnet);
+        assert!(dialog.can_save());
+        // Following the terminal folder is for SSH only.
+        let stored = Extras {
+            follow_folder: false,
+            ..extras.clone()
+        };
+        assert_eq!(dialog.shown().extras, stored);
+        dialog.press_save();
+        let saved = glib::user_config_dir().join("lotse/sessions.d/lab-switch.toml");
+        wait_until("file", || saved.exists());
+        let text = std::fs::read_to_string(&saved).expect("file");
+        for part in [
+            "icon = \"network\"",
+            "terminal-font = \"Monospace 13\"",
+            "terminal-colors = \"solarized-light\"",
+            "record-to = \"~/recordings\"",
+        ] {
+            assert!(text.contains(part), "{part} not in {text}");
+        }
+        assert!(!text.contains("follow"), "{text}");
+
+        // The same dialog changes it; the kind stays.
+        let target = crate::manage::Target::Plain("lab-switch".into());
+        let session = crate::manage::read(&home, &glib::user_config_dir(), &target).expect("read");
+        assert_eq!(session.extras, stored);
+        let edit = NewSessionDialog::edit(target, &session, |_| {});
+        edit.present(&window.window);
+        settle(100);
+        assert!(!edit.kind_can_change());
+        assert_eq!(edit.title(), "Edit Session");
+        assert_eq!(edit.chosen_tile().as_deref(), Some("Telnet"));
+        assert_eq!(edit.shown().extras, stored);
+        assert_eq!(edit.tabs_shown().2, "terminal");
+        edit.close();
+        settle(100);
+
+        // Its tabs look as it says, and record into its folder.
+        wait_until("tree", || {
+            window.sessions.extras_of("telnet:lab-switch") == Some(stored.clone())
+        });
+        let command = Command {
+            argv: ["sh", "-c", "echo ready; sleep 30"]
+                .map(str::to_owned)
+                .to_vec(),
+            title: "Lab switch".into(),
+        };
+        window.open_terminal(&command, Some("telnet:lab-switch".into()));
+        let page = window.tabs.selected_page().expect("page");
+        let color = |text: &str| gtk::gdk::RGBA::parse(text).ok();
+        assert_eq!(
+            platform::font(&shown(&page)).as_deref(),
+            Some("Monospace 13")
+        );
+        assert_eq!(Some(platform::background(&shown(&page))), color("#fdf6e3"));
+        let folder = home.join("recordings");
+        wait_until("recording", || {
+            window
+                .selected_view()
+                .is_some_and(|view| view.is_recording())
+        });
+        let recorded = || {
+            std::fs::read_dir(&folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .find(|path| {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("lotse-Lab-switch-"))
+                })
+        };
+        assert!(recorded().is_some());
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&folder)
+                .expect("folder")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        // A change of the settings leaves what the session says.
+        window.change_settings(|settings| settings.terminal_font = "Monospace 9".into());
+        assert_eq!(
+            platform::font(&shown(&page)).as_deref(),
+            Some("Monospace 13")
+        );
+        window
+            .selected_terminal()
+            .expect("terminal")
+            .feed(b" recorded words");
+        wait_until("shown", || {
+            platform::text(&shown(&page)).contains("recorded words")
+        });
+        window.tabs.close_page(&page);
+        let file = recorded().expect("file");
+        wait_until("written", || {
+            std::fs::read_to_string(&file).is_ok_and(|text| text.contains("recorded words"))
+        });
+        // Two more tabs at once: each records into a file of its own, also
+        // within the same second.
+        window.open_terminal(&command, Some("telnet:lab-switch".into()));
+        window.open_terminal(&command, Some("telnet:lab-switch".into()));
+        let count = || {
+            std::fs::read_dir(&folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("lotse-Lab-switch-")
+                })
+                .count()
+        };
+        wait_until("three recordings", || count() == 3);
+        for _ in 0..2 {
+            let page = window.tabs.selected_page().expect("page");
+            window.tabs.close_page(&page);
+            settle(100);
+        }
+
+        // An SSH session that follows the terminal folder: its browser starts
+        // following.
+        let dialog = window.new_session();
+        dialog.fill(&NewSession {
+            name: "follower".into(),
+            host: "192.0.2.61".into(),
+            ssh: crate::store::SshOptions {
+                compression: true,
+                ..crate::store::SshOptions::default()
+            },
+            extras: Extras {
+                follow_folder: true,
+                ..Extras::default()
+            },
+            ..NewSession::default()
+        });
+        assert_eq!(dialog.more_shown(), (true, true));
+        dialog.press_save();
+        wait_until("question", || dialog.question().is_some());
+        let question = dialog.question().expect("question");
+        question.emit_by_name::<()>("response", &[&"add"]);
+        question.force_close();
+        let conf = home.join(".ssh/lotse_config.d/follower.conf");
+        wait_until("saved", || conf.exists());
+        let text = std::fs::read_to_string(&conf).expect("conf");
+        assert!(text.contains("# lotse-follow-folder: yes\n"), "{text}");
+        assert!(text.contains("    Compression yes\n"), "{text}");
+        wait_until("tree", || {
+            window
+                .sessions
+                .extras_of("follower")
+                .is_some_and(|extras| extras.follow_folder)
+        });
+        window.open_terminal(&command, Some("follower".into()));
+        let page = window.tabs.selected_page().expect("page");
+        let session = window
+            .open
+            .borrow()
+            .iter()
+            .find(|s| s.page == page)
+            .cloned()
+            .expect("session");
+        let follower = window.browser_of(&session);
+        assert!(follower.is_following());
+        // The check box of the sidebar is stored for the session at once:
+        // only its line changes, and the tree knows it.
+        follower.click_follow();
+        wait_until("stored off", || {
+            std::fs::read_to_string(&conf)
+                .is_ok_and(|now| now == text.replace("# lotse-follow-folder: yes\n", ""))
+        });
+        wait_until("tree off", || {
+            window
+                .sessions
+                .extras_of("follower")
+                .is_none_or(|extras| !extras.follow_folder)
+        });
+        follower.click_follow();
+        wait_until("stored on", || {
+            std::fs::read_to_string(&conf).is_ok_and(|now| now == text)
+        });
+        // Without it, a browser does not follow.
+        window.open_terminal(&command, Some("other".into()));
+        let page = window.tabs.selected_page().expect("page");
+        let session = window
+            .open
+            .borrow()
+            .iter()
+            .find(|s| s.page == page)
+            .cloned()
+            .expect("session");
+        let other = window.browser_of(&session);
+        assert!(!other.is_following());
+        // A session that is not Lotse's: the check box holds for the tab,
+        // and no file is written.
+        let config_before = std::fs::read_to_string(home.join(".ssh/config")).unwrap_or_default();
+        other.click_follow();
+        assert!(other.is_following());
+        settle(300);
+        assert_eq!(
+            std::fs::read_to_string(home.join(".ssh/config")).unwrap_or_default(),
+            config_before
+        );
+        assert!(other.message().is_none(), "{:?}", other.message());
+
+        // A ProxyCommand written by hand is shown, not changed, and kept.
+        let proxied = home.join(".ssh/lotse_config.d/proxied.conf");
+        let by_hand = "# Managed by Lotse.\nHost proxied\n    HostName 192.0.2.62\n    ProxyCommand nc -x proxy.example:1080 %h %p\n";
+        std::fs::write(&proxied, by_hand).expect("write");
+        let target = crate::manage::Target::Ssh("proxied".into());
+        let session = crate::manage::read(&home, &glib::user_config_dir(), &target).expect("read");
+        let edit = NewSessionDialog::edit(target, &session, |_| {});
+        edit.present(&window.window);
+        settle(100);
+        assert_eq!(
+            edit.proxy_shown().as_deref(),
+            Some("nc -x proxy.example:1080 %h %p")
+        );
+        assert_eq!(edit.tabs_shown().2, "network");
+        // Never a jump host next to it.
+        edit.fill(&NewSession {
+            ssh: crate::store::SshOptions {
+                jump: "me@bastion".into(),
+                ..session.ssh.clone()
+            },
+            ..session.clone()
+        });
+        assert!(!edit.can_save());
+        assert_eq!(
+            edit.error_text().as_deref(),
+            Some("A jump host cannot be set next to the ProxyCommand that was set by hand.")
+        );
+        edit.fill(&NewSession {
+            user: "me".into(),
+            ..session.clone()
+        });
+        assert!(edit.can_save());
+        edit.press_save();
+        wait_until("saved", || {
+            std::fs::read_to_string(&proxied).is_ok_and(|text| text.contains("User me"))
+        });
+        assert_eq!(
+            std::fs::read_to_string(&proxied).expect("read"),
+            format!("{by_hand}    User me\n")
+        );
+        // Without one, no such row.
+        let dialog = window.new_session();
+        assert_eq!(dialog.proxy_shown(), None);
+        dialog.close();
+        window.window.close();
+        settle(200);
+    }
+
+    /// A socat counterpart: what the test writes to its input goes to the
+    /// other side, and what comes from there is collected.
+    struct Counterpart {
+        child: std::process::Child,
+        input: Option<std::process::ChildStdin>,
+        got: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Counterpart {
+        fn start(address: &str) -> Self {
+            use std::io::{BufRead, Read};
+            use std::sync::atomic::{AtomicBool, Ordering};
+            use std::sync::{Arc, Mutex};
+            let mut child = std::process::Command::new("socat")
+                .args(["-d", "-d", "-b", "64", address, "STDIO"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("socat");
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let ready = Arc::new(AtomicBool::new(false));
+            let mut output = child.stdout.take().expect("output");
+            let filled = got.clone();
+            std::thread::spawn(move || {
+                let mut buffer = [0; 256];
+                while let Ok(count @ 1..) = output.read(&mut buffer) {
+                    filled.lock().expect("lock").extend(&buffer[..count]);
+                }
+            });
+            let errors = child.stderr.take().expect("errors");
+            let told = ready.clone();
+            std::thread::spawn(move || {
+                for line in std::io::BufReader::new(errors)
+                    .lines()
+                    .map_while(Result::ok)
+                {
+                    if line.contains("listening on") || line.contains("starting data transfer") {
+                        told.store(true, Ordering::SeqCst);
+                    }
+                }
+            });
+            let input = child.stdin.take();
+            Self {
+                child,
+                input,
+                got,
+                ready,
+            }
+        }
+
+        fn ready(&self) -> bool {
+            self.ready.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn say(&mut self, bytes: &[u8]) {
+            use std::io::Write;
+            let input = self.input.as_mut().expect("input");
+            input
+                .write_all(bytes)
+                .and_then(|()| input.flush())
+                .expect("say");
+        }
+
+        fn got(&self, bytes: &[u8]) -> bool {
+            let got = self.got.lock().expect("lock");
+            got.windows(bytes.len()).any(|w| w == bytes)
+        }
+
+        /// Ends the other side.
+        fn hang_up(&mut self) {
+            self.input.take();
+        }
+    }
+
+    impl Drop for Counterpart {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// Run with: scripts/ui-test.sh. A stored telnet session and a typed serial
+    /// line, each against socat on this machine.
+    #[test]
+    #[ignore = "needs a display, the binary and socat"]
+    fn telnet_and_serial_tabs_talk_to_socat() {
+        let window = rdp_window();
+        settle(300);
+        let mut server = Counterpart::start("TCP-LISTEN:3401,bind=127.0.0.1,reuseaddr");
+        wait_until("listening", || server.ready());
+        let dir = glib::user_config_dir().join("lotse/sessions.d");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = "type = 'telnet'\nname = 'Switch'\nhost = '127.0.0.1'\nport = 3401\n";
+        std::fs::write(dir.join("sw.toml"), file).expect("write");
+        window.sessions.reload();
+        wait_until("tree", || {
+            window.sessions.texts().contains(&"Switch".to_owned())
+        });
+        let (stored, _) = crate::plain::load_all(&glib::user_config_dir());
+        window.open_plain(&stored[0]);
+        let session = window.selected_session().expect("session");
+        assert_eq!(session.kind, Kind::Telnet);
+        assert_eq!(session.page.title(), "Switch");
+        let page = session.page.clone();
+        let text = || platform::text(&shown(&page));
+        wait_until("connected", || text().contains("Connected."));
+        assert!(text().contains("Connecting to 127.0.0.1, port 3401 (telnet, not encrypted)"));
+        wait_until("dot", || window.sessions.running_aliases() == ["telnet:sw"]);
+        // Without echo of the server a line is typed; Ctrl+C is part of it.
+        let term = window.selected_terminal().expect("terminal");
+        term.send(b"a\x03b\r");
+        wait_until("line", || server.got(b"a\x03b\r\n"));
+        // Ctrl+D at the start of a line is a character too, not the end.
+        term.send(b"\x04x\r");
+        wait_until("no end", || server.got(b"\x04x\r\n"));
+        // The server echoes, so keys go as they are typed.
+        server.say(&[255, 251, 1]);
+        server.say(b"login: ");
+        wait_until("prompt", || text().contains("login: "));
+        wait_until("agreed", || server.got(&[255, 253, 1]));
+        term.send(b"me\r");
+        wait_until("typed", || server.got(b"me\r\0"));
+        // MultiExec has a terminal here.
+        assert!(window.terminal_pages().contains(&page));
+        server.hang_up();
+        let view = window.selected_view().expect("view");
+        wait_until("closed", || text().contains("The connection was closed."));
+        wait_until("offer", || view.reconnect_offered());
+        wait_until("no dot", || window.sessions.running_aliases().is_empty());
+        drop(server);
+
+        // A serial line between two pseudo terminals.
+        let pair = glib::user_cache_dir().join("serial");
+        std::fs::create_dir_all(&pair).expect("dir");
+        let (a, b) = (pair.join("a"), pair.join("b"));
+        let link = |p: &std::path::Path| format!("pty,link={},raw,echo=0", p.display());
+        let mut child = std::process::Command::new("socat")
+            .args([link(&a), link(&b)])
+            .spawn()
+            .expect("socat");
+        wait_until("pair", || a.exists() && b.exists());
+        let device = std::fs::canonicalize(&a).expect("device");
+        window
+            .quick_entry
+            .set_text(&format!("serial:{}:115200", device.display()));
+        window.quick_connect();
+        let session = window.selected_session().expect("session");
+        assert_eq!(session.kind, Kind::Serial);
+        let page = session.page.clone();
+        let text = || platform::text(&shown(&page));
+        wait_until("open", || text().contains("The line is open."));
+        assert!(text().contains("115200 8N1"), "{}", text());
+        let mut other = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&b)
+            .expect("other end");
+        use std::io::{Read, Write};
+        other.write_all(b"router> ").expect("write");
+        wait_until("output", || text().contains("router> "));
+        let term = window.selected_terminal().expect("terminal");
+        term.send(b"show\r");
+        let mut got = Vec::new();
+        let mut buffer = [0; 64];
+        while !got.ends_with(b"show\r") {
+            let count = other.read(&mut buffer).expect("read");
+            got.extend(&buffer[..count]);
+        }
+        assert_eq!(got, b"show\r");
+        let _ = child.kill();
+        let _ = child.wait();
+        let view = window.selected_view().expect("view");
+        wait_until("line gone", || view.reconnect_offered());
+        // An unusable address is refused in the entry.
+        window.quick_entry.set_text("serial:ttyUSB0");
+        let count = window.tabs.n_pages();
+        window.quick_connect();
+        assert!(window.quick_entry.has_css_class("error"));
+        assert_eq!(window.tabs.n_pages(), count);
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. An SFTP tab logs in with a terminal and
+    /// then shows only the files.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_sftp_tab_shows_files_without_a_terminal() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let count = window.tabs.n_pages();
+                window.quick_entry.set_text("sftp://files-only");
+                window.quick_connect();
+                until("tab", || window.tabs.n_pages() > count).await;
+                let session = window.selected_session().expect("session");
+                assert_eq!(session.kind, Kind::Sftp);
+                // Not even while ssh still logs in.
+                assert!(session.running.get());
+                assert!(!window.terminal_pages().contains(&session.page));
+                let stack = session.files.clone().expect("stack");
+                let browser = session.browser.borrow().clone().expect("browser");
+                let login = session.terminal.clone().expect("terminal");
+                let end = Instant::now() + Duration::from_secs(10);
+                while stack.visible_child_name().as_deref() != Some("files") {
+                    let text = platform::text(&shown(&session.page));
+                    let state = (session.running.get(), session.connected.get());
+                    assert!(Instant::now() < end, "no files: {state:?} {text}");
+                    glib::timeout_future(Duration::from_millis(50)).await;
+                }
+                drop(login);
+                until("listing", || browser.names() == ["sub", "one.txt"]).await;
+                // ssh runs without a command, and the tab is no terminal for
+                // MultiExec, nor one with a sidebar of files.
+                let command = session.command.clone().expect("command");
+                assert_eq!(command.argv[1], "-N");
+                assert!(!window.terminal_pages().contains(&session.page));
+                assert!(!session.is_ssh());
+                until("status", || {
+                    window.status_details.label().starts_with("SFTP")
+                })
+                .await;
+                assert!(window.side.browsers.first_child().is_none());
+                // Two columns, this computer and the server; the sidebar
+                // shows the sessions. The divider starts where it was left.
+                let view = session.files_view.clone().expect("columns");
+                assert!(view.local().widget().is_ancestor(&stack));
+                assert!(browser.widget().is_ancestor(view.widget()));
+                assert!(!window.shows_sftp());
+                assert_eq!(
+                    view.divider().position(),
+                    crate::files_view::DEFAULT_DIVIDER
+                );
+                view.divider().set_position(333);
+                let file = glib::user_config_dir().join("lotse/settings.toml");
+                until("divider saved", || {
+                    std::fs::read_to_string(&file).is_ok_and(|t| t.contains("files-divider = 333"))
+                })
+                .await;
+                // Closing the tab ends the connection.
+                let page = session.page.clone();
+                drop(session);
+                close_tab(&window, &page);
+                until("closed", || window.tabs.n_pages() == count).await;
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Whether a widget in this tree runs this action.
+    fn carries_action(widget: &gtk::Widget, action: &str) -> bool {
+        let actionable = widget.dynamic_cast_ref::<gtk::Actionable>();
+        if actionable.and_then(|a| a.action_name()).as_deref() == Some(action) {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(c) = child {
+            if carries_action(&c, action) {
+                return true;
+            }
+            child = c.next_sibling();
+        }
+        false
+    }
+
+    fn find_widget<T: IsA<gtk::Widget>>(widget: &gtk::Widget) -> Option<T> {
+        if let Some(found) = widget.downcast_ref::<T>() {
+            return Some(found.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(c) = child {
+            if let Some(found) = find_widget::<T>(&c) {
+                return Some(found);
+            }
+            child = c.next_sibling();
+        }
+        None
+    }
+
+    fn answer_question(question: &adw::AlertDialog, response: &str) {
+        question.emit_by_name::<()>("response", &[&response]);
+        question.force_close();
+        settle(50);
+    }
+
+    fn ftp_question(tab: &FtpTab, heading: &str) -> adw::AlertDialog {
+        wait_until(heading, || {
+            tab.question()
+                .is_some_and(|q| q.heading().as_deref() == Some(heading))
+        });
+        tab.question().expect("question")
+    }
+
+    /// Types the password into the question, saves it if asked to, and logs in.
+    fn ftp_log_in(tab: &FtpTab, password: &str, save: bool) -> String {
+        let question = ftp_question(tab, "Log In");
+        let rows = question.extra_child().expect("rows");
+        find_row(&rows).expect("password").set_text(password);
+        find_widget::<adw::SwitchRow>(&rows)
+            .expect("save")
+            .set_active(save);
+        let body = question.body().to_string();
+        answer_question(&question, "login");
+        body
+    }
+
+    fn open_ftp_address(window: &Rc<MainWindow>, address: &str) -> Rc<FtpTab> {
+        window.quick_entry.set_text(address);
+        window.quick_connect();
+        let session = window.selected_session().expect("session");
+        session.ftp.clone().expect("ftp tab")
+    }
+
+    /// Run with: scripts/ui-test.sh, which starts a throwaway keyring. FTP
+    /// against pyftpdlib and FTPS against tests/ftps_server.py on 127.0.0.1.
+    #[test]
+    #[ignore = "needs a display, pyftpdlib, openssl and a keyring"]
+    fn ftp_tabs_with_keyring_warn_ask_and_show_files() {
+        assert!(std::env::var("LOTSE_TEST_KEYRING").is_ok());
+        let window = rdp_window();
+        settle(300);
+        let _plain = crate::ftp::tests::plain_server("tab", 3406);
+        let tab = open_ftp_address(&window, "ftp://me@127.0.0.1:3406");
+        assert_eq!(window.selected_session().expect("session").kind, Kind::Ftp);
+        // Not encrypted: asked first, and no is the default.
+        let warning = ftp_question(&tab, "Connect Without Encryption?");
+        assert_eq!(warning.default_response().as_deref(), Some("cancel"));
+        assert!(warning.body().contains("me@127.0.0.1:3406"));
+        answer_question(&warning, "cancel");
+        wait_until("stopped", || tab.state() == FtpState::Stopped);
+        assert!(
+            tab.status_text().contains("would not be encrypted"),
+            "{}",
+            tab.status_text()
+        );
+        tab.start();
+        answer_question(
+            &ftp_question(&tab, "Connect Without Encryption?"),
+            "connect",
+        );
+        ftp_log_in(&tab, "wrong", true);
+        let body = ftp_log_in(&tab, "secret", true);
+        assert!(body.contains("refused"), "{body}");
+        wait_until("connected", || tab.state() == FtpState::Connected);
+        let browser = tab.browser().clone();
+        wait_until("listing", || browser.names() == ["sub dir", "one.txt"]);
+        wait_until("status", || {
+            window
+                .status_details
+                .label()
+                .contains("FTP · not encrypted")
+        });
+        // No terminal for MultiExec.
+        let page = window.selected_session().expect("session").page.clone();
+        assert!(!window.terminal_pages().contains(&page));
+        // The saved password is used next time; the warning stays.
+        let again = open_ftp_address(&window, "ftp://me@127.0.0.1:3406");
+        answer_question(
+            &ftp_question(&again, "Connect Without Encryption?"),
+            "connect",
+        );
+        wait_until("connected again", || again.state() == FtpState::Connected);
+        assert!(again.question().is_none());
+
+        // FTPS: no warning, the certificate is asked about once and kept.
+        let tls = crate::ftp::tests::tls_server("tabtls", 3407);
+        let expected = crate::ftp::tests::openssl_fingerprint(tls.cert.as_deref().expect("cert"));
+        let secure = open_ftp_address(&window, "ftps://me@127.0.0.1:3407");
+        assert_eq!(window.selected_session().expect("session").kind, Kind::Ftps);
+        ftp_log_in(&secure, "secret", false);
+        let question = ftp_question(&secure, "Unknown Certificate");
+        let shown: String = question
+            .body()
+            .chars()
+            .filter(char::is_ascii_hexdigit)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        assert!(shown.contains(&expected), "{}", question.body());
+        assert_eq!(question.default_response().as_deref(), Some("no"));
+        answer_question(&question, "always");
+        wait_until("secure", || secure.state() == FtpState::Connected);
+        wait_until("secure listing", || {
+            secure.browser().names() == ["sub dir", "one.txt"]
+        });
+        assert!(window.status_details.label().starts_with("FTPS"));
+        let known = glib::user_config_dir().join("lotse/ftp_known_hosts.toml");
+        let text = std::fs::read_to_string(known).expect("known");
+        assert!(
+            text.contains(&format!("\"127.0.0.1:3407\" = \"{expected}\"")),
+            "{text}"
+        );
+        // Not saved: asked again, but the certificate is known now.
+        let later = open_ftp_address(&window, "ftps://me@127.0.0.1:3407");
+        ftp_log_in(&later, "secret", false);
+        wait_until("later", || later.state() == FtpState::Connected);
+        // Closing the tabs ends them.
+        for _ in 0..4 {
+            let page = window.tabs.selected_page().expect("page");
+            close_tab(&window, &page);
+            settle(100);
+        }
+        window.window.close();
+        settle(200);
+    }
+
+    fn tree_answer(window: &MainWindow, what: &str) -> String {
+        wait_until(what, || {
+            window
+                .tree_question
+                .upgrade()
+                .is_some_and(|q| q.extra_child().is_none())
+        });
+        let question = window.tree_question.upgrade().expect("question");
+        let body = question.body().to_string();
+        answer_question(&question, "close");
+        body
+    }
+
+    /// Run with: scripts/ui-test.sh. Ping, port check and "open all" from
+    /// the tools for the selection in the tree and from the menu of the rows,
+    /// and sessions opened by name, against socat on 127.0.0.1.
+    #[test]
+    #[ignore = "needs a display, socat and ping"]
+    fn tree_helpers_check_hosts_and_open_sessions() {
+        let window = rdp_window();
+        settle(300);
+        let server = Counterpart::start("TCP-LISTEN:3409,bind=127.0.0.1,reuseaddr,fork");
+        wait_until("listening", || server.ready());
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let closed_port = closed.local_addr().expect("addr").port();
+        drop(closed);
+        let config = glib::user_config_dir().join("lotse");
+        let dir = config.join("sessions.d");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let telnet = |name: &str, port: u16| {
+            format!("type = 'telnet'\nname = '{name}'\nhost = '127.0.0.1'\nport = {port}\n")
+        };
+        std::fs::write(dir.join("up.toml"), telnet("Up", 3409)).expect("write");
+        std::fs::write(dir.join("down.toml"), telnet("Down", closed_port)).expect("write");
+        std::fs::write(
+            dir.join("line.toml"),
+            "type = 'serial'\nname = 'Line'\ndevice = '/dev/null'\n",
+        )
+        .expect("write");
+        for n in 0..11 {
+            std::fs::write(
+                dir.join(format!("many{n}.toml")),
+                telnet(&format!("Many {n}"), closed_port),
+            )
+            .expect("write");
+        }
+        let many: Vec<String> = (0..11).map(|n| format!("'telnet:many{n}'")).collect();
+        let tree = format!(
+            "[[folder]]\nname = 'Lab'\nhosts = ['telnet:up', 'telnet:down', 'serial:line']\n\n\
+             [[folder]]\nname = 'Big'\nhosts = [{}]\n",
+            many.join(", ")
+        );
+        std::fs::write(config.join("sessions.toml"), tree).expect("write");
+        window.sessions.reload();
+        wait_until("tree", || {
+            window.sessions.texts().contains(&"Up".to_owned())
+        });
+        let tool = |row: &str, action: &str| {
+            window.sessions.select(row);
+            WidgetExt::activate_action(&window.window, action, None).expect("action");
+        };
+        // The checks of the selected session.
+        tool("Up", "win.check-port-selected");
+        let heading = window.tree_question.upgrade().and_then(|q| q.heading());
+        assert_eq!(heading.as_deref(), Some("Check the Port of Up"));
+        let body = tree_answer(&window, "port");
+        let open = "Port 3409 of 127.0.0.1 is open (answer after ";
+        assert!(body.starts_with(open) && body.ends_with(" ms)."), "{body}");
+        tool("Down", "win.check-port-selected");
+        let body = tree_answer(&window, "closed port");
+        assert_eq!(
+            body,
+            format!("Port {closed_port} of 127.0.0.1 is closed: the host refused the connection.")
+        );
+        tool("Up", "win.ping-selected");
+        let body = tree_answer(&window, "ping");
+        assert!(
+            body.starts_with("4 of 4 answers from 127.0.0.1, on average "),
+            "{body}"
+        );
+        // The same from the menu of the rows.
+        window.tree_question.set(None);
+        window.sessions.menu_of(Some("Down"));
+        window.sessions.pick("check-port");
+        let heading = window.tree_question.upgrade().and_then(|q| q.heading());
+        assert_eq!(heading.as_deref(), Some("Check the Port of Down"));
+        let body = tree_answer(&window, "closed port from the menu");
+        assert!(
+            body.starts_with(&format!("Port {closed_port} of 127.0.0.1 is closed")),
+            "{body}"
+        );
+        window.sessions.menu_of(Some("Up"));
+        window.sessions.pick("ping");
+        let heading = window.tree_question.upgrade().and_then(|q| q.heading());
+        assert_eq!(heading.as_deref(), Some("Ping Up"));
+        let body = tree_answer(&window, "ping from the menu");
+        assert!(body.starts_with("4 of 4 answers from 127.0.0.1"), "{body}");
+        let line: Vec<bool> = window
+            .sessions
+            .menu_of(Some("Line"))
+            .iter()
+            .map(|e| e.1)
+            .collect();
+        assert_eq!(line[4..], [false, false]);
+        window.sessions.menu_of(Some("Big 11"));
+        window.sessions.pick("open-all");
+        let question = window
+            .tree_question
+            .upgrade()
+            .expect("question from the menu");
+        assert!(question.body().contains("holds 11 sessions"));
+        answer_question(&question, "cancel");
+        settle(100);
+        // Nothing to check for a serial line, and no session in a folder.
+        window.tree_question.set(None);
+        tool("Line", "win.ping-selected");
+        tool("Lab 3", "win.check-port-selected");
+        tool("Up", "win.open-folder-selected");
+        assert!(window.tree_question.upgrade().is_none());
+        let messages = window.messages.borrow().clone();
+        for message in [
+            "A serial line has no host to check.",
+            "Select a session in the session tree first.",
+            "Select a folder in the session tree first.",
+        ] {
+            assert!(messages.iter().any(|m| m == message), "{messages:?}");
+        }
+        // A folder: all its sessions, each in a tab.
+        let before = window.tabs.n_pages();
+        tool("Lab 3", "win.open-folder-selected");
+        assert!(window.tree_question.upgrade().is_none());
+        wait_until("three tabs", || window.tabs.n_pages() == before + 3);
+        let titles: Vec<String> = window
+            .open
+            .borrow()
+            .iter()
+            .map(|s| s.page.title().to_string())
+            .collect();
+        for title in ["Up", "Down", "Line"] {
+            assert!(titles.contains(&title.to_owned()), "{titles:?}");
+        }
+        // Many: asked first, and nothing without a yes.
+        tool("Big 11", "win.open-folder-selected");
+        let question = window.tree_question.upgrade().expect("question");
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        assert!(
+            question.body().contains("holds 11 sessions"),
+            "{}",
+            question.body()
+        );
+        answer_question(&question, "cancel");
+        settle(200);
+        assert_eq!(window.tabs.n_pages(), before + 3);
+        tool("Big 11", "win.open-folder-selected");
+        let question = window.tree_question.upgrade().expect("question");
+        answer_question(&question, "open");
+        wait_until("eleven more", || window.tabs.n_pages() == before + 14);
+        for _ in 0..11 {
+            let page = window.tabs.selected_page().expect("page");
+            close_tab(&window, &page);
+            settle(50);
+        }
+        assert_eq!(window.tabs.n_pages(), before + 3);
+        // By name, as `lotse --connect` does in the running program.
+        window.connect_by_name("telnet:up".into());
+        wait_until("by name", || window.tabs.n_pages() == before + 4);
+        assert_eq!(
+            window.selected_session().expect("session").page.title(),
+            "Up (2)"
+        );
+        window.connect_by_name("nobody".into());
+        wait_until("message", || {
+            window
+                .messages
+                .borrow()
+                .iter()
+                .any(|m| m == "There is no session named “nobody”.")
+        });
+        assert_eq!(window.tabs.n_pages(), before + 4);
+        for _ in 0..4 {
+            let page = window.tabs.selected_page().expect("page");
+            close_tab(&window, &page);
+            settle(100);
+        }
+        window.window.close();
+        settle(200);
+    }
+
+    /// Run with: scripts/ui-test.sh. The program itself with `--connect`:
+    /// a wrong name ends with an error before anything is shown; a right one
+    /// opens the session, also when the program runs already.
+    #[test]
+    #[ignore = "needs a display, socat and the built program"]
+    fn command_line_connects_by_name() {
+        let program = std::env::var("LOTSE_TEST_WORKER").expect("program");
+        let run = |name: &str| {
+            let mut command = std::process::Command::new(&program);
+            command
+                .args(["--connect", name])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped());
+            command
+        };
+        let missing = run("nobody").output().expect("run");
+        assert_eq!(missing.status.code(), Some(1));
+        let said = String::from_utf8_lossy(&missing.stderr);
+        assert!(
+            said.contains("there is no session named “nobody”"),
+            "{said}"
+        );
+        let server = Counterpart::start("TCP-LISTEN:3410,bind=127.0.0.1,reuseaddr,fork");
+        wait_until("listening", || server.ready());
+        let dir = glib::user_config_dir().join("lotse/sessions.d");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = "type = 'telnet'\nname = 'Cli'\nhost = '127.0.0.1'\nport = 3410\n";
+        std::fs::write(dir.join("cli.toml"), file).expect("write");
+        /// Ends the first program also when the test fails.
+        struct Ending(std::process::Child);
+        impl Drop for Ending {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut first = run("Cli");
+        first.stderr(std::process::Stdio::null());
+        let mut first = Ending(first.spawn().expect("start"));
+        let connections = || {
+            let out = std::process::Command::new("ss")
+                .args(["-Htn", "state", "established", "( dport = :3410 )"])
+                .output()
+                .expect("ss");
+            String::from_utf8_lossy(&out.stdout).lines().count()
+        };
+        wait_until("connected", || connections() == 1);
+        // A second call hands over to the first and ends.
+        let start = std::time::Instant::now();
+        let second = run("telnet:cli").output().expect("run");
+        assert_eq!(second.status.code(), Some(0));
+        assert!(start.elapsed() < Duration::from_secs(20));
+        wait_until("second tab", || connections() == 2);
+        let wrong = run("nobody").output().expect("run");
+        assert_eq!(wrong.status.code(), Some(1));
+        assert!(
+            first.0.try_wait().expect("wait").is_none(),
+            "the first ended"
+        );
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &first.0.id().to_string()])
+            .status();
+        let ended = std::time::Instant::now();
+        while first.0.try_wait().expect("wait").is_none() {
+            assert!(ended.elapsed() < Duration::from_secs(10), "no end");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = std::fs::remove_file(dir.join("cli.toml"));
+    }
+
+    /// Run with: scripts/ui-test.sh, which gives each test a throwaway HOME.
+    /// The key dialog makes a key with a passphrase in ~/.ssh, which it
+    /// creates.
+    #[test]
+    #[ignore = "needs a display and ssh-keygen"]
+    fn key_dialog_makes_a_key_with_a_passphrase() {
+        let home = paths().home();
+        // Only in the HOME that scripts/ui-test.sh made for this test.
+        assert!(
+            home.to_string_lossy().contains("lotse"),
+            "not a test home: {home:?}"
+        );
+        let work = std::env::var("LOTSE_TEST_KEYRING").expect("scripts/ui-test.sh");
+        assert!(home.starts_with(&work), "not a test home: {home:?}");
+        // The HOME of this test only: without ~/.ssh, which the dialog makes.
+        let _ = std::fs::remove_dir_all(home.join(".ssh"));
+        let window = rdp_window();
+        settle(300);
+        WidgetExt::activate_action(&window.window, "win.ssh-keygen", None).expect("action");
+        let dialog = window.key_dialog.borrow().upgrade().expect("dialog");
+        let expected = crate::helpers::free_key_path(&home, lotse_core::helpers::KeyKind::Ed25519);
+        let rsa = crate::helpers::free_key_path(&home, lotse_core::helpers::KeyKind::Rsa);
+        wait_until("path", || {
+            dialog.path.text().as_str() == expected.to_string_lossy()
+        });
+        assert!(dialog.comment.text().contains('@'));
+        // Not yet: the passphrases differ.
+        dialog.passphrase.set_text("one two");
+        dialog.again.set_text("one");
+        assert!(!dialog.dialog.is_response_enabled("generate"));
+        assert_eq!(dialog.problem.label(), "The passphrases differ.");
+        dialog.again.set_text("one two");
+        assert!(dialog.dialog.is_response_enabled("generate"));
+        dialog.comment.set_text("a\tb");
+        assert!(!dialog.dialog.is_response_enabled("generate"));
+        dialog.comment.set_text("test@lotse");
+        // Another type suggests its own file.
+        dialog.kind.set_selected(1);
+        wait_until("rsa path", || {
+            dialog.path.text().as_str() == rsa.to_string_lossy()
+        });
+        dialog.kind.set_selected(0);
+        wait_until("path again", || {
+            dialog.path.text().as_str() == expected.to_string_lossy()
+        });
+        answer_question(&dialog.dialog, "generate");
+        wait_until("result", || window.key_result.upgrade().is_some());
+        let result = window.key_result.upgrade().expect("result");
+        assert_eq!(result.heading().as_deref(), Some("Key Generated"));
+        let label = result
+            .extra_child()
+            .and_downcast::<gtk::Label>()
+            .expect("label");
+        assert!(
+            label.label().starts_with("ssh-ed25519 ") && label.label().ends_with(" test@lotse")
+        );
+        answer_question(&result, "close");
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(home.join(".ssh"))
+            .expect("dir")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+        // Only the key is left: its scratch folder went.
+        let mut left: Vec<String> = std::fs::read_dir(home.join(".ssh"))
+            .expect("dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["id_ed25519", "id_ed25519.pub"]);
+        let opens = |passphrase: &str| {
+            std::process::Command::new("ssh-keygen")
+                .args(["-y", "-P", passphrase, "-f"])
+                .arg(&expected)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .expect("ssh-keygen")
+                .success()
+        };
+        assert!(opens("one two"));
+        assert!(!opens("one"));
+        // The next one gets a free name; an existing key is never replaced.
+        WidgetExt::activate_action(&window.window, "win.ssh-keygen", None).expect("action");
+        let second = window.key_dialog.borrow().upgrade().expect("dialog");
+        let free = crate::helpers::free_key_path(&home, lotse_core::helpers::KeyKind::Ed25519);
+        assert_ne!(free, expected);
+        wait_until("free path", || {
+            second.path.text().as_str() == free.to_string_lossy()
+        });
+        second.path.set_text(&expected.to_string_lossy());
+        window.key_result.set(None);
+        answer_question(&second.dialog, "generate");
+        wait_until("refused", || window.key_result.upgrade().is_some());
+        let refused = window.key_result.upgrade().expect("result");
+        assert_eq!(refused.heading().as_deref(), Some("No Key Generated"));
+        assert_eq!(refused.body(), "A file of this name exists already.");
+        answer_question(&refused, "close");
+        assert!(opens("one two"));
+        std::fs::remove_dir_all(home.join(".ssh")).expect("clean");
+        window.window.close();
+        settle(200);
+    }
+
+    /// What the clipboard holds as a picture: size and pixels as B, G, R, A.
+    fn paste_picture(window: &MainWindow) -> Option<(i32, i32, Vec<u8>)> {
+        let result: Rc<RefCell<Option<Option<gtk::gdk::Texture>>>> = Rc::default();
+        let slot = result.clone();
+        let clipboard = window.window.clipboard();
+        glib::spawn_future_local(async move {
+            let texture = clipboard.read_texture_future().await.ok().flatten();
+            *slot.borrow_mut() = Some(texture);
+        });
+        wait_until("picture", || result.borrow().is_some());
+        let texture = result.take().flatten()?;
+        let mut download = gtk::gdk::TextureDownloader::new(&texture);
+        download.set_format(gtk::gdk::MemoryFormat::B8g8r8a8);
+        let (bytes, stride) = download.download_bytes();
+        let row = usize::try_from(texture.width()).expect("width") * 4;
+        let pixels = bytes.chunks(stride).flat_map(|line| line[..row].to_vec());
+        Some((texture.width(), texture.height(), pixels.collect()))
+    }
+
+    fn picture(pixels: &[[u8; 4]], width: i32) -> gtk::gdk::Texture {
+        let bytes = glib::Bytes::from_owned(pixels.concat());
+        let height = i32::try_from(pixels.len()).expect("size") / width;
+        let format = gtk::gdk::MemoryFormat::B8g8r8a8;
+        let stride = usize::try_from(width).expect("width") * 4;
+        gtk::gdk::MemoryTexture::new(width, height, format, &bytes, stride).upcast()
+    }
+
+    /// Pictures in both directions, transferred only when they are pasted, and
+    /// a picture of the server whose header lies.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_clipboard_pictures() {
+        let window = rdp_window();
+        let tab = log_in(&window, "once");
+        let label = || window.status_details.label();
+        wait_until("clipboard", || {
+            label().contains("Clipboard: text and pictures")
+        });
+        tab.grab_focus();
+        settle(200);
+        let clipboard = window.window.clipboard();
+        let (bad_picture, server_paste, copy_picture, copy_text) = (70, 71, 72, 75);
+        let has = |mime: &str| clipboard.formats().contain_mime_type(mime);
+
+        // Remote to local: nothing is fetched before somebody pastes.
+        tab.tap(copy_picture);
+        wait_until("our content", || clipboard.content().is_some());
+        assert!(has("image/png") && !has("text/plain"));
+        settle(300);
+        assert_eq!(logged_times("clip request"), 0);
+        let (width, height, pixels) = paste_picture(&window).expect("picture");
+        assert_eq!((width, height), (2, 2));
+        let expected = [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255; 4],
+        ];
+        assert_eq!(pixels, expected.concat());
+        assert_eq!(logged_times("clip request 8"), 1);
+        // There is no text in it.
+        assert_eq!(paste(&window), None);
+        assert_eq!(logged_times("clip request"), 1);
+        // What came from the server is not offered back to it.
+        assert_eq!(tab.offers.get(), 0);
+
+        // A picture that is not what its header says is none. The worker goes on.
+        tab.tap(bad_picture);
+        wait_until("second offer", || logged_times("clip accepted 1") >= 2);
+        settle(300);
+        assert_eq!(paste_picture(&window), None);
+        assert_eq!(logged_times("clip request 8"), 2);
+        assert!(label().contains("Clipboard: text and pictures"));
+        // Text after that works as before.
+        tab.tap(copy_text);
+        wait_until("text offer", || has("text/plain"));
+        assert!(!has("image/png"));
+        assert_eq!(paste(&window).as_deref(), Some("Gr\u{fc}\u{df}e\nx"));
+
+        // Local to remote: the offer first, the picture when the server pastes.
+        // Three pixels in a row; the last one is half transparent black.
+        let ours = [[1, 2, 3, 255], [40, 50, 60, 255], [0, 0, 0, 128]];
+        clipboard.set_texture(&picture(&ours, 3));
+        wait_until("offer", || logged("clip formats 8"));
+        settle(200);
+        assert_eq!(logged_times("clip picture"), 0);
+        tab.tap(server_paste);
+        // Laid over white, since Windows programs ignore transparency.
+        let line = "clip picture 52 40 3 1 32 01 02 03 ff 28 32 3c ff 7f 7f 7f ff";
+        wait_until("picture", || logged(line));
+        // Text and a picture at once are both offered.
+        let both = gtk::gdk::ContentProvider::new_union(&[
+            gtk::gdk::ContentProvider::for_value(&"words".to_value()),
+            gtk::gdk::ContentProvider::for_value(&picture(&ours, 3).to_value()),
+        ]);
+        clipboard.set_content(Some(&both)).expect("content");
+        wait_until("both", || logged("clip formats 13 8"));
+
+        // Without the focus the server gets no picture.
+        window.quick_entry.grab_focus();
+        settle(100);
+        clipboard.set_texture(&picture(&[[9, 9, 9, 255]], 1));
+        settle(200);
+        let refused = logged_times("clip data 0");
+        tab.tap(server_paste);
+        wait_until("refusal", || logged_times("clip data 0") > refused);
+        assert_eq!(logged_times("clip picture"), 1);
+
+        // With the session, the remote picture goes away.
+        tab.grab_focus();
+        settle(200);
+        tab.tap(copy_picture);
+        wait_until("remote again", || has("image/png") && tab.owns_remote());
+        tab.press("disconnect");
+        wait_until("end", || tab.message_text().is_some());
+        settle(100);
+        assert_eq!(paste_picture(&window), None);
+        assert_eq!(tab.last_signal(), None);
+        window.window.close();
+        settle(200);
+    }
+
+    /// Server to client only: its picture can be pasted here, ours never gets
+    /// there, not even past the tab.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_clipboard_pictures_from_server() {
+        let window = rdp_window();
+        let tab = log_in_with(&window, "once", ClipMode::FromServer);
+        let label = || window.status_details.label();
+        wait_until("clipboard", || {
+            label().contains("Clipboard: from server only")
+        });
+        tab.grab_focus();
+        settle(200);
+        let clipboard = window.window.clipboard();
+        let (server_paste, copy_picture) = (71, 72);
+        clipboard.set_texture(&picture(&[[1, 2, 3, 255]], 1));
+        settle(300);
+        assert_eq!(tab.offers.get(), 0);
+        tab.tap(server_paste);
+        wait_until("refusal", || logged_times("clip data 0") == 1);
+        // Past the tab: the worker refuses as well.
+        tab.send_raw(&ToWorker::ClipboardKinds {
+            text: false,
+            image: true,
+        });
+        tab.tap(server_paste);
+        wait_until("second refusal", || logged_times("clip data 0") == 2);
+        settle(300);
+        assert_eq!(logged_times("clip formats 8"), 0);
+        assert_eq!(logged_times("clip picture"), 0);
+
+        tab.tap(copy_picture);
+        wait_until("remote offer", || tab.owns_remote());
+        let (width, height, _) = paste_picture(&window).expect("picture");
+        assert_eq!((width, height), (2, 2));
+        window.window.close();
+        settle(200);
+    }
+
+    /// Without graphics hardware that FreeRDP can use, "GPU" and "Automatic"
+    /// both end at the CPU, and the status line says what is used.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_decoding_without_hardware_is_the_cpu() {
+        let window = rdp_window();
+        let label = || window.status_details.label();
+        for (decode, shown, not_shown) in [
+            (Decode::Gpu, "CPU decoding (GPU not available)", "H.264"),
+            (Decode::Auto, "CPU decoding", "GPU"),
+            (Decode::Cpu, "CPU decoding", "GPU"),
+        ] {
+            let tab = log_in_as(&window, "once", |profile| profile.decode = decode);
+            wait_until("image", || tab.frames() > 0);
+            wait_until("status", || label().contains(shown));
+            assert!(!label().contains(not_shown), "{}", label());
+            tab.press("disconnect");
+            wait_until("end", || tab.message_text().is_some());
+            settle(200);
+        }
+        window.window.close();
+        settle(200);
+    }
+
+    fn logged_times(line: &str) -> usize {
+        server_log().iter().filter(|l| l.starts_with(line)).count()
+    }
+
+    /// Server to client only: pasting works here, nothing of ours goes there,
+    /// not even if the tab itself did not check.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_clipboard_from_server() {
+        let window = rdp_window();
+        let tab = log_in_with(&window, "once", ClipMode::FromServer);
+        let label = || window.status_details.label();
+        wait_until("clipboard", || {
+            label().contains("Clipboard: from server only")
+        });
+        tab.grab_focus();
+        settle(200);
+        let clipboard = window.window.clipboard();
+        let (copy, server_paste) = (75, 74);
+
+        clipboard.set_text("secret");
+        settle(300);
+        // The tab itself; the worker would hide a mistake here.
+        assert_eq!(tab.offers.get(), 0);
+        tab.tap(server_paste);
+        wait_until("refusal", || logged_times("clip data 0") == 1);
+        // Past the tab: the worker refuses as well.
+        tab.send_raw(&ToWorker::ClipboardOffer { has_text: true });
+        tab.send_raw(&ToWorker::ClipboardText {
+            text: "secret".into(),
+        });
+        tab.tap(server_paste);
+        wait_until("second refusal", || logged_times("clip data 0") == 2);
+        settle(300);
+        assert_eq!(logged_times("clip offer 1"), 0);
+        assert_eq!(logged_times("clip text"), 0);
+        assert_eq!(logged_times("clip data 1"), 0);
+
+        tab.tap(copy);
+        wait_until("remote offer", || clipboard.content().is_some());
+        settle(300);
+        assert_eq!(paste(&window).as_deref(), Some("Gr\u{fc}\u{df}e\nx"));
+        window.window.close();
+        settle(200);
+    }
+
+    /// Off: the channel is not even opened.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_clipboard_off() {
+        let window = rdp_window();
+        let tab = log_in_with(&window, "once", ClipMode::Off);
+        let label = || window.status_details.label();
+        wait_until("connected", || label().contains("Clipboard: off"));
+        wait_until("active", || logged("activate"));
+        tab.grab_focus();
+        window.window.clipboard().set_text("secret");
+        settle(200);
+        assert_eq!(tab.offers.get(), 0);
+        tab.send_raw(&ToWorker::ClipboardOffer { has_text: true });
+        tab.send_raw(&ToWorker::ClipboardText {
+            text: "secret".into(),
+        });
+        for key in [75, 74] {
+            tab.tap(key);
+        }
+        // The keys arrived, so the server had its chance.
+        wait_until("display channel", || logged_times("disp") > 0);
+        settle(500);
+        assert_eq!(logged_times("clip"), 0);
+        assert_eq!(paste(&window).as_deref(), Some("secret"));
+        window.window.close();
+        settle(200);
+    }
+
+    /// A profile with an error must not turn into a connection with defaults.
+    #[test]
+    #[ignore = "needs a display"]
+    fn broken_rdp_profile_is_not_opened() {
+        let dir = glib::user_config_dir().join("lotse/rdp.d");
+        let broken = "host = '127.0.0.1'\nname = 'Other'\nclipboard = 'of'\n";
+        std::fs::write(dir.join("broken.toml"), broken).expect("write");
+        let window = rdp_window();
+        settle(300);
+        let before = window.tabs.n_pages();
+        for url in ["rdp://broken", "rdp://Other", "rdp://me@other"] {
+            let profile = Profile::from_url(url).expect("rdp").expect("valid");
+            window.open_rdp_url(profile);
+            settle(300);
+            assert_eq!(window.tabs.n_pages(), before, "{url}");
+        }
+        // The tree has loaded this one, then it was changed.
+        assert!(window.sessions.texts().contains(&"loose".to_owned()));
+        let file = dir.join("loose.toml");
+        // Nobody listens there. Tests connect to this host only.
+        let fine = "host = '127.0.0.1'\nport = 1\n";
+        std::fs::write(&file, format!("{fine}clipboard = 'of'\n")).expect("write");
+        window.open_stored_rdp("loose");
+        settle(300);
+        assert_eq!(window.tabs.n_pages(), before);
+        std::fs::write(&file, format!("{fine}clipboard = 'off'\n")).expect("write");
+        window.open_stored_rdp("loose");
+        wait_until("tab", || window.tabs.n_pages() == before + 1);
+        let open = window.open.borrow().clone();
+        let tab = open.iter().find_map(|s| s.rdp.clone()).expect("rdp tab");
+        wait_until("profile", || tab.profile_mode() == Some(ClipMode::Off));
+
+        // A typed address for the same host and port takes the restriction over,
+        // and the name of the profile is found in any case. The broken file has
+        // this host as well and has to go first.
+        std::fs::remove_file(dir.join("broken.toml")).expect("remove");
+        let named = "host = '127.0.0.1'\nname = 'Loose'\nport = 1\nclipboard = 'off'\n";
+        std::fs::write(&file, named).expect("write");
+        for (n, url) in ["rdp://me@127.0.0.1:1", "rdp://LOOSE"].iter().enumerate() {
+            let typed = Profile::from_url(url).expect("rdp").expect("valid");
+            window.open_rdp_url(typed);
+            wait_until("tab", || window.open.borrow().len() >= 2 + n);
+            let open = window.open.borrow().clone();
+            let tab = open.last().and_then(|s| s.rdp.clone()).expect("rdp tab");
+            wait_until("mode", || tab.profile_mode().is_some());
+            assert_eq!(tab.profile_mode(), Some(ClipMode::Off), "{url}");
+        }
+        window.window.close();
+        settle(200);
+    }
+}

@@ -1,0 +1,2078 @@
+//! The "New session" dialog: a row of tiles for the kind of session, the
+//! basic settings of that kind, and tabs for the rest. Tabs that a kind does
+//! not need are hidden. The same dialog changes a session that exists.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::{gio, glib, pango};
+
+use crate::extras::{Extras, Icon};
+use crate::form::{self, Form};
+use crate::forwards;
+use crate::i18n::gettext;
+use crate::manage::{self, Target};
+use crate::plain::{BAUD_RATES, DEFAULT_BAUD, Flow, Parity, Serial};
+use crate::platform::paths;
+use crate::rdp::proto::{ClipMode, Decode};
+use crate::settings::{TERMINAL_FONT, TerminalColors};
+use crate::sidebar::symbol_label;
+use crate::store::{self, Field, Include, Kind, NewSession, Outcome, Saved, SshOptions};
+use crate::tabstrip::{Kind as TabKind, kind_icon};
+use crate::terminal_settings;
+use crate::tunnels::{self, Tunnel};
+use crate::widgets;
+
+/// In the order of the list.
+const CLIP_MODES: [ClipMode; 3] = [ClipMode::Both, ClipMode::FromServer, ClipMode::Off];
+
+/// The tiles, in their order. The FTP tile means FTPS unless its switch for
+/// encryption is off.
+const TILES: [Kind; 7] = [
+    Kind::Ssh,
+    Kind::Sftp,
+    Kind::Ftps,
+    Kind::Rdp,
+    Kind::Vnc,
+    Kind::Telnet,
+    Kind::Serial,
+];
+/// Symbols of the tiles, in the same order: Lotse's own.
+const TILE_ICONS: [&str; 7] = [
+    kind_icon(TabKind::Ssh),
+    kind_icon(TabKind::Sftp),
+    kind_icon(TabKind::Ftp),
+    kind_icon(TabKind::Rdp),
+    kind_icon(TabKind::Vnc),
+    kind_icon(TabKind::Telnet),
+    kind_icon(TabKind::Serial),
+];
+/// Symbols of the choice of a symbol: none, then those of `Icon::ALL`.
+const SYMBOLS: [&str; 8] = crate::sidebar::SYMBOL_ICONS;
+/// In the order of the lists.
+const DATA_BITS: [u8; 4] = [8, 7, 6, 5];
+const STOP_BITS: [u8; 2] = [1, 2];
+
+/// Names of the tabs.
+const ADVANCED: &str = "advanced";
+const TERMINAL: &str = "terminal";
+const NETWORK: &str = "network";
+const BOOKMARK: &str = "bookmark";
+/// Names of the lines of the basic settings.
+const HOST_LINE: &str = "host";
+const SERIAL_LINES: &str = "serial";
+
+type OnSaved = Box<dyn FnOnce(Saved)>;
+
+/// Text and tooltip of the tiles, in their order.
+fn tile_texts() -> [(String, String); 7] {
+    [
+        ("SSH".into(), gettext("A terminal over SSH")),
+        ("SFTP".into(), gettext("Files over SSH")),
+        ("FTP".into(), gettext("Files over FTP, encrypted with FTPS")),
+        ("RDP".into(), gettext("A Windows desktop")),
+        (
+            "VNC".into(),
+            gettext("A remote desktop, usually not encrypted"),
+        ),
+        (
+            "Telnet".into(),
+            gettext("A terminal over telnet, not encrypted"),
+        ),
+        (gettext("Serial"), gettext("A serial line of this computer")),
+    ]
+}
+
+fn symbol_names() -> Vec<String> {
+    let mut names = vec![gettext("No symbol")];
+    names.extend(Icon::ALL.iter().map(|icon| symbol_label(*icon)));
+    names
+}
+
+/// A tile: a large symbol above its text.
+fn tile(icon: &str, text: &str, tooltip: &str) -> gtk::ToggleButton {
+    let image = gtk::Image::from_icon_name(icon);
+    image.set_pixel_size(48);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    content.append(&image);
+    content.append(&gtk::Label::new(Some(text)));
+    gtk::ToggleButton::builder()
+        .child(&content)
+        .tooltip_text(tooltip)
+        .css_classes(["kind-tile"])
+        .build()
+}
+
+/// A text field; what it is for stands in its label.
+fn entry(placeholder: Option<String>) -> gtk::Entry {
+    let entry = gtk::Entry::builder().activates_default(true).build();
+    entry.set_placeholder_text(placeholder.as_deref());
+    entry
+}
+
+fn choice(values: &[&str]) -> gtk::DropDown {
+    gtk::DropDown::builder()
+        .model(&gtk::StringList::new(values))
+        .valign(gtk::Align::Center)
+        .build()
+}
+
+fn switch() -> gtk::Switch {
+    gtk::Switch::builder()
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Center)
+        .build()
+}
+
+/// A button that chooses a path for the field before it: a button of its
+/// own, so that the keyboard and the screen reader reach it.
+fn chooser(icon: &str, tooltip: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .icon_name(icon)
+        .tooltip_text(tooltip)
+        .valign(gtk::Align::Center)
+        .build()
+}
+
+/// A field with something after it, shown and hidden together: a button
+/// joined to it, or a short note below it that stays in sight.
+fn beside(field: &impl IsA<gtk::Widget>, after: &impl IsA<gtk::Widget>, joined: bool) -> gtk::Box {
+    // A button is joined at the end, a note goes below.
+    let line = if joined {
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        line.add_css_class("linked");
+        line
+    } else {
+        gtk::Box::new(gtk::Orientation::Vertical, 2)
+    };
+    line.append(field);
+    line.append(after);
+    field
+        .bind_property("visible", &line, "visible")
+        .sync_create()
+        .build();
+    // The screen reader reads the note with the field.
+    if !joined {
+        let field: &gtk::Widget = field.upcast_ref();
+        let note: &gtk::Widget = after.upcast_ref();
+        field.update_relation(&[gtk::accessible::Relation::DescribedBy(&[note.upcast_ref()])]);
+    }
+    line
+}
+
+/// A note below a field.
+fn note(text: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .wrap(true)
+        // Wrapped, not wider than this: it sets no width of its own.
+        .max_width_chars(30)
+        .xalign(0.0)
+        .hexpand(true)
+        .css_classes(["dim-label", "form-note"])
+        .build()
+}
+
+/// A block with a frame, as the basic settings and the tabs have it.
+fn block(child: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let block = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .css_classes(["dialog-block"])
+        .build();
+    block.append(child);
+    block
+}
+
+pub struct NewSessionDialog {
+    dialog: adw::Dialog,
+    tiles: Vec<gtk::ToggleButton>,
+    /// "Basic SSH settings" and so on.
+    basic_heading: gtk::Label,
+    /// FTP with or without encryption.
+    secure: gtk::Switch,
+    /// What the user should know about the kind.
+    kind_hint: gtk::Label,
+    /// The line of host and port, or the lines of a serial line.
+    basic_lines: gtk::Stack,
+    pages: adw::ViewStack,
+    /// The tabs, and what they hold, by their names.
+    tabs: RefCell<Vec<(&'static str, adw::ViewStackPage)>>,
+    /// The forms of the tabs, which arrange their fields.
+    forms: RefCell<Vec<Rc<Form>>>,
+    /// The label of each field, for the tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    labels: RefCell<Vec<(gtk::Widget, gtk::Widget)>>,
+    name: gtk::Entry,
+    host: gtk::Entry,
+    port: gtk::Entry,
+    /// The user is written only where this is ticked.
+    specify_user: gtk::CheckButton,
+    user: gtk::Entry,
+    domain: gtk::Entry,
+    folder: gtk::Entry,
+    icon: gtk::DropDown,
+    key_file: gtk::Entry,
+    key_choose: gtk::Button,
+    jump: gtk::Entry,
+    /// RDP and VNC: an SSH gateway, a session or a host with port and user.
+    gateway: [gtk::Entry; 4],
+    keepalive: gtk::Entry,
+    command: gtk::Entry,
+    x11: gtk::Switch,
+    agent: gtk::Switch,
+    follow_folder: gtk::Switch,
+    /// As the settings say, on, off.
+    server_load: gtk::DropDown,
+    compression: gtk::Switch,
+    /// A ProxyCommand that the user wrote by hand: shown, never changed.
+    proxy: gtk::Label,
+    proxy_command: RefCell<String>,
+    /// What a recording holds.
+    recording_note: gtk::Label,
+    /// Port forwardings: the line to add one, and the list.
+    forwarding: gtk::Box,
+    forward_list: gtk::ListBox,
+    forward_kind: gtk::DropDown,
+    forward_listen: gtk::Entry,
+    forward_target: gtk::Entry,
+    forward_add: gtk::Button,
+    forwards: RefCell<Vec<(Tunnel, adw::ActionRow, gtk::Button)>>,
+    /// The look of the terminal; an empty font is the one of the settings.
+    font_box: gtk::Box,
+    font: gtk::FontDialogButton,
+    font_reset: gtk::Button,
+    /// "As in the settings" while no font of its own is chosen.
+    font_state: gtk::Label,
+    own_font: RefCell<String>,
+    /// While a font is put into the button, which is no choice of the user.
+    showing_font: Cell<bool>,
+    /// While a session is put into the fields: no focus moves.
+    filling: Cell<bool>,
+    colors: gtk::DropDown,
+    record_to: gtk::Entry,
+    record_choose: gtk::Button,
+    comment: gtk::Entry,
+    /// The session that is changed, if it is not a new one.
+    editing: Option<Target>,
+    clipboard: gtk::DropDown,
+    decode: gtk::DropDown,
+    /// A serial line.
+    device: gtk::Entry,
+    baud: gtk::DropDown,
+    data_bits: gtk::DropDown,
+    parity: gtk::DropDown,
+    stop_bits: gtk::DropDown,
+    flow: gtk::DropDown,
+    favorite: gtk::Switch,
+    /// Only to look at it; it belongs to the window that shows it.
+    confirm: glib::WeakRef<adw::AlertDialog>,
+    error: gtk::Label,
+    save: gtk::Button,
+    cancel: gtk::Button,
+    saving: Cell<bool>,
+    on_saved: RefCell<Option<OnSaved>>,
+}
+
+impl NewSessionDialog {
+    pub fn new(on_saved: impl FnOnce(Saved) + 'static) -> Rc<Self> {
+        Self::build(None, on_saved)
+    }
+
+    /// The dialog for a session that exists, with what it says now.
+    pub fn edit(
+        target: Target,
+        session: &NewSession,
+        on_saved: impl FnOnce(Saved) + 'static,
+    ) -> Rc<Self> {
+        let this = Self::build(Some(target), on_saved);
+        this.show(session);
+        for tile in &this.tiles {
+            tile.set_sensitive(false);
+        }
+        this.secure.set_sensitive(false);
+        this
+    }
+
+    fn build(editing: Option<Target>, on_saved: impl FnOnce(Saved) + 'static) -> Rc<Self> {
+        let optional = || Some(gettext("Optional"));
+        let save = widgets::button(crate::icons::CHECK, &gettext("_OK"));
+        save.add_css_class("suggested-action");
+        let cancel = widgets::button(crate::icons::CLOSE, &gettext("_Cancel"));
+        let header = adw::HeaderBar::builder()
+            .show_start_title_buttons(false)
+            .show_end_title_buttons(false)
+            .build();
+        let tiles: Vec<gtk::ToggleButton> = tile_texts()
+            .iter()
+            .zip(TILE_ICONS)
+            .map(|((text, tooltip), icon)| tile(icon, text, tooltip))
+            .collect();
+        for tile in &tiles[1..] {
+            tile.set_group(Some(&tiles[0]));
+        }
+        tiles[0].set_active(true);
+        let names = terminal_settings::color_names();
+        let colors: Vec<String> = std::iter::once(gettext("As in the settings"))
+            .chain(names)
+            .collect();
+        let colors: Vec<&str> = colors.iter().map(String::as_str).collect();
+        let symbols = symbol_names();
+        let symbols: Vec<&str> = symbols.iter().map(String::as_str).collect();
+        let icon = choice(&symbols);
+        icon.set_factory(Some(&widgets::with_icons(&SYMBOLS)));
+        let font = gtk::FontDialogButton::builder()
+            .dialog(&terminal_settings::font_dialog())
+            .font_desc(&pango::FontDescription::from_string(TERMINAL_FONT))
+            .valign(gtk::Align::Center)
+            .build();
+        // A symbol only: the line of the font is the widest field of the
+        // forms, and all fields share its width.
+        let font_reset = gtk::Button::builder()
+            .icon_name(crate::icons::UNDO)
+            .tooltip_text(gettext("Default"))
+            .build();
+        font_reset.update_property(&[gtk::accessible::Property::Label(&gettext("Default"))]);
+        font_reset.set_valign(gtk::Align::Center);
+        let key_file = entry(optional());
+        key_file.set_hexpand(true);
+        let record_to = entry(Some(gettext("Optional, e.g. ~/recordings")));
+        record_to.set_hexpand(true);
+        let user = entry(None);
+        user.set_sensitive(false);
+        let port = entry(None);
+        port.set_hexpand(false);
+        port.set_width_chars(6);
+        port.set_max_width_chars(6);
+
+        let this = Rc::new(Self {
+            dialog: adw::Dialog::builder()
+                .title(if editing.is_some() {
+                    gettext("Edit Session")
+                } else {
+                    gettext("New Session")
+                })
+                .content_width(860)
+                .content_height(640)
+                .build(),
+            tiles,
+            basic_heading: gtk::Label::builder()
+                .xalign(0.0)
+                .css_classes(["dialog-block-heading"])
+                .build(),
+            secure: {
+                let secure = switch();
+                secure.set_active(true);
+                secure
+            },
+            kind_hint: gtk::Label::builder()
+                .wrap(true)
+                .xalign(0.0)
+                .hexpand(true)
+                .visible(false)
+                .max_width_chars(50)
+                .css_classes(["dim-label", "kind-hint"])
+                .build(),
+            basic_lines: gtk::Stack::builder()
+                .vhomogeneous(true)
+                .hhomogeneous(false)
+                .build(),
+            pages: adw::ViewStack::new(),
+            tabs: RefCell::default(),
+            forms: RefCell::default(),
+            labels: RefCell::default(),
+            name: entry(None),
+            host: entry(None),
+            port,
+            specify_user: gtk::CheckButton::builder()
+                .label(gettext("Specify _user"))
+                .use_underline(true)
+                .build(),
+            user,
+            domain: entry(optional()),
+            folder: entry(Some(gettext("Optional, e.g. Office/Floor 1"))),
+            icon,
+            key_file,
+            key_choose: chooser(crate::icons::FOLDER_OPEN, &gettext("Choose a file")),
+            jump: entry(Some(gettext("Optional, e.g. me@bastion"))),
+            gateway: [
+                entry(Some(gettext("Optional, e.g. bastion"))),
+                entry(optional()),
+                entry(optional()),
+                entry(optional()),
+            ],
+            keepalive: entry(Some(gettext("Optional, in seconds"))),
+            command: entry(optional()),
+            x11: switch(),
+            agent: switch(),
+            compression: switch(),
+            proxy: gtk::Label::builder()
+                .selectable(true)
+                .wrap(true)
+                .wrap_mode(pango::WrapMode::WordChar)
+                .xalign(0.0)
+                .use_markup(false)
+                .visible(false)
+                .build(),
+            proxy_command: RefCell::default(),
+            recording_note: gtk::Label::builder()
+                .label(gettext(
+                    "A recording holds what is typed and shown in the terminal as plain text.",
+                ))
+                .wrap(true)
+                .xalign(0.0)
+                .css_classes(["dim-label"])
+                .build(),
+            follow_folder: switch(),
+            server_load: choice(&[
+                &gettext("As in the settings"),
+                &gettext("On"),
+                &gettext("Off"),
+            ]),
+            forwarding: gtk::Box::new(gtk::Orientation::Vertical, 6),
+            forward_list: gtk::ListBox::builder()
+                .selection_mode(gtk::SelectionMode::None)
+                .visible(false)
+                .css_classes(["boxed-list"])
+                .build(),
+            forward_kind: gtk::DropDown::from_strings(&[
+                &gettext("Local port"),
+                &gettext("Port on the server"),
+                &gettext("SOCKS proxy"),
+            ]),
+            forward_listen: gtk::Entry::builder()
+                .placeholder_text(gettext("Port"))
+                .width_chars(6)
+                .build(),
+            forward_target: gtk::Entry::builder()
+                .placeholder_text(gettext("Target, host:port"))
+                .hexpand(true)
+                .build(),
+            forward_add: widgets::button(crate::icons::ADD, &gettext("Add")),
+            forwards: RefCell::default(),
+            font_box: gtk::Box::new(gtk::Orientation::Vertical, 2),
+            font,
+            font_reset,
+            font_state: gtk::Label::builder()
+                .css_classes(["dim-label", "form-note"])
+                .xalign(0.0)
+                .build(),
+            own_font: RefCell::default(),
+            showing_font: Cell::new(false),
+            filling: Cell::new(false),
+            colors: choice(&colors),
+            record_to,
+            record_choose: chooser(crate::icons::FOLDER_OPEN, &gettext("Choose a folder")),
+            comment: entry(optional()),
+            editing,
+            clipboard: choice(&[
+                &gettext("Both directions"),
+                &gettext("Only from the server"),
+                &gettext("Off"),
+            ]),
+            decode: choice(&[
+                &gettext("Automatic"),
+                &gettext("Graphics hardware (GPU)"),
+                &gettext("Processor (CPU)"),
+            ]),
+            device: entry(Some("/dev/ttyUSB0".to_owned())),
+            baud: choice(
+                &BAUD_RATES
+                    .map(|b| b.to_string())
+                    .each_ref()
+                    .map(String::as_str),
+            ),
+            data_bits: choice(&["8", "7", "6", "5"]),
+            parity: choice(&[&gettext("None"), &gettext("Even"), &gettext("Odd")]),
+            stop_bits: choice(&["1", "2"]),
+            flow: choice(&[
+                &gettext("None"),
+                &gettext("Hardware (RTS/CTS)"),
+                &gettext("Software (XON/XOFF)"),
+            ]),
+            confirm: glib::WeakRef::new(),
+            favorite: switch(),
+            error: gtk::Label::builder()
+                .wrap(true)
+                .xalign(0.0)
+                .visible(false)
+                .css_classes(["error"])
+                .build(),
+            save,
+            cancel,
+            saving: Cell::new(false),
+            on_saved: RefCell::new(Some(Box::new(on_saved))),
+        });
+        let this = Self::lay_out(this, &header);
+        this.connect();
+        this.check();
+        this
+    }
+
+    /// Puts the parts together: tiles, basic settings, tabs, buttons.
+    fn lay_out(this: Rc<Self>, header: &adw::HeaderBar) -> Rc<Self> {
+        let tiles = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(6)
+            .homogeneous(true)
+            .css_classes(["kind-tiles"])
+            .build();
+        for tile in &this.tiles {
+            tiles.append(tile);
+        }
+        let remember = |field: &gtk::Widget, label: &gtk::Widget| {
+            this.labels
+                .borrow_mut()
+                .push((field.clone(), label.clone()));
+        };
+
+        // The basic settings: one line, two for a serial line. A field that
+        // the kind does not have goes with its label.
+        let pair = |label: &gtk::Widget, field: &gtk::Widget| {
+            let pair = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            pair.append(label);
+            pair.append(field);
+            pair.set_hexpand(field.hexpands());
+            field
+                .bind_property("visible", &pair, "visible")
+                .sync_create()
+                .build();
+            remember(field, label);
+            pair
+        };
+        let labelled =
+            |text: String, field: &gtk::Widget| pair(form::label(&text, field).upcast_ref(), field);
+        this.host.set_hexpand(true);
+        this.user.set_hexpand(true);
+        this.domain.set_hexpand(true);
+        this.device.set_hexpand(true);
+        let first = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        // At the top of the room of the serial lines, the fields not
+        // stretched to it.
+        first.set_valign(gtk::Align::Start);
+        first.append(&labelled(gettext("_Host"), this.host.upcast_ref()));
+        first.append(&pair(
+            this.specify_user.upcast_ref(),
+            this.user.upcast_ref(),
+        ));
+        first.append(&labelled(gettext("_Domain"), this.domain.upcast_ref()));
+        first.append(&labelled(gettext("_Port"), this.port.upcast_ref()));
+        first.append(&labelled(
+            gettext("Encrypted (FTPS)"),
+            this.secure.upcast_ref(),
+        ));
+        // The serial line: device and line settings in two lines of three,
+        // in columns.
+        let serial = gtk::Grid::builder()
+            .column_spacing(12)
+            .row_spacing(8)
+            .build();
+        let fields = [
+            (gettext("De_vice"), this.device.upcast_ref::<gtk::Widget>()),
+            (gettext("Speed (baud)"), this.baud.upcast_ref()),
+            (gettext("Data bits"), this.data_bits.upcast_ref()),
+            (gettext("Parity"), this.parity.upcast_ref()),
+            (gettext("Stop bits"), this.stop_bits.upcast_ref()),
+            (gettext("Flow control"), this.flow.upcast_ref()),
+        ];
+        for (index, (text, field)) in (0i32..).zip(fields) {
+            let label = form::label(&text, field);
+            // Parity shares its column with the device: as wide as its
+            // values, not as the device.
+            if index == 3 {
+                field.set_halign(gtk::Align::Start);
+            }
+            let (column, row) = (index % 3 * 2, index / 3);
+            serial.attach(&label, column, row, 1, 1);
+            serial.attach(field, column + 1, row, 1, 1);
+            remember(field, label.upcast_ref());
+        }
+        // One of the two, always at the height of the serial line, so that
+        // nothing below moves when the kind changes.
+        // The stack measures only what a kind shows: the room of the two
+        // serial lines is kept by hand, from the height of a field once
+        // the style of the window applies (any field: they are all alike).
+        let field = this.name.downgrade();
+        this.basic_lines.connect_map(move |stack| {
+            if let Some(field) = field.upgrade() {
+                let (_, height, _, _) = field.measure(gtk::Orientation::Vertical, -1);
+                stack.set_size_request(-1, height * 2 + 8);
+            }
+        });
+        this.basic_lines.add_named(&first, Some(HOST_LINE));
+        this.basic_lines.add_named(&serial, Some(SERIAL_LINES));
+        // The heading, and beside it what the user should know about the
+        // kind: no line of its own that would push the rest down.
+        let heading = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        heading.append(&this.basic_heading);
+        heading.append(&this.kind_hint);
+        let basic = block(&heading);
+        basic.append(&this.basic_lines);
+        this.show_serial(&Serial::default());
+
+        // The tabs: two columns, each label before its field.
+        let add = |form: &Rc<Form>, text: String, field: &gtk::Widget| {
+            let label = form.add(&text, field);
+            remember(field, label.upcast_ref());
+            label
+        };
+        // A field with a button or a note after it: the label names the
+        // field itself, also for the screen reader.
+        let add_beside = |form: &Rc<Form>, text: String, field: &gtk::Widget, line: gtk::Box| {
+            let notes = line.orientation() == gtk::Orientation::Vertical;
+            let label = add(form, text, line.upcast_ref());
+            label.set_mnemonic_widget(Some(field));
+            // Level with the field, not with the field and its note.
+            if notes {
+                label.set_valign(gtk::Align::Start);
+                let class = if field.is::<gtk::Switch>() {
+                    "over-switch"
+                } else {
+                    "wide"
+                };
+                label.add_css_class(class);
+            }
+            remember(field, label.upcast_ref());
+        };
+        // All forms share the width of their labels, so that the fields of
+        // every tab begin at the same place.
+        let labels = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+        let fields = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+        let advanced = Form::new(&labels, &fields);
+        add_beside(
+            &advanced,
+            gettext("Key file"),
+            this.key_file.upcast_ref(),
+            beside(&this.key_file, &this.key_choose, true),
+        );
+        add(&advanced, gettext("Keepalive"), this.keepalive.upcast_ref());
+        add(
+            &advanced,
+            gettext("Command at login"),
+            this.command.upcast_ref(),
+        );
+        add(&advanced, gettext("Forward X11"), this.x11.upcast_ref());
+        // What a switch means stays in sight, the warning about the agent
+        // above all.
+        add_beside(
+            &advanced,
+            gettext("Forward the agent"),
+            this.agent.upcast_ref(),
+            beside(
+                &this.agent,
+                &note(&gettext("Only for servers that you trust")),
+                false,
+            ),
+        );
+        add_beside(
+            &advanced,
+            gettext("Compression"),
+            this.compression.upcast_ref(),
+            beside(
+                &this.compression,
+                &note(&gettext("For slow connections")),
+                false,
+            ),
+        );
+        add_beside(
+            &advanced,
+            gettext("Follow terminal folder"),
+            this.follow_folder.upcast_ref(),
+            beside(
+                &this.follow_folder,
+                &note(&gettext("Needs the shell integration of the server")),
+                false,
+            ),
+        );
+        add_beside(
+            &advanced,
+            gettext("Server load"),
+            this.server_load.upcast_ref(),
+            beside(
+                &this.server_load,
+                &note(&gettext("Reads /proc and df over the shared connection")),
+                false,
+            ),
+        );
+        add(&advanced, gettext("Clipboard"), this.clipboard.upcast_ref());
+        add(&advanced, gettext("Decoding"), this.decode.upcast_ref());
+
+        // The font and its reset in one line, below it whether it is the
+        // one of the settings: a note as under the other fields.
+        let font_line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        this.font.set_hexpand(true);
+        font_line.append(&this.font);
+        font_line.append(&this.font_reset);
+        this.font_box.append(&font_line);
+        this.font_box.append(&this.font_state);
+        let terminal = Form::new(&labels, &fields);
+        let font = add(&terminal, gettext("Font"), this.font_box.upcast_ref());
+        font.set_valign(gtk::Align::Start);
+        font.add_css_class("wide");
+        add(&terminal, gettext("Colors"), this.colors.upcast_ref());
+        add_beside(
+            &terminal,
+            gettext("Record into folder"),
+            this.record_to.upcast_ref(),
+            beside(&this.record_to, &this.record_choose, true),
+        );
+        terminal.add_wide(None, &this.recording_note);
+
+        let line = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(6)
+            .css_classes(["forward-add"])
+            .build();
+        line.append(&this.forward_kind);
+        line.append(&this.forward_listen);
+        line.append(&this.forward_target);
+        line.append(&this.forward_add);
+        this.forwarding.append(&line);
+        this.forwarding.append(&this.forward_list);
+        let network = Form::new(&labels, &fields);
+        for (field, text) in this.gateway.iter().zip([
+            gettext("SSH session as gateway"),
+            gettext("Or gateway host"),
+            gettext("Gateway port"),
+            gettext("Gateway user"),
+        ]) {
+            add(&network, text, field.upcast_ref());
+        }
+        add(&network, gettext("Jump host"), this.jump.upcast_ref());
+        network.add_wide(Some(&gettext("ProxyCommand, set by hand")), &this.proxy);
+        network.add_wide(Some(&gettext("Port forwardings")), &this.forwarding);
+        let proxy_label = this.proxy.prev_sibling();
+        let forwarding_label = this.forwarding.prev_sibling();
+        if let (Some(proxy), Some(forwarding)) = (proxy_label, forwarding_label) {
+            // The command is plain text, without the inner space of a field.
+            proxy.remove_css_class("wide");
+            remember(this.proxy.upcast_ref(), &proxy);
+            remember(this.forwarding.upcast_ref(), &forwarding);
+        }
+
+        let bookmark = Form::new(&labels, &fields);
+        add(&bookmark, gettext("Name"), this.name.upcast_ref());
+        add(&bookmark, gettext("Folder"), this.folder.upcast_ref());
+        add(&bookmark, gettext("Comment"), this.comment.upcast_ref());
+        add(&bookmark, gettext("Symbol"), this.icon.upcast_ref());
+        add(&bookmark, gettext("Favorite"), this.favorite.upcast_ref());
+
+        let mut tabs = Vec::new();
+        for (name, title, icon, content) in [
+            (
+                ADVANCED,
+                gettext("Advanced"),
+                crate::icons::SLIDERS,
+                &advanced,
+            ),
+            (
+                TERMINAL,
+                gettext("Terminal"),
+                crate::icons::TERMINAL,
+                &terminal,
+            ),
+            (
+                NETWORK,
+                gettext("Network"),
+                crate::icons::WORKGROUP,
+                &network,
+            ),
+            (
+                BOOKMARK,
+                gettext("Bookmark"),
+                crate::icons::BOOKMARK,
+                &bookmark,
+            ),
+        ] {
+            let page =
+                this.pages
+                    .add_titled_with_icon(&block(content.widget()), Some(name), &title, icon);
+            tabs.push((name, page));
+        }
+        this.forms
+            .replace(vec![advanced, terminal, network, bookmark]);
+        // The name is needed first, and it is under the bookmark.
+        this.pages.set_visible_child_name(BOOKMARK);
+        let switcher = adw::ViewSwitcher::builder()
+            .stack(&this.pages)
+            .policy(adw::ViewSwitcherPolicy::Wide)
+            .build();
+
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .css_classes(["session-dialog"])
+            .build();
+        content.append(&tiles);
+        content.append(&basic);
+        content.append(&switcher);
+        // The tab in front fills the rest: no empty area below its block.
+        this.pages.set_vexpand(true);
+        content.append(&this.pages);
+        content.append(&this.error);
+        let buttons = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(12)
+            .halign(gtk::Align::Center)
+            .css_classes(["dialog-buttons"])
+            .build();
+        buttons.append(&this.save);
+        buttons.append(&this.cancel);
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(header);
+        view.add_bottom_bar(&buttons);
+        // For windows that are lower than the form.
+        let scrolled = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&content)
+            .build();
+        view.set_content(Some(&scrolled));
+        this.dialog.set_child(Some(&view));
+        this.dialog.set_default_widget(Some(&this.save));
+        this.dialog.set_focus(Some(&this.host));
+        // The check box names the field of the user.
+        this.user
+            .update_relation(&[gtk::accessible::Relation::LabelledBy(&[this
+                .specify_user
+                .upcast_ref()])]);
+        this.tabs.replace(tabs);
+        this
+    }
+
+    fn connect(self: &Rc<Self>) {
+        let this = self;
+        let weak = Rc::downgrade(this);
+        let typed = move || {
+            if let Some(this) = weak.upgrade() {
+                this.check_forward();
+            }
+        };
+        this.forward_listen.connect_changed({
+            let typed = typed.clone();
+            move |_| typed()
+        });
+        this.forward_target.connect_changed({
+            let typed = typed.clone();
+            move |_| typed()
+        });
+        this.forward_kind.connect_selected_notify(move |_| typed());
+        let weak = Rc::downgrade(this);
+        let add_typed = move || {
+            if let Some(this) = weak.upgrade() {
+                this.add_typed_forward();
+            }
+        };
+        this.forward_add.connect_clicked({
+            let add_typed = add_typed.clone();
+            move |_| add_typed()
+        });
+        this.forward_listen.connect_activate({
+            let add_typed = add_typed.clone();
+            move |_| add_typed()
+        });
+        this.forward_target.connect_activate(move |_| add_typed());
+        this.check_forward();
+
+        let dialog = this.dialog.downgrade();
+        this.cancel.connect_clicked(move |_| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
+        });
+        let weak = Rc::downgrade(this);
+        let check = move || {
+            if let Some(this) = weak.upgrade() {
+                this.check();
+            }
+        };
+        for row in this
+            .entries()
+            .into_iter()
+            .chain([&this.record_to, &this.comment])
+            .chain(&this.gateway)
+        {
+            let check = check.clone();
+            row.connect_changed(move |_| check());
+        }
+        for row in this.serial_rows() {
+            let check = check.clone();
+            row.connect_selected_notify(move |_| check());
+        }
+        for tile in &this.tiles {
+            let check = check.clone();
+            tile.connect_toggled(move |tile| {
+                if tile.is_active() {
+                    check();
+                }
+            });
+        }
+        this.secure.connect_active_notify(move |_| check());
+        let weak = Rc::downgrade(this);
+        this.font.connect_font_desc_notify(move |button| {
+            let Some(this) = weak.upgrade() else { return };
+            if this.showing_font.get() {
+                return;
+            }
+            let font = button.font_desc().map(|font| font.to_string());
+            this.own_font.replace(font.unwrap_or_default());
+            this.show_font_state();
+        });
+        let weak = Rc::downgrade(this);
+        this.font_reset.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.set_font("");
+            }
+        });
+        let weak = Rc::downgrade(this);
+        this.record_choose.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.choose_record_folder();
+            }
+        });
+        let weak = Rc::downgrade(this);
+        this.key_choose.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.choose_key();
+            }
+        });
+        let weak = Rc::downgrade(this);
+        this.specify_user.connect_toggled(move |specify| {
+            let Some(this) = weak.upgrade() else { return };
+            this.user.set_sensitive(specify.is_active());
+            // Ticked by hand, also with Alt+U: on to the field.
+            if specify.is_active() && !this.filling.get() {
+                this.user.grab_focus();
+            }
+            this.check();
+        });
+        // The button keeps the state alive until the dialog is closed.
+        let keep = Rc::new(RefCell::new(Some(this.clone())));
+        let state = keep.clone();
+        this.save.connect_clicked(move |_| {
+            let this = state.borrow().clone();
+            if let Some(this) = this {
+                this.submit();
+            }
+        });
+        this.dialog.connect_closed(move |_| {
+            keep.take();
+        });
+    }
+
+    /// The font of the terminal, empty for the one of the settings.
+    fn set_font(&self, font: &str) {
+        self.own_font.replace(font.to_owned());
+        self.showing_font.set(true);
+        let shown = if font.is_empty() { TERMINAL_FONT } else { font };
+        self.font
+            .set_font_desc(&pango::FontDescription::from_string(shown));
+        self.showing_font.set(false);
+        self.show_font_state();
+    }
+
+    fn show_font_state(&self) {
+        let own = !self.own_font.borrow().is_empty();
+        let text = if own {
+            String::new()
+        } else {
+            gettext("As in the settings")
+        };
+        self.font_state.set_label(&text);
+        self.font_reset.set_sensitive(own && !self.saving.get());
+    }
+
+    /// The kind of the chosen tile.
+    fn kind(&self) -> Kind {
+        let index = self.tiles.iter().position(|tile| tile.is_active());
+        match TILES[index.unwrap_or(0)] {
+            Kind::Ftps if !self.secure.is_active() => Kind::Ftp,
+            kind => kind,
+        }
+    }
+
+    fn set_kind(&self, kind: Kind) {
+        let tile = if kind == Kind::Ftp { Kind::Ftps } else { kind };
+        let index = TILES.iter().position(|k| *k == tile).unwrap_or(0);
+        self.tiles[index].set_active(true);
+        if matches!(kind, Kind::Ftp | Kind::Ftps) {
+            self.secure.set_active(kind == Kind::Ftps);
+        }
+    }
+
+    fn tab(&self, name: &str) -> Option<adw::ViewStackPage> {
+        let tabs = self.tabs.borrow();
+        tabs.iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, page)| page.clone())
+    }
+
+    fn show_tab(&self, name: &str, shown: bool) {
+        if let Some(page) = self.tab(name) {
+            page.set_visible(shown);
+            page.child().set_visible(shown);
+        }
+    }
+
+    /// Asks for the folder of the recordings.
+    fn choose_record_folder(self: &Rc<Self>) {
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Choose a Folder for Recordings"))
+            .initial_folder(&gio::File::for_path(paths().home()))
+            .modal(true)
+            .build();
+        let weak = Rc::downgrade(self);
+        let parent = self.dialog.root().and_downcast::<gtk::Window>();
+        dialog.select_folder(parent.as_ref(), gio::Cancellable::NONE, move |chosen| {
+            let path = chosen.ok().and_then(|file| file.path());
+            let text = path
+                .as_deref()
+                .and_then(|path| folder_text(path, &paths().home()));
+            if let (Some(this), Some(text)) = (weak.upgrade(), text) {
+                this.record_to.set_text(&text);
+            }
+        });
+    }
+
+    /// Where a new session goes, if the user does not say otherwise.
+    pub fn set_folder(&self, folder: &str) {
+        self.folder.set_text(folder);
+    }
+
+    pub fn present(&self, parent: &impl IsA<gtk::Widget>) {
+        self.dialog.present(Some(parent));
+    }
+
+    fn serial_rows(&self) -> [&gtk::DropDown; 5] {
+        [
+            &self.baud,
+            &self.data_bits,
+            &self.parity,
+            &self.stop_bits,
+            &self.flow,
+        ]
+    }
+
+    fn show_serial(&self, serial: &Serial) {
+        let at = |found: Option<usize>| found.and_then(|i| u32::try_from(i).ok()).unwrap_or(0);
+        self.device.set_text(&serial.device);
+        let baud = BAUD_RATES.iter().position(|b| *b == serial.baud);
+        let baud = baud.or_else(|| BAUD_RATES.iter().position(|b| *b == DEFAULT_BAUD));
+        self.baud.set_selected(at(baud));
+        let bits = DATA_BITS.iter().position(|b| *b == serial.data_bits);
+        self.data_bits.set_selected(at(bits));
+        self.parity
+            .set_selected(at(Parity::ALL.iter().position(|p| *p == serial.parity)));
+        let stop = STOP_BITS.iter().position(|b| *b == serial.stop_bits);
+        self.stop_bits.set_selected(at(stop));
+        self.flow
+            .set_selected(at(Flow::ALL.iter().position(|f| *f == serial.flow)));
+    }
+
+    fn serial(&self) -> Serial {
+        let pick = |row: &gtk::DropDown| row.selected() as usize;
+        Serial {
+            device: self.device.text().trim().to_owned(),
+            baud: BAUD_RATES
+                .get(pick(&self.baud))
+                .copied()
+                .unwrap_or(DEFAULT_BAUD),
+            data_bits: DATA_BITS.get(pick(&self.data_bits)).copied().unwrap_or(8),
+            parity: Parity::ALL
+                .get(pick(&self.parity))
+                .copied()
+                .unwrap_or_default(),
+            stop_bits: STOP_BITS.get(pick(&self.stop_bits)).copied().unwrap_or(1),
+            flow: Flow::ALL.get(pick(&self.flow)).copied().unwrap_or_default(),
+        }
+    }
+
+    fn entries(&self) -> [&gtk::Entry; 11] {
+        [
+            &self.device,
+            &self.name,
+            &self.host,
+            &self.port,
+            &self.user,
+            &self.domain,
+            &self.folder,
+            &self.key_file,
+            &self.jump,
+            &self.keepalive,
+            &self.command,
+        ]
+    }
+
+    fn forward_kind(&self) -> tunnels::Kind {
+        let kinds = tunnels::Kind::ALL;
+        let chosen = kinds.get(self.forward_kind.selected() as usize);
+        chosen.copied().unwrap_or(tunnels::Kind::Local)
+    }
+
+    fn typed_forward(&self) -> Option<Tunnel> {
+        let (listen, target) = (self.forward_listen.text(), self.forward_target.text());
+        let tunnel = Tunnel::parse(self.forward_kind(), &listen, &target).ok()?;
+        // Two cannot listen on the same port.
+        let taken = self
+            .forwards
+            .borrow()
+            .iter()
+            .any(|(t, ..)| t.collides(&tunnel));
+        (!taken).then_some(tunnel)
+    }
+
+    fn check_forward(&self) {
+        let dynamic = self.forward_kind() == tunnels::Kind::Dynamic;
+        self.forward_target.set_visible(!dynamic);
+        let busy = self.saving.get();
+        self.forward_add
+            .set_sensitive(!busy && self.typed_forward().is_some());
+    }
+
+    fn add_typed_forward(self: &Rc<Self>) {
+        if !self.forward_add.is_sensitive() {
+            return;
+        }
+        let Some(tunnel) = self.typed_forward() else {
+            return;
+        };
+        self.add_forward(tunnel);
+        self.forward_listen.set_text("");
+        self.forward_target.set_text("");
+    }
+
+    fn add_forward(self: &Rc<Self>, tunnel: Tunnel) {
+        let row = adw::ActionRow::builder()
+            .title(forwards::describe(&tunnel))
+            .use_markup(false)
+            .build();
+        let remove = widgets::button(crate::icons::REMOVE, &gettext("Remove"));
+        remove.set_valign(gtk::Align::Center);
+        remove.add_css_class("flat");
+        row.add_suffix(&remove);
+        let weak = Rc::downgrade(self);
+        let which = tunnel.clone();
+        remove.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.remove_forward(&which);
+            }
+        });
+        self.forward_list.append(&row);
+        self.forwards.borrow_mut().push((tunnel, row, remove));
+        self.count_forwards();
+    }
+
+    fn remove_forward(&self, tunnel: &Tunnel) {
+        if self.saving.get() {
+            return;
+        }
+        let mut forwards = self.forwards.borrow_mut();
+        if let Some(index) = forwards.iter().position(|(t, ..)| t == tunnel) {
+            let (_, row, _) = forwards.remove(index);
+            self.forward_list.remove(&row);
+        }
+        drop(forwards);
+        self.count_forwards();
+        self.check_forward();
+    }
+
+    /// An empty list is not shown: the line to add one says enough.
+    fn count_forwards(&self) {
+        let count = self.forwards.borrow().len();
+        self.forward_list.set_visible(count > 0);
+    }
+
+    /// Asks for the key file, starting in ~/.ssh.
+    fn choose_key(self: &Rc<Self>) {
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Choose a Key File"))
+            .initial_folder(&gio::File::for_path(paths().home().join(".ssh")))
+            .modal(true)
+            .build();
+        let weak = Rc::downgrade(self);
+        let parent = self.dialog.root().and_downcast::<gtk::Window>();
+        dialog.open(parent.as_ref(), gio::Cancellable::NONE, move |chosen| {
+            let path = chosen.ok().and_then(|file| file.path());
+            // A name that is no text cannot be written into the file as it is.
+            let path = path.as_deref().and_then(|path| path.to_str().map(key_path));
+            if let (Some(this), Some(path)) = (weak.upgrade(), path) {
+                this.key_file.set_text(&path);
+            }
+        });
+    }
+
+    /// Puts a session into the fields.
+    fn show(self: &Rc<Self>, session: &NewSession) {
+        self.filling.set(true);
+        self.set_kind(session.kind);
+        self.show_serial(&session.serial);
+        self.name.set_text(&session.name);
+        self.host.set_text(&session.host);
+        self.port.set_text(&session.port);
+        self.user.set_text(&session.user);
+        self.specify_user.set_active(!session.user.is_empty());
+        self.domain.set_text(&session.domain);
+        self.folder.set_text(&session.folder);
+        let mode = CLIP_MODES.iter().position(|m| *m == session.clipboard);
+        self.clipboard
+            .set_selected(mode.and_then(|m| u32::try_from(m).ok()).unwrap_or(0));
+        let decode = Decode::ALL.iter().position(|d| *d == session.decode);
+        self.decode
+            .set_selected(decode.and_then(|d| u32::try_from(d).ok()).unwrap_or(0));
+        self.favorite.set_active(session.favorite);
+        let ssh = &session.ssh;
+        self.key_file.set_text(&ssh.key_file);
+        self.jump.set_text(&ssh.jump);
+        for (row, value) in self.gateway.iter().zip(&session.gateway) {
+            row.set_text(value);
+        }
+        self.keepalive.set_text(&ssh.keepalive);
+        self.command.set_text(&ssh.command);
+        self.x11.set_active(ssh.x11);
+        self.agent.set_active(ssh.agent);
+        let old: Vec<Tunnel> = self
+            .forwards
+            .borrow()
+            .iter()
+            .map(|(t, ..)| t.clone())
+            .collect();
+        for tunnel in &old {
+            self.remove_forward(tunnel);
+        }
+        for tunnel in &ssh.forwards {
+            self.add_forward(tunnel.clone());
+        }
+        let extras = &session.extras;
+        let symbol = extras
+            .icon
+            .and_then(|icon| Icon::ALL.iter().position(|i| *i == icon))
+            .map_or(0, |index| index + 1);
+        self.icon.set_selected(u32::try_from(symbol).unwrap_or(0));
+        self.follow_folder.set_active(extras.follow_folder);
+        self.server_load.set_selected(match extras.server_load {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        });
+        self.set_font(&extras.terminal_font);
+        let colors = extras
+            .terminal_colors
+            .and_then(|colors| TerminalColors::ALL.iter().position(|c| *c == colors))
+            .map_or(0, |index| index + 1);
+        self.colors.set_selected(u32::try_from(colors).unwrap_or(0));
+        self.record_to.set_text(&extras.record_to);
+        self.comment.set_text(&extras.comment);
+        // What is set is shown.
+        self.compression.set_active(ssh.compression);
+        self.proxy_command.replace(ssh.proxy_command.clone());
+        self.proxy.set_label(&ssh.proxy_command);
+        self.proxy.set_visible(!ssh.proxy_command.is_empty());
+        let plain = SshOptions {
+            jump: ssh.jump.clone(),
+            forwards: ssh.forwards.clone(),
+            proxy_command: ssh.proxy_command.clone(),
+            ..SshOptions::default()
+        };
+        let rdp = session.kind == Kind::Rdp
+            && (session.clipboard != ClipMode::default() || session.decode != Decode::default());
+        let terminal = !extras.terminal_font.is_empty()
+            || extras.terminal_colors.is_some()
+            || !extras.record_to.is_empty();
+        let wanted = [
+            (
+                ADVANCED,
+                *ssh != plain || extras.follow_folder || extras.server_load.is_some() || rdp,
+            ),
+            (NETWORK, *ssh != SshOptions::default()),
+            (TERMINAL, terminal),
+        ];
+        self.check();
+        // The first tab with something set that this kind has.
+        let shown = |name: &str| self.tab(name).is_some_and(|page| page.is_visible());
+        let tab = wanted
+            .iter()
+            .find(|(name, set)| *set && shown(name))
+            .map_or(BOOKMARK, |(name, _)| name);
+        self.pages.set_visible_child_name(tab);
+        // A serial line has no host to start in.
+        if session.kind == Kind::Serial {
+            self.dialog.set_focus(Some(&self.device));
+        }
+        self.filling.set(false);
+    }
+
+    fn input(&self) -> NewSession {
+        let text = |row: &gtk::Entry| row.text().trim().to_owned();
+        let kind = self.kind();
+        // What a kind does not show is not part of its session.
+        let shown = |row: &gtk::Entry, yes: bool| if yes { text(row) } else { String::new() };
+        let serial = kind == Kind::Serial;
+        let ssh = kind == Kind::Ssh;
+        let terminal = matches!(kind, Kind::Ssh | Kind::Telnet | Kind::Serial);
+        let colors = (self.colors.selected() as usize).checked_sub(1);
+        let symbol = (self.icon.selected() as usize).checked_sub(1);
+        NewSession {
+            kind,
+            name: text(&self.name),
+            host: shown(&self.host, !serial),
+            port: shown(&self.port, !serial),
+            user: shown(
+                &self.user,
+                self.specify_user.is_active()
+                    && matches!(
+                        kind,
+                        Kind::Ssh | Kind::Rdp | Kind::Sftp | Kind::Ftp | Kind::Ftps
+                    ),
+            ),
+            domain: shown(&self.domain, kind == Kind::Rdp),
+            serial: if serial {
+                self.serial()
+            } else {
+                Serial::default()
+            },
+            folder: text(&self.folder),
+            favorite: self.favorite.is_active(),
+            clipboard: CLIP_MODES
+                .get(self.clipboard.selected() as usize)
+                .copied()
+                .unwrap_or(ClipMode::Off),
+            decode: Decode::ALL
+                .get(self.decode.selected() as usize)
+                .copied()
+                .unwrap_or_default(),
+            gateway: if matches!(kind, Kind::Rdp | Kind::Vnc) {
+                self.gateway.each_ref().map(text)
+            } else {
+                Default::default()
+            },
+            ssh: if ssh {
+                SshOptions {
+                    key_file: text(&self.key_file),
+                    jump: text(&self.jump),
+                    x11: self.x11.is_active(),
+                    agent: self.agent.is_active(),
+                    command: text(&self.command),
+                    keepalive: text(&self.keepalive),
+                    compression: self.compression.is_active(),
+                    proxy_command: self.proxy_command.borrow().clone(),
+                    forwards: self
+                        .forwards
+                        .borrow()
+                        .iter()
+                        .map(|(t, ..)| t.clone())
+                        .collect(),
+                }
+            } else {
+                SshOptions::default()
+            },
+            extras: Extras {
+                icon: symbol.and_then(|index| Icon::ALL.get(index).copied()),
+                follow_folder: ssh && self.follow_folder.is_active(),
+                server_load: match self.server_load.selected() {
+                    1 if ssh => Some(true),
+                    2 if ssh => Some(false),
+                    _ => None,
+                },
+                terminal_font: if terminal {
+                    self.own_font.borrow().clone()
+                } else {
+                    String::new()
+                },
+                terminal_colors: colors
+                    .and_then(|index| TerminalColors::ALL.get(index).copied())
+                    .filter(|_| terminal),
+                record_to: shown(&self.record_to, terminal),
+                comment: self.comment.text().trim().to_owned(),
+            },
+        }
+    }
+
+    /// Shows what the kind needs, and marks the first field with a problem,
+    /// but not one that is still empty.
+    fn check(&self) {
+        let input = self.input();
+        let kind = input.kind;
+        let rdp = kind == Kind::Rdp;
+        let ssh = kind == Kind::Ssh;
+        let serial = kind == Kind::Serial;
+        self.secure
+            .set_visible(matches!(kind, Kind::Ftp | Kind::Ftps));
+        self.domain.set_visible(rdp);
+        self.clipboard.set_visible(rdp);
+        self.decode.set_visible(rdp);
+        self.host.set_visible(!serial);
+        self.port.set_visible(!serial);
+        self.user.set_visible(matches!(
+            kind,
+            Kind::Ssh | Kind::Rdp | Kind::Sftp | Kind::Ftp | Kind::Ftps
+        ));
+        self.device.set_visible(serial);
+        for row in self.serial_rows() {
+            row.set_visible(serial);
+        }
+        for row in [&self.key_file, &self.keepalive, &self.command] {
+            row.set_visible(ssh);
+        }
+        for row in [
+            &self.x11,
+            &self.agent,
+            &self.compression,
+            &self.follow_folder,
+        ] {
+            row.set_visible(ssh);
+        }
+        self.server_load.set_visible(ssh);
+        self.proxy
+            .set_visible(ssh && !self.proxy_command.borrow().is_empty());
+        self.show_tab(ADVANCED, ssh || rdp);
+        self.show_tab(
+            TERMINAL,
+            matches!(kind, Kind::Ssh | Kind::Telnet | Kind::Serial),
+        );
+        let desktop = matches!(kind, Kind::Rdp | Kind::Vnc);
+        for row in &self.gateway {
+            row.set_visible(desktop);
+        }
+        self.jump.set_visible(ssh);
+        self.forwarding.set_visible(ssh);
+        // Not for RDP and VNC, whose gateway rows stay hidden but keep what
+        // the file says: the test of the tabs of each kind asserts them
+        // without "Network" (decision 255).
+        self.show_tab(NETWORK, ssh);
+        // A tab that went away leaves the one of the bookmark.
+        let selected = self.pages.visible_child_name();
+        let gone = selected.is_some_and(|name| !self.tab(&name).is_some_and(|p| p.is_visible()));
+        if gone {
+            self.pages.set_visible_child_name(BOOKMARK);
+        }
+        let hint = match kind {
+            Kind::Vnc => {
+                gettext("VNC is usually not encrypted. Use it through an SSH tunnel where you can.")
+            }
+            Kind::Ftp => gettext("Without encryption, FTP sends the password as plain text."),
+            Kind::Telnet => gettext("Telnet is not encrypted."),
+            _ => String::new(),
+        };
+        self.kind_hint.set_visible(!hint.is_empty());
+        self.kind_hint.set_label(&hint);
+        let heading = match kind {
+            Kind::Ssh => gettext("Basic SSH settings"),
+            Kind::Sftp => gettext("Basic SFTP settings"),
+            Kind::Ftp | Kind::Ftps => gettext("Basic FTP settings"),
+            Kind::Rdp => gettext("Basic RDP settings"),
+            Kind::Vnc => gettext("Basic VNC settings"),
+            Kind::Telnet => gettext("Basic Telnet settings"),
+            Kind::Serial => gettext("Basic serial line settings"),
+        };
+        self.basic_heading.set_label(&heading);
+        self.basic_lines
+            .set_visible_child_name(if serial { SERIAL_LINES } else { HOST_LINE });
+        // The port that is used when none is given.
+        let port = match kind {
+            Kind::Ssh | Kind::Sftp => "22",
+            Kind::Ftp | Kind::Ftps => "21",
+            Kind::Rdp => "3389",
+            Kind::Vnc => "5900",
+            Kind::Telnet => "23",
+            Kind::Serial => "",
+        };
+        self.port.set_placeholder_text(Some(port));
+
+        let problem = input.problem();
+        for row in self
+            .entries()
+            .into_iter()
+            .chain([&self.record_to, &self.comment])
+            .chain(&self.gateway)
+        {
+            row.remove_css_class("error");
+        }
+        let hint = match problem {
+            Some(Field::Name) if ssh => {
+                gettext("The name may only contain letters, digits, dots, dashes and underscores.")
+            }
+            Some(Field::Name) => gettext("The name cannot be used."),
+            Some(Field::Host) => gettext("The host is not valid."),
+            Some(Field::Port) => gettext("The port must be a number from 1 to 65535."),
+            Some(Field::User) => gettext("The user contains characters that cannot be used."),
+            Some(Field::Domain) => gettext("The domain cannot be used."),
+            Some(Field::Folder) => gettext("The folder cannot be used."),
+            Some(Field::KeyFile) => gettext("The key file cannot be used."),
+            Some(Field::Jump) => gettext("The jump host is not valid."),
+            Some(Field::JumpWithProxy) => {
+                gettext("A jump host cannot be set next to the ProxyCommand that was set by hand.")
+            }
+            Some(Field::Command) => gettext("The command cannot be used."),
+            Some(Field::Keepalive) => {
+                gettext("The keepalive must be a number of seconds from 1 to 86400.")
+            }
+            Some(Field::Device) => gettext("The device must be a path such as /dev/ttyUSB0."),
+            Some(Field::TerminalFont) => gettext("The font cannot be used."),
+            Some(Field::RecordTo) => gettext("The folder for recordings must start with / or ~/."),
+            Some(Field::Comment) => {
+                gettext("The comment must be one line of at most 500 characters.")
+            }
+            Some(Field::Gateway) => gettext(
+                "The SSH gateway is not valid: give the name of an SSH session, or a host with an optional port and user.",
+            ),
+            None => String::new(),
+        };
+        let row = problem.and_then(|field| match field {
+            Field::Name => Some(&self.name),
+            Field::Host => Some(&self.host),
+            Field::Port => Some(&self.port),
+            Field::User => Some(&self.user),
+            Field::Domain => Some(&self.domain),
+            Field::Folder => Some(&self.folder),
+            Field::KeyFile => Some(&self.key_file),
+            Field::Jump | Field::JumpWithProxy => Some(&self.jump),
+            Field::Command => Some(&self.command),
+            Field::Keepalive => Some(&self.keepalive),
+            Field::Device => Some(&self.device),
+            Field::RecordTo => Some(&self.record_to),
+            Field::Comment => Some(&self.comment),
+            // The session if one is typed, else the host.
+            Field::Gateway => self.gateway[..2].iter().find(|r| !r.text().is_empty()),
+            // Chosen, not typed: there is nothing empty to spare.
+            Field::TerminalFont => None,
+        });
+        let marked = row.filter(|row| !row.text().is_empty());
+        if let Some(row) = marked {
+            row.add_css_class("error");
+        }
+        // Without a host nothing can be reached: marked from the start.
+        if !serial && self.host.text().trim().is_empty() {
+            self.host.add_css_class("error");
+        }
+        self.error.set_label(&hint);
+        self.error
+            .set_visible(marked.is_some() || problem == Some(Field::TerminalFont));
+        self.save
+            .set_sensitive(problem.is_none() && !self.saving.get());
+    }
+
+    /// While saving, the dialog stays, so that the outcome can be shown.
+    fn set_busy(&self, busy: bool) {
+        self.saving.set(busy);
+        self.dialog.set_can_close(!busy);
+        self.cancel.set_sensitive(!busy);
+        // Not insensitive: one of the entries has the focus.
+        for row in self.entries().into_iter().chain(&self.gateway) {
+            row.set_editable(!busy);
+        }
+        self.record_to.set_editable(!busy);
+        self.comment.set_editable(!busy);
+        self.record_choose.set_sensitive(!busy);
+        self.key_choose.set_sensitive(!busy);
+        self.specify_user.set_sensitive(!busy);
+        let new = self.editing.is_none();
+        for tile in &self.tiles {
+            tile.set_sensitive(!busy && new);
+        }
+        self.secure.set_sensitive(!busy && new);
+        for row in [&self.clipboard, &self.decode, &self.colors, &self.icon] {
+            row.set_sensitive(!busy);
+        }
+        for row in self.serial_rows() {
+            row.set_sensitive(!busy);
+        }
+        for row in [
+            &self.favorite,
+            &self.x11,
+            &self.agent,
+            &self.compression,
+            &self.follow_folder,
+        ] {
+            row.set_sensitive(!busy);
+        }
+        self.server_load.set_sensitive(!busy);
+        self.font.set_sensitive(!busy);
+        self.show_font_state();
+        self.check_forward();
+        self.check();
+    }
+
+    fn submit(self: &Rc<Self>) {
+        let input = self.input();
+        if input.problem().is_some() || self.saving.replace(true) {
+            return;
+        }
+        self.set_busy(true);
+        self.save(input, None);
+    }
+
+    fn save(self: &Rc<Self>, input: NewSession, confirmed: Option<Include>) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let home = paths().home();
+            let config_dir = paths().config();
+            let session = input.clone();
+            let editing = this.editing.clone();
+            let saved = gio::spawn_blocking(move || match editing {
+                None => store::save(&home, &config_dir, &session, confirmed.as_ref()),
+                Some(target) => manage::update(&home, &config_dir, &target, &session).map(|()| {
+                    Outcome::Saved(Saved {
+                        file: std::path::PathBuf::new(),
+                        backup: None,
+                    })
+                }),
+            });
+            let saved = saved.await;
+            match saved.unwrap_or_else(|_| Err(gettext("The session could not be saved."))) {
+                Ok(Outcome::Saved(saved)) => {
+                    this.set_busy(false);
+                    let done = this.on_saved.take();
+                    this.dialog.close();
+                    if let Some(done) = done {
+                        done(saved);
+                    }
+                }
+                Ok(Outcome::Confirm(include)) => this.ask(input, include),
+                Err(reason) => {
+                    this.set_busy(false);
+                    this.error.set_label(&reason);
+                    this.error.set_visible(true);
+                }
+            }
+        });
+    }
+
+    /// Shows the change of ~/.ssh/config. Without consent nothing is written, and
+    /// the input stays.
+    fn ask(self: &Rc<Self>, input: NewSession, include: Include) {
+        let dialog = include_question(&include);
+        let this = self.clone();
+        let question = Cell::new(Some((input, include)));
+        dialog.connect_response(None, move |_, response| {
+            let Some((input, include)) = question.take() else {
+                return;
+            };
+            this.confirm.set(None);
+            if response == "add" {
+                this.save(input, Some(include));
+            } else {
+                this.set_busy(false);
+            }
+        });
+        self.confirm.set(Some(&dialog));
+        dialog.present(Some(&self.dialog));
+    }
+}
+
+/// Asks before ~/.ssh/config gets the Include line: answered with "add" or
+/// "cancel".
+pub fn include_question(include: &Include) -> adw::AlertDialog {
+    {
+        let body = match &include.backup {
+            Some(_) => gettext(
+                "So that ssh knows the sessions created here, Lotse adds one line at the top of {config}:\n\n{line}\n\nThe rest of the file stays as it is. A copy is made first:\n\n{backup}",
+            ),
+            None => gettext(
+                "So that ssh knows the sessions created here, Lotse creates {config} with one line:\n\n{line}\n\nThere is no file yet, so there is nothing to back up.",
+            ),
+        };
+        let backup = include.backup.as_ref().map(|b| b.display().to_string());
+        let config = include.config.display().to_string();
+        let backup = backup.unwrap_or_default();
+        let body = fill(
+            &body,
+            &[
+                ("{line}", include.line),
+                ("{config}", &config),
+                ("{backup}", &backup),
+            ],
+        );
+        let dialog = adw::AlertDialog::builder()
+            .heading(gettext("Change the SSH Configuration?"))
+            .body(body)
+            .build();
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("add", &gettext("_Add Line"));
+        dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog
+    }
+}
+
+/// A chosen folder as it is written down: below the home folder with "~/".
+/// A name that is no text cannot be written into the file.
+fn folder_text(path: &std::path::Path, home: &std::path::Path) -> Option<String> {
+    match path.strip_prefix(home) {
+        Ok(rest) if !rest.as_os_str().is_empty() => Some(format!("~/{}", rest.to_str()?)),
+        _ => path.to_str().map(str::to_owned),
+    }
+}
+
+/// A chosen path as ssh wants it: a percent sign would start a token.
+fn key_path(path: &str) -> String {
+    path.replace('%', "%%")
+}
+
+/// Fills in placeholders, but not those that a value happens to contain.
+fn fill(text: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if let Some((key, value)) = values.iter().find(|(key, _)| rest.starts_with(key)) {
+            out.push_str(value);
+            rest = &rest[key.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+impl NewSessionDialog {
+    pub fn fill(self: &Rc<Self>, session: &NewSession) {
+        self.show(session);
+    }
+
+    pub fn shown(&self) -> NewSession {
+        self.input()
+    }
+
+    pub fn title(&self) -> String {
+        self.dialog.title().to_string()
+    }
+
+    /// Whether the tab with the further options of ssh is shown, and whether
+    /// it is the one in front.
+    pub fn more_shown(&self) -> (bool, bool) {
+        let tab = self.tab(ADVANCED).expect("tab");
+        let front = self.pages.visible_child_name().as_deref() == Some(ADVANCED);
+        (tab.is_visible(), front)
+    }
+
+    pub fn kind_can_change(&self) -> bool {
+        self.tiles.iter().any(|tile| tile.is_sensitive()) || self.secure.is_sensitive()
+    }
+
+    /// The text of the tiles, of the tabs that are shown, and the tab in
+    /// front.
+    pub fn tabs_shown(&self) -> (Vec<String>, Vec<String>, String) {
+        let tiles = self
+            .tiles
+            .iter()
+            .filter_map(|tile| {
+                let content = tile.child()?;
+                let label = content.last_child().and_downcast::<gtk::Label>()?;
+                Some(label.label().to_string())
+            })
+            .collect();
+        let tabs = self
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|(_, page)| page.is_visible())
+            .map(|(_, page)| page.title().map(|t| t.to_string()).unwrap_or_default())
+            .collect();
+        let front = self.pages.visible_child_name().unwrap_or_default();
+        (tiles, tabs, front.to_string())
+    }
+
+    /// The symbols of the tiles, in their order.
+    pub fn tile_icons(&self) -> Vec<String> {
+        let image = |tile: &gtk::ToggleButton| {
+            let content = tile.child()?;
+            let image = content.first_child().and_downcast::<gtk::Image>()?;
+            image.icon_name().map(String::from)
+        };
+        self.tiles.iter().filter_map(image).collect()
+    }
+
+    /// Which tile is pressed, by its text.
+    pub fn chosen_tile(&self) -> Option<String> {
+        let index = self.tiles.iter().position(|tile| tile.is_active())?;
+        Some(tile_texts()[index].0.clone())
+    }
+
+    pub fn press_tile(&self, index: usize) {
+        self.tiles[index].set_active(true);
+    }
+
+    /// As a click does: the tile gets the focus as well.
+    pub fn click_tile(&self, index: usize) {
+        self.tiles[index].grab_focus();
+        self.tiles[index].set_active(true);
+    }
+
+    pub fn set_encrypted(&self, on: bool) {
+        self.secure.set_active(on);
+    }
+
+    /// The ProxyCommand that is shown, if any.
+    pub fn proxy_shown(&self) -> Option<String> {
+        let shown = self.proxy.is_visible();
+        shown.then(|| self.proxy.label().to_string())
+    }
+
+    pub fn recording_note(&self) -> String {
+        self.recording_note.label().to_string()
+    }
+
+    pub fn hint_text(&self) -> Option<String> {
+        self.kind_hint
+            .get_visible()
+            .then(|| self.kind_hint.label().to_string())
+    }
+
+    pub fn button_texts(&self) -> (String, String) {
+        let text = |button: &gtk::Button| {
+            let content = button.child().and_downcast::<adw::ButtonContent>();
+            content.map(|c| c.label().to_string()).unwrap_or_default()
+        };
+        (text(&self.cancel), text(&self.save))
+    }
+
+    pub fn choose_font(&self, font: &str) {
+        self.font
+            .set_font_desc(&pango::FontDescription::from_string(font));
+    }
+
+    pub fn press_font_reset(&self) {
+        self.font_reset.emit_clicked();
+    }
+
+    pub fn type_forward(&self, kind: tunnels::Kind, listen: &str, target: &str) -> bool {
+        let index = tunnels::Kind::ALL.iter().position(|k| *k == kind);
+        self.forward_kind
+            .set_selected(index.and_then(|i| u32::try_from(i).ok()).unwrap_or(0));
+        self.forward_listen.set_text(listen);
+        self.forward_target.set_text(target);
+        let possible = self.forward_add.is_sensitive();
+        self.forward_add.emit_clicked();
+        possible
+    }
+
+    pub fn forward_titles(&self) -> Vec<String> {
+        let forwards = self.forwards.borrow();
+        forwards
+            .iter()
+            .map(|(_, row, _)| row.title().to_string())
+            .collect()
+    }
+
+    pub fn press_remove_forward(&self, index: usize) {
+        let button = self.forwards.borrow()[index].2.clone();
+        button.emit_clicked();
+    }
+
+    /// Whether the rows of the SSH gateway and of the jump host are set to
+    /// be shown, whether or not their tab is.
+    pub fn network_rows(&self) -> (bool, bool) {
+        (
+            self.gateway.iter().all(|row| row.get_visible()),
+            self.jump.get_visible(),
+        )
+    }
+
+    pub fn can_save(&self) -> bool {
+        self.save.is_sensitive()
+    }
+
+    pub fn can_close(&self) -> bool {
+        self.dialog.can_close()
+    }
+
+    pub fn press_save(&self) {
+        self.save.emit_clicked();
+    }
+
+    pub fn error_text(&self) -> Option<String> {
+        self.error
+            .get_visible()
+            .then(|| self.error.label().to_string())
+    }
+
+    pub fn question(&self) -> Option<adw::AlertDialog> {
+        self.confirm.upgrade()
+    }
+
+    pub fn clipboard_shown(&self) -> bool {
+        self.clipboard.get_visible()
+    }
+
+    /// The labels of the text and choice fields that are shown, in a fixed
+    /// order: name, host, port, user, domain, folder, the serial line, then
+    /// key file, jump host, keepalive and command.
+    pub fn rows_shown(&self) -> Vec<String> {
+        let entries = self.entries();
+        let combos = self.serial_rows();
+        let widget = |w: &gtk::Widget| w.clone();
+        let fields = entries[1..7]
+            .iter()
+            .map(|e| widget(e.upcast_ref()))
+            .chain([widget(entries[0].upcast_ref())])
+            .chain(combos.iter().map(|c| widget(c.upcast_ref())))
+            .chain(entries[7..].iter().map(|e| widget(e.upcast_ref())));
+        // Shown where the field and everything around it is.
+        let visible = |field: &gtk::Widget| {
+            let mut at = Some(field.clone());
+            while let Some(widget) = at {
+                if !widget.is_visible() {
+                    return false;
+                }
+                at = widget.parent();
+            }
+            true
+        };
+        let labels = self.labels.borrow();
+        let text = |field: &gtk::Widget| {
+            let (_, label) = labels.iter().find(|(f, _)| f == field)?;
+            let text = match label.downcast_ref::<gtk::CheckButton>() {
+                Some(check) => check.label().map(|l| l.to_string()),
+                None => label
+                    .downcast_ref::<gtk::Label>()
+                    .map(|l| l.label().to_string()),
+            };
+            text.map(|t| t.replace('_', ""))
+        };
+        fields
+            .filter(visible)
+            .map(|field| text(&field).unwrap_or_else(|| "<no label>".to_owned()))
+            .collect()
+    }
+
+    /// Ticks "Specify user" and types the user, as one does; `None` takes
+    /// the tick away and leaves the text.
+    pub fn type_user(&self, user: Option<&str>) {
+        self.specify_user.set_active(user.is_some());
+        if let Some(user) = user {
+            self.user.set_text(user);
+        }
+    }
+
+    /// Whether the host field is marked, and where each field of the tab in
+    /// front is: its label, column and line.
+    pub fn layout(&self) -> (bool, Vec<(String, i32, i32)>) {
+        let marked = self.host.has_css_class("error");
+        let front = self.pages.visible_child_name().unwrap_or_default();
+        let index = [ADVANCED, TERMINAL, NETWORK, BOOKMARK]
+            .iter()
+            .position(|name| *name == front.as_str());
+        let forms = self.forms.borrow();
+        let fields = index
+            .and_then(|index| forms.get(index))
+            .map(|form| {
+                form.shown()
+                    .into_iter()
+                    .filter_map(|(text, field)| {
+                        let (column, row) = form.position(&field)?;
+                        Some((text.replace('_', ""), column, row))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        (marked, fields)
+    }
+
+    /// The size the dialog asks for, and the order of its buttons.
+    pub fn size_and_buttons(&self) -> ((i32, i32), Vec<String>) {
+        let size = (self.dialog.content_width(), self.dialog.content_height());
+        let mut texts = Vec::new();
+        let mut at = self.save.parent().and_then(|row| row.first_child());
+        while let Some(button) = at {
+            if let Some(text) = button.downcast_ref::<gtk::Button>().and_then(widgets::text) {
+                texts.push(text);
+            }
+            at = button.next_sibling();
+        }
+        (size, texts)
+    }
+
+    /// Whether the buttons to choose a key file and a folder for recordings
+    /// can take the focus, as the keyboard needs.
+    pub fn choosers_focusable(&self) -> bool {
+        [&self.key_choose, &self.record_choose]
+            .iter()
+            .all(|button| button.is_focusable() && button.can_focus() && button.is_sensitive())
+    }
+
+    /// Alt+U: the mnemonic of "Specify user". Whether the field of the user
+    /// has the focus then.
+    pub fn press_specify_user_key(&self) -> bool {
+        self.specify_user.mnemonic_activate(false);
+        self.has_focus(self.user.upcast_ref())
+    }
+
+    /// Whether the focus is in a field: an entry gives it to its text inside.
+    fn has_focus(&self, field: &gtk::Widget) -> bool {
+        let focus = self.dialog.focus();
+        focus.is_some_and(|focus| focus == *field || focus.is_ancestor(field))
+    }
+
+    /// Whether the line of the host is shown, and the widget with the focus
+    /// is the device field.
+    pub fn serial_state(&self) -> (bool, bool) {
+        let device = self.has_focus(self.device.upcast_ref());
+        let line = self.basic_lines.visible_child_name();
+        (line.as_deref() == Some(HOST_LINE), device)
+    }
+
+    /// Heights: of the tabs, of a field, and of the room kept for the
+    /// lines of the basic settings.
+    pub fn heights(&self) -> (i32, i32, i32) {
+        let height = |widget: &gtk::Widget| widget.measure(gtk::Orientation::Vertical, -1).1;
+        let tabs = self.pages.prev_sibling().map_or(0, |tabs| height(&tabs));
+        let field = height(self.name.upcast_ref());
+        (tabs, field, self.basic_lines.size_request().1)
+    }
+
+    pub fn heading(&self) -> String {
+        self.basic_heading.label().to_string()
+    }
+
+    pub fn domain_shown(&self) -> bool {
+        self.domain.get_visible()
+    }
+
+    pub fn close(&self) {
+        self.dialog.force_close();
+    }
+
+    /// The names of the tabs that the chosen kind shows.
+    pub fn tab_names(&self) -> Vec<String> {
+        let pages = self.pages.pages();
+        (0..pages.n_items())
+            .filter_map(|n| pages.item(n).and_downcast::<adw::ViewStackPage>())
+            .filter(|page| page.is_visible())
+            .filter_map(|page| page.name().map(String::from))
+            .collect()
+    }
+
+    pub fn open_tab(&self, name: &str) {
+        self.pages.set_visible_child_name(name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_chosen_folder_is_written_below_home() {
+        use std::path::Path;
+        let home = Path::new("/home/me");
+        let text = |path: &str| super::folder_text(Path::new(path), home);
+        assert_eq!(text("/home/me/logs/a b").as_deref(), Some("~/logs/a b"));
+        assert_eq!(text("/home/me").as_deref(), Some("/home/me"));
+        assert_eq!(text("/home/meier").as_deref(), Some("/home/meier"));
+        assert_eq!(text("/var/log").as_deref(), Some("/var/log"));
+    }
+
+    #[test]
+    fn a_chosen_key_file_is_meant_literally() {
+        assert_eq!(super::key_path("/home/me/50%/id"), "/home/me/50%%/id");
+    }
+
+    #[test]
+    fn values_are_not_filled_in_again() {
+        let values = [("{a}", "x{b}\u{e4}"), ("{b}", "y")];
+        assert_eq!(
+            super::fill("{a} {b} {c} \u{fc}", &values),
+            "x{b}\u{e4} y {c} \u{fc}"
+        );
+    }
+}

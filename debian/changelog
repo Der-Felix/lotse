@@ -1,0 +1,82 @@
+lotse (1.2.1-1) trixie; urgency=medium
+
+  * New upstream version 1.2.1, a correction round.
+    - Every symbol Lotse names is its own and no longer depends on the
+      desktop's icon theme; fixes missing symbols in the file browser and the
+      missing-picture symbol at "Tunneling" under KDE Plasma with Breeze.
+    - Colored symbols for folders, file types and links in the file
+      browser; the theme's are used where it draws them in colors.
+    - File browser tools at 16 px with even spacing, locked ones visibly
+      dimmed; the button beside "Follow terminal folder" has its own
+      symbol and tooltip.
+    - Sizes shown as "2.2 K", "35 M".
+
+ -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Thu, 03 Dec 2026 09:15:42 +0100
+
+lotse (1.2.0-1) trixie; urgency=medium
+
+  * New upstream version 1.2.0, a layout round after the model of MobaXterm.
+    - A title bar of its own and a toolbar with large colored symbols, or a
+      compact one.
+    - A rail of vertical tabs (Sessions, Tools, Sftp) at the window edge;
+      the sidebar collapses; quick connect above the session tree.
+    - SFTP in the sidebar: colored tools, a path field, ".." first and
+      "Follow terminal folder" stored per session. A double click opens a
+      file with the desktop's program without running it and asks before
+      writing it back.
+    - Delete, new file, rename and permissions on the server, each after a
+      question; uploads replace files through a temporary file.
+    - Tabs: the start page tab with only a house symbol and a clearly
+      marked active tab; a notice framed with "#" in the terminal before
+      SSH connects (can be switched off).
+    - Status bar with fields for host, user, time and tunnels and, off by
+      default, the load of the server over the shared connection.
+    - The session dialog in two columns at a fixed size.
+
+ -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 23:50:04 +0100
+
+lotse (1.1.0-1) trixie; urgency=medium
+
+  * New upstream version 1.1.0, a design round without new protocols.
+    - A start page as the first tab, with quick connect and the sessions
+      opened last.
+    - A status bar for SSH tabs: ControlMaster state, host, port, user,
+      time connected and tunnels.
+    - Own symbols for the kinds of sessions and for folders, one row height
+      and one selection color for all lists.
+    - The file browser of an SSH tab in the sidebar; SFTP and FTP tabs with
+      two columns and a list of transfers.
+    - RDP and VNC through an SSH gateway.
+    - Import of sessions from MobaXterm; export and import of Lotse's own
+      sessions, folders and tunnels.
+    - A comment for each session.
+  * Build-Depends: add libgio-2.0-dev-bin (glib-compile-resources).
+  * Depends: add librsvg2-common for the SVG symbols.
+
+ -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 11:27:56 +0100
+
+lotse (1.0.0-1) trixie; urgency=medium
+
+  * New upstream version 1.0.0.
+    - Configuration files keep the user's comments and order when Lotse
+      writes them; errors are reported with file and line.
+    - Session tree menu to edit, duplicate, move and delete sessions and to
+      manage folders; SSH options in the "New session" dialog.
+    - Setting for the window buttons; buttons show a symbol and a text.
+    - Terminal: search, recording into a file, a question before pasting
+      several lines, color sets and font, "Connect again", a mark on tabs
+      with new output.
+    - MultiExec: input to several chosen terminals.
+    - Telnet, serial line and SFTP tabs.
+    - FTP and FTPS tabs.
+    - Tools menu, `lotse --connect` and an SSH key dialog.
+    - VNC tabs through libvncclient.
+  * Build-Depends: add libvncserver-dev.
+
+ -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 05:02:31 +0100
+
+lotse (0.1.0-1) trixie; urgency=medium
+
+  * Initial packaging, built with vendored crates.
+
+ -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Mon, 30 Nov 2026 06:40:31 +0100

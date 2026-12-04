@@ -1,0 +1,310 @@
+# Changelog
+
+All notable changes to Lotse are documented in this file. The format is based
+on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+No version has been published yet. Version 1.0.0 is built as a package from
+the branch m4-complete, version 1.1.0 from the branch m5-design and versions
+1.2.0 and 1.2.1 from the branch m6-layout; none has been tagged or uploaded.
+
+## [Unreleased]
+
+## [1.2.1] - 2026-12-03
+
+Correction round on the branch m6-layout, after a test under KDE Plasma with
+Breeze.
+
+### Fixed
+
+- Every symbol that Lotse names is its own drawing, compiled into the
+  program, and no longer depends on the icon theme of the desktop (those
+  that GTK draws itself, such as the window buttons, stay GTK's). Under KDE Plasma with
+  Breeze the rows of the file browser had no symbols and "Tunneling" showed
+  the picture for a missing symbol.
+- The button beside "Follow terminal folder" has its own symbol and the
+  tooltip "Go to the folder of the terminal now, once".
+
+### Changed
+
+- The file browser shows colored symbols for folders, file types and links
+  (a link with a small arrow). The theme's symbols of folders and files are
+  taken only where the theme draws them in colors.
+- The tools of the file browser are 16 pixels, evenly spaced; locked ones
+  are visibly dimmed.
+- Sizes are shown in steps of 1024 as "4 B", "2.2 K", "35 M", "2.1 G".
+
+## [1.2.0] - 2026-12-02
+
+Layout round on the branch m6-layout: the window is laid out after the model
+of MobaXterm, with Lotse's own colors, fonts and symbols.
+
+### Changed
+
+- A title bar of its own (window buttons as the desktop places them, app
+  icon and name) above a toolbar with Session, Tools, View, Split,
+  MultiExec, Tunneling, Settings and Help: symbols of 32 pixels in Lotse's
+  colors above their text, or compact with 16 pixels beside it
+  (`toolbar = "large" | "compact"` in `settings.toml`, also in "View").
+  Split and MultiExec show their state.
+- A rail at the left window edge with a double arrow that collapses and
+  expands the sidebar, and the vertical tabs Sessions, Tools and Sftp. Sftp
+  is there only while the selected tab is a connected SSH session, and is
+  chosen when the connection stands unless `sftp_sidebar_auto` is off.
+- Quick connect sits above the session tree; the row across the window is
+  gone. The tree has "User sessions" as its top node.
+- The file browser of the sidebar: small colored tool buttons, a path field
+  with a "Go" button, ".." as the first row, and "Follow terminal folder" as
+  a check box below the list, stored per session of Lotse.
+- An upload that replaces a file on the server (SFTP and FTP) writes a
+  hidden file next to it and renames it onto the old name only when it is
+  complete; a cancelled or broken-off upload leaves the old file as it was.
+  Where that is not possible, Lotse asks once before overwriting in place.
+- The active tab has a 3 pixel accent stripe; the start tab stays first.
+- The status bar of SSH and SFTP tabs shows host, user, connection time and
+  tunnels as fields of their own.
+- The session dialog has a fixed size of 860 x 640 pixels: tiles for the
+  kind, a framed block with the basic settings, and tabs with their fields
+  in two columns. Without a host "OK" cannot be pressed.
+- German texts say "Sitzung" and "Sie" throughout.
+
+### Added
+
+- "Help" lists the keyboard shortcuts and shows "About Lotse".
+- The tab Tools of the sidebar lists the tools.
+- A double click on a file in the sidebar downloads it into a private cache
+  folder and opens it with the program of the desktop, without running it;
+  when it is changed, Lotse asks before writing it back to the server.
+- Delete, new file, new folder, rename and permissions on the server, from
+  the toolbar of the file browser, a menu on the right mouse button and the
+  keys Delete and F2. Each asks first; deleting says that the server has no
+  trash and asks again for folders with content.
+- Before SSH connects, a notice framed with "#" in the terminal: target,
+  user, file browser, shared connection and jump hosts as `ssh -G` reports
+  them. `connection-notice = false` or the settings menu switches it off.
+- The load of the server in the status bar of SSH tabs (CPU, memory,
+  network, how full / is), read every 5 seconds over the shared connection
+  without changing anything on the server. Off by default; switched on with
+  `server-load = true`, the settings menu or per session.
+
+## [1.1.0] - 2026-12-02
+
+Design round on the branch m5-design: no new protocols, only the surface.
+
+### Changed
+
+- The sidebar follows the tab: it shows the files of an SSH tab once that is
+  connected, and the sessions for every other tab. "Sessions" chosen by hand
+  stays for its tab. Setting `sftp_sidebar_auto` (also in the settings menu)
+  switches this off. The SFTP button of the toolbar is gone.
+- The toolbar of the file browser has tooltips, clearer symbols, a home
+  button and "New folder"; "Follow terminal folder" is a toggle button.
+- SFTP and FTP tabs show two columns, this computer and the server, with
+  arrow buttons, drag and drop and double click between them, and a list of
+  the transfers at the bottom that can be folded away, with progress, speed
+  and a cancel button per transfer. The divider is kept in `settings.toml`.
+- The "New session" dialog has a row of tiles for the kind instead of a
+  drop-down, the basic settings below, and tabs Advanced, Terminal, Network
+  and Bookmark that show only where the kind needs them. "OK" and "Cancel"
+  sit at the bottom. The same dialog edits a session.
+
+### Added
+
+- Per session: a symbol for the tree, a terminal font and colors, a folder
+  that every tab of the session is recorded into, and for SSH that the file
+  browser follows the terminal folder from the start. Stored in the session's
+  own file (docs/FORMATS.md).
+- Import from MobaXterm (.mxtsessions, MobaXterm.ini): SSH with jump hosts
+  and RDP with SSH gateway, with a preview and a choice for names that are
+  taken; never passwords or keys.
+- Export and import of sessions, folders and tunnels in one readable file.
+- A comment for each session, shown in the tooltip of the tree.
+- RDP and VNC through an SSH gateway (an SSH session or a host): a forwarding
+  from a free local port over the shared connection, the RDP certificate
+  kept for the real desktop, failures of the gateway told apart.
+- A start page as the fixed first tab: quick connect, "New session", "Local
+  terminal", and the sessions opened last as tiles.
+- The status bar of SSH tabs shows the state of the ControlMaster, host,
+  port and user from the configuration, the time connected and the tunnels.
+- Lists share one row height and one hover and selection color, the
+  keyboard focus is framed, and empty lists (a folder, the tunnels, the
+  tree, recent sessions) show a symbol and a sentence.
+- Lotse's own colored symbols for the kinds of sessions in the tree, the tabs
+  and the session dialog, instead of text badges; a symbol of one's own per
+  session and per folder (Linux, Windows, database, web, network, container,
+  star). Folders in the tree and the file browser in the colors of the icon
+  theme, files with the symbol of their type. The toolbar shows symbol and
+  text on every button, all of one size.
+- SSH sessions: a switch for compression. A `ProxyCommand` written into the
+  session file by hand is shown in the dialog and kept as it is.
+
+## [1.0.0] - 2026-12-02
+
+Lotse runs on Linux and was developed on Debian 13. Most of it was tested only
+under Xvfb against test servers on 127.0.0.1; STATUS.md says what was not
+tested.
+
+### Added
+
+#### Window
+
+- GTK 4 window with a toolbar, a quick connect row, a sidebar, tabs and a
+  status bar. Dark by default, with "follow system" and light as settings.
+- Session tree in the sidebar with favorites and nested folders from
+  `~/.config/lotse/sessions.toml`, a filter, and optionally all hosts of
+  `~/.ssh/config`. A dot marks hosts with a connected tab.
+- Quick connect for `user@host:port`, `ssh://` and `rdp://` addresses, with
+  suggestions from the known hosts and profiles.
+- Tabs with protocol badges. Tabs can be reached and moved by keyboard and
+  reordered by dragging.
+- Split view: a second tab beside the selected one, side by side or one above
+  the other.
+- Keyboard shortcuts, all with Ctrl+Shift, so that other keys stay with the
+  programs in the terminal.
+- "New session" dialog for SSH and RDP sessions, with the SSH options key
+  file, jump host, X11 and agent forwarding, command at login, keepalive and
+  port forwardings.
+- Menu of the session tree: edit, duplicate, move and delete sessions; create,
+  rename and delete folders.
+- Configuration files keep their comments, order and formatting when Lotse
+  writes them; errors are reported with file and line (docs/FORMATS.md).
+- Setting for the window buttons; buttons show a symbol and a text.
+- German translation.
+
+#### Terminal
+
+- Search in the output of a terminal tab.
+- Recording of the output of a tab into a file.
+- A question before text with line breaks is pasted.
+- Color sets and font of the terminals as settings.
+- "Connect again" in an SSH tab whose session has ended.
+- A mark on tabs with new output.
+- MultiExec: typing and pasting go to several chosen terminals, with a band
+  and marks while it is on.
+
+#### SSH
+
+- SSH tabs that run the system `ssh` in a terminal, so that `~/.ssh/config`
+  applies unchanged. Local shell tabs.
+- Connection sharing (OpenSSH ControlMaster) with control sockets in
+  `$XDG_RUNTIME_DIR/lotse`: further tabs, SFTP and tunnels need no second
+  login.
+- Shared connections end with their last tab, with the program (also on
+  SIGINT, SIGTERM and SIGHUP), and at the next start after a crash.
+- SSH sessions created in Lotse are files in `~/.ssh/lotse_config.d/`.
+  `~/.ssh/config` is extended by one Include line, only after a confirmation
+  dialog that shows the line and the path of the backup.
+
+#### SFTP
+
+- SFTP browser in the sidebar for the SSH tab that is worked in, on the shared
+  connection of that tab. List with name, size and date, sorting, hidden
+  files, path field.
+- "Follow terminal folder" through the OSC 7 sequence of the remote shell, a
+  button to go there once, and a hint with a line for bash if the shell reports
+  nothing.
+- Upload and download of files and whole folders, with a queue, progress,
+  speed and cancel. Drag and drop from and to a file manager. A question
+  before a file is replaced. Modification times are kept.
+- Limits against a server that misleads: names must be plain, links inside
+  folders are not followed, sizes and depth are bounded, downloads go to a
+  hidden part file first.
+
+#### Tunnels
+
+- Local, remote and dynamic (SOCKS) port forwardings on the shared connection
+  of a running SSH session, started and stopped in a dialog.
+- Tunnels listen on the loopback address only.
+- Tunnels can be kept for a session in `~/.config/lotse/tunnels.toml` and, with
+  a switch per tunnel that is off by default, started with every connection.
+
+#### Telnet, serial and SFTP
+
+- Telnet and serial sessions as terminal tabs, run by Lotse itself; serial
+  lines with speed, data bits, parity, stop bits and flow control.
+- SFTP tabs that show only the files of a host.
+- All three in the "New session" dialog, in quick connect (`telnet://`,
+  `serial:`, `sftp://`) and as files in `~/.config/lotse/sessions.d/`.
+
+#### FTP and FTPS
+
+- FTP and FTPS (AUTH TLS) tabs with the file browser of SFTP and its
+  transfer queue; a warning before every FTP connection without encryption,
+  passwords only in the password store, unknown certificates accepted by
+  fingerprint.
+
+#### VNC
+
+- VNC tabs through libvncclient, each connection in a worker process of its
+  own: image, keyboard as keysyms, mouse and wheel, the server's size follows
+  the tab, clipboard text both ways, the password from the password store.
+  `vnc://host:port` in quick connect and "VNC" in the "New session" dialog.
+  Not encrypted: only the VNC password or no login, without TLS (TLS is
+  planned after 1.0); the README tells how to use it through an SSH tunnel.
+
+#### Tools
+
+- `lotse --connect NAME` opens a session by its name, also in the running
+  program; an unknown name ends with status 1.
+- A "Tools" menu: ping and port check for the selected session, all
+  sessions of the selected folder, and a dialog that makes an SSH key with
+  ssh-keygen, with the passphrase handed over through a pipe. Ping, port
+  check and "open all" are also in the menus of the rows of the session
+  tree.
+
+#### RDP
+
+- RDP tabs with FreeRDP 3, each connection in a worker process of its own. A
+  crash of a worker ends one tab.
+- Network Level Authentication only; TLS-only and classic RDP security are off.
+- Server certificates by trust on first use, stored in
+  `~/.config/lotse/rdp_known_hosts.toml`, with a warning when a certificate has
+  changed.
+- Passwords in the Secret Service through libsecret, on request, never in a
+  file.
+- Keyboard, mouse and wheel input, a keyboard layout derived from the local
+  one, dynamic resolution that follows the tab, scaling, fullscreen, "Send
+  Ctrl+Alt+Del" and forwarding of system shortcuts.
+- Clipboard for text and pictures in both directions, only while the image has
+  the focus, with a setting per profile: `both`, `from-server` or `off`.
+- Profiles as TOML files in `~/.config/lotse/rdp.d/`, shown in the session
+  tree. Typed `rdp://` addresses take over the strictest clipboard setting of
+  the profiles for the same host and port.
+- Redirections (RDS farms) go through the certificate check and a new login
+  every time.
+- Decoding setting per profile: `auto`, `gpu` or `cpu`. Hardware decoding
+  needs a FreeRDP built with VA-API, which Debian 13 does not have; that path
+  has never run.
+
+#### Packaging and delivery
+
+- Debian package for trixie, built offline with vendored crates; manual page,
+  desktop file, AppStream metainfo and icon.
+- `scripts/release.sh` (package, SHA256SUMS, detached signature) and
+  `scripts/apt-repo.sh` (reprepro repository with a DEB822 `.sources` file).
+  Signing and reprepro have not run yet.
+- CI definition for Linux (full build and tests), macOS and Windows (core
+  crate only). It has not run yet.
+- Documentation of the arm64 build and of what stands against building with
+  the crates packaged in Debian forky and sid (docs/PACKAGING.md).
+
+#### Structure
+
+- A core crate without GTK (`lotse-core`), checked for wasm32 to keep it free
+  of system-specific calls.
+- Platform code (paths, password store, ssh, terminal, RDP transport, signals,
+  translations) behind interfaces in `src/platform`, as preparation for macOS
+  and Windows. Neither system is ported; docs/PORTING.md has the research and
+  the plan.
+
+### Security
+
+- `~/.ssh/config` is never changed without consent, and then by one line, with
+  a backup.
+- An RDP password is given to NLA only, never to a server that has not been
+  checked, and is not reused after a redirection.
+- The RDP worker cannot shrink the shared pixel buffers (sealed memfds created
+  by the main process), cannot be attached with ptrace and leaves no core dump.
+  A worker that breaks the protocol is ended.
+- While an RDP image has the focus, the server can read text and pictures in
+  the local clipboard without anything being pasted. Profiles can restrict
+  this; see README.md.

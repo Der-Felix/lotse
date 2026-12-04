@@ -1,0 +1,56 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export CARGO_HOME = $(CURDIR)/debian/cargo_home
+export CARGO_NET_OFFLINE = true
+
+# dpkg-buildflags has no RUSTFLAGS in trixie. rustc builds PIE and full RELRO
+# by default; pass Debian's linker flags and hide the build path.
+DEB_LDFLAGS := $(shell DEB_BUILD_MAINT_OPTIONS=hardening=+all dpkg-buildflags --get LDFLAGS)
+export RUSTFLAGS = $(foreach f,$(DEB_LDFLAGS),-Clink-arg=$(f)) \
+ -Crelocation-model=pie -Crelro-level=full -Cforce-frame-pointers=yes \
+ --remap-path-prefix=$(CURDIR)=/usr/src/lotse
+# Debug information for lotse-dbgsym.
+export CARGO_PROFILE_RELEASE_DEBUG = 1
+# Drops code that is never called before the linker runs. Otherwise unused
+# wrappers of the gtk-rs crates keep libgdk_pixbuf-2.0 and libcairo-gobject as
+# NEEDED entries and as package dependencies; -Wl,--as-needed cannot remove
+# them, because the linker checks that before it discards unused sections.
+export CARGO_PROFILE_RELEASE_LTO = thin
+
+ifneq (,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+export CARGO_BUILD_JOBS = $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+endif
+
+%:
+	dh $@ --buildsystem=meson --builddirectory=debian/build
+
+override_dh_auto_configure:
+	@if ! cmp -s Cargo.lock vendor/.Cargo.lock; then \
+	  echo "######" >&2; \
+	  echo "###### vendor/ is missing or does not match Cargo.lock." >&2; \
+	  echo "###### Run scripts/vendor.sh once (needs network) and build again." >&2; \
+	  echo "######" >&2; \
+	  exit 1; \
+	fi
+	mkdir -p $(CARGO_HOME)
+	printf '%s\n' '[source.crates-io]' 'replace-with = "vendored-sources"' \
+	  '[source.vendored-sources]' 'directory = "$(CURDIR)/vendor"' \
+	  '[net]' 'offline = true' > $(CARGO_HOME)/config.toml
+	dh_auto_configure
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	dh_auto_test
+	LOTSE_LOCALEDIR=/usr/share/locale cargo test --locked --release \
+	  --target-dir debian/build/cargo
+endif
+
+override_dh_gencontrol:
+	dh_gencontrol -- -Vrust:Static-Built-Using="$$(dpkg-query -W -f'$${source:Package} (= $${source:Version})' rustc)"
+
+override_dh_clean:
+	dh_clean
+	rm -rf debian/cargo_home debian/build

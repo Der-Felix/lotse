@@ -1,0 +1,5 @@
+favorites = ["web1", "rds1"]
+
+[[folder]]
+name = "Databases"
+hosts = ["db1", "db2"]

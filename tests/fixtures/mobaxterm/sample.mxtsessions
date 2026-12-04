@@ -1,0 +1,10 @@
+[Bookmarks]
+SubRep=
+ImgNum=42
+GiteaPublic= #115#0%git.example.org%22%alice%%-1%0%%jump.example.org__PIPE__jump-dmz.example.org__PIPE__jump-wan.example.org%22__PIPE__22__PIPE__22%alice__PIPE__alice__PIPE__alice-wan%0%-1%0%%__PIPE____PIPE__%-1%-1%0%0%%1080%%0%0%1%%0%%%%0%-1%-1%0%%%0%#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%1%-1%0%#0#Gitea Server #-1
+RDS Host= #91#4%rds.example.org%3389%.\Administrator%0%0%0%0%-1%0%0%-1%%jump.example.org%22%alice%0%0%%-1%%-1%-1%0%-1%0%-1%0%0%0%0%#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%1%-1%0%#0#RDS Intern #-1
+
+[Bookmarks_1]
+SubRep=DMZ
+ImgNum=41
+NextcloudDMZ= #109#0%cloud.example.org%22%alice-dmz%%-1%0%apache2 -v%jump.example.org__PIPE__jump-dmz.example.org%22__PIPE__22%alice__PIPE__alice-dmz%0%-1%0%%__PIPE__%-1%-1%0%0%%1080%%0%0%1%%0%%%%0%-1%-1%0%%%0%#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%1%-1%0%#0#Cloud #-1

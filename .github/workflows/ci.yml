@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (Debian trixie)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: debian:trixie
+    steps:
+      # Rust 1.85 is the rustc of trixie; no rustup here.
+      - name: Install packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            appstream cargo debhelper desktop-file-utils freerdp3-dev gettext \
+            libadwaita-1-dev libgtk-4-dev libsecret-1-dev libvncserver-dev libvte-2.91-gtk4-dev \
+            libwinpr3-dev meson ninja-build pkgconf rustc \
+            rustfmt rust-clippy libstd-rust-dev-wasm32 \
+            build-essential dpkg-dev fakeroot lintian python3 git ca-certificates \
+            xvfb xauth dbus dbus-daemon gnome-keyring openssh-client openssh-server \
+            openssh-sftp-server openssl iproute2 procps winpr3-utils \
+            freerdp3-shadow-x11 x11-xserver-utils adwaita-icon-theme breeze-icon-theme \
+            librsvg2-common fonts-dejavu-core libgl1-mesa-dri
+          rustc --version | grep -F 'rustc 1.85.'
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The UI tests start an sshd for the calling user and are written for
+      # an ordinary user, so everything below runs as one ("as-ci"). The
+      # package build writes its results into the parent directory.
+      - name: Create the build user
+        run: |
+          useradd --create-home --shell /bin/sh ci
+          chown -R ci: "$GITHUB_WORKSPACE" "$(dirname "$GITHUB_WORKSPACE")"
+          printf '%s\n' '#!/bin/sh' 'exec runuser -u ci -- env HOME=/home/ci "$@"' > /usr/local/bin/as-ci
+          chmod 755 /usr/local/bin/as-ci
+
+      - name: cargo fmt
+        run: as-ci cargo fmt --all --check
+
+      - name: cargo clippy
+        run: as-ci cargo clippy --locked -- -D warnings
+
+      - name: cargo build
+        run: as-ci cargo build --locked
+
+      - name: cargo test
+        run: as-ci cargo test --locked --workspace
+
+      - name: UI tests
+        run: as-ci scripts/ui-test.sh
+
+      # Only if Debian ships the target for this rustc.
+      - name: Core check for wasm32
+        run: |
+          if [ -d "$(rustc --print sysroot)/lib/rustlib/wasm32-unknown-unknown" ]; then
+            as-ci cargo check --locked -p lotse-core --target wasm32-unknown-unknown
+          else
+            echo "wasm32-unknown-unknown is not installed, skipped"
+          fi
+
+      # vendor/ is not in git. The script also regenerates debian/copyright,
+      # which has to be the committed one.
+      - name: Vendor the crates
+        run: |
+          as-ci scripts/vendor.sh
+          as-ci git diff --exit-code -- debian/copyright
+
+      - name: Build the package
+        run: as-ci dpkg-buildpackage -us -uc -b
+
+      - name: lintian
+        run: as-ci sh -c 'lintian --fail-on error --info ../lotse_*.changes'
+
+      - name: Collect the package
+        run: mkdir -p artifacts && cp ../lotse_*.deb ../lotse_*.changes ../lotse_*.buildinfo artifacts/
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: lotse-deb
+          path: artifacts/
+          if-no-files-found: error
+
+  # The core only: the user interface is not ported yet (docs/PORTING.md).
+  # rustup is allowed on these two systems, pinned to 1.85.
+  macos:
+    name: macOS (core)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Rust 1.85
+        run: |
+          rustup toolchain install 1.85 --profile minimal --no-self-update
+          rustup default 1.85
+          rustc --version
+      - name: cargo check
+        run: cargo check --locked -p lotse-core
+      - name: cargo test
+        run: cargo test --locked -p lotse-core
+
+  windows:
+    name: Windows (core)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    # Expected to fail for now: core/src/files has no implementation for
+    # Windows and stops the build with a compile_error on purpose. The job
+    # shows when that changes, without making the whole run red.
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Rust 1.85
+        run: |
+          rustup toolchain install 1.85 --profile minimal --no-self-update
+          rustup default 1.85
+          rustc --version
+      - name: cargo check
+        run: cargo check --locked -p lotse-core
+      - name: cargo test
+        run: cargo test --locked -p lotse-core

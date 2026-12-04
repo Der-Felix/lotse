@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a house. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M3 8.2V15h4v-4h2v4h4V8.2L8 3.6z" fill="#8e5fd6"/>
+  <path d="M8 1 .6 7.7l1.12 1.12L8 3.1l6.28 5.72L15.4 7.7z" fill="#5a3596"/>
+</svg>

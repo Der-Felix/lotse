@@ -1,0 +1,38 @@
+//! What depends on the system. The rest of the program only uses what is
+//! exported here.
+
+pub mod rdp;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as system;
+
+#[cfg(not(target_os = "linux"))]
+compile_error!("Lotse has no platform code for this system yet, see docs/PORTING.md");
+
+pub use lotse_core::platform::Account;
+use lotse_core::platform::{Passwords, Paths};
+use lotse_core::ssh::Launcher;
+pub use system::i18n::bind_translations;
+pub use system::line::main as line_main;
+pub use system::signals::watch_end_signals;
+// Every system provides it for the tests of the window.
+#[cfg(test)]
+pub use system::terminal::tests::{
+    background, compose_text, font, press_key, select_text, terminal_has_focus, text, type_text,
+    unselect,
+};
+pub use system::terminal::{create_terminal, local_shell};
+
+pub fn paths() -> &'static dyn Paths {
+    &system::paths::LinuxPaths
+}
+
+pub fn passwords() -> &'static dyn Passwords {
+    &system::keyring::Keyring
+}
+
+pub fn ssh() -> &'static dyn Launcher {
+    &system::ssh::OpenSsh
+}
