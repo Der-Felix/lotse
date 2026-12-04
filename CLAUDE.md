@@ -82,9 +82,17 @@ ControlMaster fehlt; das entscheidet der Nutzer vor dem Windows-Port.
 - Bei offenen Fragen erst fragen, nicht annehmen und losbauen.
 - Vor groesseren Schritten einen Plan zeigen und auf Freigabe warten.
 - Code, Kommentare, Commit-Messages und UI-Quelltexte auf Englisch (gettext),
-  deutsche Uebersetzung in po/de.po. Antworten an mich auf Deutsch.
+  deutsche Uebersetzung in po/de.po. Die oeffentlichen Dokumente bleiben
+  englisch.
+- Sprache: Antworten und Berichte an mich immer auf Deutsch, auch nach einer
+  Verdichtung der Sitzung.
 - Vor jedem Commit: cargo fmt, cargo clippy -- -D warnings, cargo build.
 - Kleine Commits. Kein git push ohne Rueckfrage.
 - Kein sudo/apt selbst ausfuehren: fehlende Pakete nennen, ich installiere sie.
 - In Skripten und Terminal-Ausgaben keine Box-Zeichen, Rahmen immer mit ######.
 - Ehrlich sagen, was nicht getestet werden konnte (z. B. GUI ohne Display).
+- Aufraeumen: Geloescht wird nur, was in der laufenden Runde selbst angelegt
+  wurde, ueber eine ausdrueckliche Liste von Pfaden. Vor jedem Loeschen mit
+  Platzhalter (*, ?) die Treffer erst ausgeben und pruefen; passt ein Treffer
+  nicht zur Absicht, nicht loeschen. Ausserhalb von ~/.cache/lotse-nightly und
+  dem Repo wird nie geloescht.
