@@ -107,3 +107,6 @@ ControlMaster fehlt; das entscheidet der Nutzer vor dem Windows-Port.
   Platzhalter (*, ?) die Treffer erst ausgeben und pruefen; passt ein Treffer
   nicht zur Absicht, nicht loeschen. Ausserhalb von ~/.cache/lotse-nightly und
   dem Repo wird nie geloescht.
+- Proben: Vor einer Probe, die Quelldateien veraendert, den Arbeitsstand sichern
+  (Zwischencommit auf dem Arbeitsbranch oder Kopie). git checkout, git restore,
+  git reset --hard und git clean nie auf nicht committete Arbeit anwenden.
