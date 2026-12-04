@@ -1,0 +1,27 @@
+<html>
+<head>
+<title>MobaXterm sessions</title>
+<link rel="StyleSheet" href="dtree.css" type="text/css" />
+<script type="text/javascript" src="dtree.js"></script>
+</head>
+<body style="font-family: Verdana, Arial, Helvetica, sans-serif; font-size: 12px;">
+<br />
+This sample HTML web page contains a list of your MobaXterm sessions.<br />
+You can put this page on your intranet so that any user of your company will be able to click on one of these sessions and launch it directly.<br />
+You can also modify this web page by going to "C:\Users\demo\Downloads\" and edit the HTML code.<br /><br />
+Users must have an <u>installed</u> copy of MobaXterm on their computer in order for this to work correctly (portable version of MobaXterm will not work).<br />
+<br />
+<br />
+<div class="dtree">
+<p><a href="javascript: d.openAll();"><b>Expand</b></a>&nbsp;&nbsp;  |  &nbsp;&nbsp;<a href="javascript: d.closeAll();"><b>Collapse</b></a></p>
+<script type="text/javascript">
+		d = new dTree('d');
+		d.add(0,-1,'MobaXterm sessions');
+  d.add(1,0,'DMZ','','','','img/41.png','img/41.png');
+  d.add(2,1,'NextcloudDMZ','mobaxterm:NextcloudDMZ%3D%20%23109%230%25cloud%2Eexample%2Eorg%2522%25alice%2Ddmz%25%25%2D1%250%25apache2%20%2Dv%25jump%2Eexample%2Eorg%5F%5FPIPE%5F%5Fjump%2Ddmz%2Eexample%2Eorg%2522%5F%5FPIPE%5F%5F22%25alice%5F%5FPIPE%5F%5Falice%2Ddmz%250%25%2D1%250%25%25%5F%5FPIPE%5F%5F%25%2D1%25%2D1%250%250%25%251080%25%250%250%251%25%250%25%25%25%250%25%2D1%25%2D1%250%25%25%250%25%23MobaFont%2510%250%250%25%2D1%2515%25236%2C236%2C236%2530%2C30%2C30%25180%2C180%2C192%250%25%2D1%250%25%25xterm%25%2D1%250%25%5FStd%5FColors%5F0%5F%2580%2524%250%251%25%2D1%25%3Cnone%3E%25%250%251%25%2D1%250%25%230%23Cloud%20%23%2D1','','','img/109.png','img/109.png');
+  d.add(3,0,'GiteaPublic','mobaxterm:GiteaPublic%3D%20%23115%230%25git%2Eexample%2Eorg%2522%25alice%25%25%2D1%250%25%25jump%2Eexample%2Eorg%5F%5FPIPE%5F%5Fjump%2Ddmz%2Eexample%2Eorg%5F%5FPIPE%5F%5Fjump%2Dwan%2Eexample%2Eorg%2522%5F%5FPIPE%5F%5F22%5F%5FPIPE%5F%5F22%25alice%5F%5FPIPE%5F%5Falice%5F%5FPIPE%5F%5Falice%2Dwan%250%25%2D1%250%25%25%5F%5FPIPE%5F%5F%5F%5FPIPE%5F%5F%25%2D1%25%2D1%250%250%25%251080%25%250%250%251%25%250%25%25%25%250%25%2D1%25%2D1%250%25%25%250%25%23MobaFont%2510%250%250%25%2D1%2515%25236%2C236%2C236%2530%2C30%2C30%25180%2C180%2C192%250%25%2D1%250%25%25xterm%25%2D1%250%25%5FStd%5FColors%5F0%5F%2580%2524%250%251%25%2D1%25%3Cnone%3E%25%250%251%25%2D1%250%25%230%23Gitea%20Server%20%23%2D1','','','img/115.png','img/115.png');
+  d.add(4,0,'RDS Host','mobaxterm:RDS%20Host%3D%20%2391%234%25rds%2Eexample%2Eorg%253389%25%2E%5CAdministrator%250%250%250%250%25%2D1%250%250%25%2D1%25%25jump%2Eexample%2Eorg%2522%25alice%250%250%25%25%2D1%25%25%2D1%25%2D1%250%25%2D1%250%25%2D1%250%250%250%250%25%23MobaFont%2510%250%250%25%2D1%2515%25236%2C236%2C236%2530%2C30%2C30%25180%2C180%2C192%250%25%2D1%250%25%25xterm%25%2D1%250%25%5FStd%5FColors%5F0%5F%2580%2524%250%251%25%2D1%25%3Cnone%3E%25%250%251%25%2D1%250%25%230%23RDS%20Intern%20%23%2D1','','','img/91.png','img/91.png');
+		document.write(d);
+</script>
+</div>
+</body></html>

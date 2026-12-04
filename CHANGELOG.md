@@ -32,6 +32,16 @@ published; none of them was uploaded.
   `edit_ssh_config = false` in settings.toml or in Settings.
 - Symbol, comment, terminal look and recording folder of hosts of
   `~/.ssh/config`, kept in `sessions.toml` (`[ssh-host.NAME]`).
+- Export into a `.mxtsessions` file of MobaXterm (format choice in the
+  export dialog), SSH and RDP with host, port, user, command, jump hosts,
+  gateway, symbol and comment. A report after the export names what was
+  left out or not taken along.
+- The import from MobaXterm also reads a page of HTML with `mobaxterm:`
+  links, such as the one MobaXterm exports, without running its script.
+- The symbol number of MobaXterm is kept from an import for an export back.
+- Simple hosts of `~/.ssh/config` go into the export (check box "Include
+  hosts of ~/.ssh/config", on by default) and become sessions of Lotse when
+  imported.
 
 ### Fixed
 

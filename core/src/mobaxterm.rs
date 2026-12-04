@@ -1,4 +1,6 @@
-//! Sessions of MobaXterm, from a `.mxtsessions` file or from `MobaXterm.ini`.
+//! Sessions of MobaXterm, from a `.mxtsessions` file, from `MobaXterm.ini`
+//! or from a page of HTML with `mobaxterm:` links (decision 293), and the
+//! export back into a `.mxtsessions` file.
 //! Only what is known for sure is read (docs/FORMATS.md, "Import from
 //! MobaXterm"): sections `[Bookmarks]`, `[Bookmarks_1]` and so on, with the
 //! folder in `SubRep=`; in them one session per line,
@@ -161,6 +163,14 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
         ..NewSession::default()
     };
     session.extras.comment = comment;
+    // The symbol is kept for an export back, where it is not the default.
+    let default = if field(0) == "4" { RDP_ICON } else { SSH_ICON };
+    session.extras.mobaxterm_icon = parts[1]
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .and_then(crate::extras::mobaxterm_icon)
+        .filter(|n| *n != default);
     // A comment that Lotse cannot keep costs only the comment.
     if !session.extras.comment_ok() {
         session.extras.comment.clear();
@@ -299,11 +309,881 @@ fn printable(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(20).collect()
 }
 
+/// The symbols of MobaXterm where none was kept, and of the folders.
+pub const SSH_ICON: u16 = 109;
+pub const RDP_ICON: u16 = 91;
+const ROOT_FOLDER_ICON: &str = "42";
+const FOLDER_ICON: &str = "41";
+
+/// Lines of MobaXterm that an exported one is made from: everything that
+/// Lotse does not set stays as it is here (decision 293). They are the SSH
+/// and RDP sessions of tests/fixtures/mobaxterm/sample.mxtsessions.
+const SSH_TEMPLATE: &str = " #115#0%git.example.org%22%alice%%-1%0%%jump.example.org__PIPE__jump-dmz.example.org__PIPE__jump-wan.example.org%22__PIPE__22__PIPE__22%alice__PIPE__alice__PIPE__alice-wan%0%-1%0%%__PIPE____PIPE__%-1%-1%0%0%%1080%%0%0%1%%0%%%%0%-1%-1%0%%%0%#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%1%-1%0%#0#Gitea Server #-1";
+const RDP_TEMPLATE: &str = " #91#4%rds.example.org%3389%.\\Administrator%0%0%0%0%-1%0%0%-1%%jump.example.org%22%alice%0%0%%-1%%-1%-1%0%-1%0%-1%0%0%0%0%#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%1%-1%0%#0#RDS Intern #-1";
+
+/// Reads a file of MobaXterm in any of its forms.
+pub fn parse_any(bytes: &[u8]) -> Parsed {
+    if is_html(bytes) {
+        parse_html(bytes)
+    } else {
+        parse(bytes)
+    }
+}
+
+/// Whether the file is a page of HTML rather than a list of sections.
+pub fn is_html(bytes: &[u8]) -> bool {
+    let text = decode(&bytes[..bytes.len().min(4096)]);
+    text.trim_start().starts_with('<')
+}
+
+/// The sessions of a page of HTML. No script is run: the text of the calls
+/// `d.add(number, parent, 'name', 'mobaxterm:...')` of the page that
+/// MobaXterm exports is read, with the folders from the parent numbers;
+/// without them, every link `href="mobaxterm:..."` is a session in no
+/// folder.
+pub fn parse_html(bytes: &[u8]) -> Parsed {
+    // A page that is UTF-8 is read so (names of folders with umlauts);
+    // otherwise as Windows-1252, as MobaXterm's files. The links are
+    // Windows-1252 either way.
+    let text = match std::str::from_utf8(bytes) {
+        Ok(text) => text.trim_start_matches('\u{feff}').to_owned(),
+        Err(_) => decode(bytes),
+    };
+    let calls = tree_calls(&text);
+    if calls.iter().any(Result::is_ok) {
+        from_tree(calls)
+    } else {
+        from_links(&text)
+    }
+}
+
+/// One call `d.add(...)`: its line, number, parent, name and link.
+struct Call {
+    line: usize,
+    id: i64,
+    parent: i64,
+    name: String,
+    link: String,
+}
+
+/// The number of the line at a place of the text, for places that only
+/// grow: counted on from the last one.
+struct Lines<'a> {
+    text: &'a str,
+    at: usize,
+    line: usize,
+}
+
+impl<'a> Lines<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            at: 0,
+            line: 1,
+        }
+    }
+
+    fn of(&mut self, at: usize) -> usize {
+        self.line += self.text.as_bytes()[self.at..at]
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count();
+        self.at = at;
+        self.line
+    }
+}
+
+fn tree_calls(text: &str) -> Vec<Result<Call, (usize, String)>> {
+    let mut calls = Vec::new();
+    let mut lines = Lines::new(text);
+    // `d.add(` itself, not the end of a longer name such as `selected.add(`.
+    let starts = text.match_indices("d.add(").filter(|(at, _)| {
+        !text[..*at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'))
+    });
+    for (at, _) in starts.take(MAX_LINES) {
+        let line = lines.of(at);
+        let args = arguments(&text[at + "d.add(".len()..]);
+        let call = match args.as_deref() {
+            Some(
+                [
+                    Arg::Number(id),
+                    Arg::Number(parent),
+                    Arg::Text(name),
+                    rest @ ..,
+                ],
+            ) => {
+                let link = match rest.first() {
+                    Some(Arg::Text(link)) => link.clone(),
+                    _ => String::new(),
+                };
+                Ok(Call {
+                    line,
+                    id: *id,
+                    parent: *parent,
+                    name: name.clone(),
+                    link,
+                })
+            }
+            _ => Err((line, gettext("The line cannot be read."))),
+        };
+        calls.push(call);
+    }
+    calls
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Arg {
+    Number(i64),
+    Text(String),
+}
+
+/// The arguments of a call up to its closing bracket: numbers and texts in
+/// quotes; `None` for anything else.
+fn arguments(text: &str) -> Option<Vec<Arg>> {
+    let mut args = Vec::new();
+    let mut chars = text.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        match chars.peek().copied()? {
+            ')' if args.is_empty() => return Some(args),
+            quote @ ('\'' | '"') => {
+                chars.next();
+                let mut value = String::new();
+                loop {
+                    match chars.next()? {
+                        c if c == quote => break,
+                        '\\' => value.push(escaped(&mut chars)?),
+                        '\n' => return None,
+                        c => value.push(c),
+                    }
+                }
+                args.push(Arg::Text(value));
+            }
+            c if c == '-' || c.is_ascii_digit() => {
+                let mut number = String::new();
+                while chars
+                    .peek()
+                    .is_some_and(|c| *c == '-' || c.is_ascii_digit())
+                {
+                    number.extend(chars.next());
+                }
+                args.push(Arg::Number(number.parse().ok()?));
+            }
+            _ => return None,
+        }
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        match chars.next()? {
+            ',' => {}
+            ')' => return Some(args),
+            _ => return None,
+        }
+        if args.len() > 16 {
+            return None;
+        }
+    }
+}
+
+/// The character after a backslash in a text of a script.
+fn escaped(chars: &mut std::iter::Peekable<std::str::Chars>) -> Option<char> {
+    let hex = |chars: &mut std::iter::Peekable<std::str::Chars>, n: usize| {
+        let digits: String = (0..n).filter_map(|_| chars.next()).collect();
+        (digits.len() == n)
+            .then(|| u32::from_str_radix(&digits, 16).ok())
+            .flatten()
+            .and_then(char::from_u32)
+    };
+    match chars.next()? {
+        'n' => Some('\n'),
+        't' => Some('\t'),
+        'r' => Some('\r'),
+        'x' => hex(chars, 2),
+        'u' => hex(chars, 4),
+        c => Some(c),
+    }
+}
+
+/// The text of a link `mobaxterm:...`: every `%XX` becomes its byte, which
+/// is read as Windows-1252, as the file of MobaXterm.
+pub fn decode_link(link: &str) -> Result<String, String> {
+    let wrong = || gettext("The link cannot be read.");
+    let rest = link
+        .get(..10)
+        .filter(|head| head.eq_ignore_ascii_case("mobaxterm:"))
+        .map(|_| &link[10..])
+        .ok_or_else(wrong)?;
+    let mut bytes = Vec::new();
+    let raw = rest.as_bytes();
+    let mut at = 0;
+    while at < raw.len() {
+        if raw[at] == b'%' {
+            let hex = rest.get(at + 1..at + 3).ok_or_else(wrong)?;
+            bytes.push(u8::from_str_radix(hex, 16).map_err(|_| wrong())?);
+            at += 3;
+        } else {
+            bytes.push(raw[at]);
+            at += 1;
+        }
+    }
+    Ok(bytes.iter().map(|&b| windows_1252(b)).collect())
+}
+
+/// A link of a page for this line: every byte but letters and digits as
+/// `%XX`, as MobaXterm writes it.
+pub fn link_of(line: &str) -> Result<String, String> {
+    let bytes = encode(line)?;
+    let mut link = String::from("mobaxterm:");
+    for byte in bytes {
+        if byte.is_ascii_alphanumeric() {
+            link.push(char::from(byte));
+        } else {
+            link += &format!("%{byte:02X}");
+        }
+    }
+    Ok(link)
+}
+
+/// A line `Name= #...` of a link, as a session in `folder`.
+fn from_link(parsed: &mut Parsed, line: usize, link: &str, folder: &[String]) {
+    let text = match decode_link(link) {
+        Ok(text) => text,
+        Err(reason) => return parsed.skip(line, reason),
+    };
+    let Some((name, value)) = text.split_once('=') else {
+        return parsed.skip(line, gettext("The line cannot be read."));
+    };
+    match session(name, value, folder) {
+        Ok(mut candidate) => {
+            candidate.line = Some(line);
+            parsed.sessions.push(candidate);
+        }
+        Err(reason) => parsed.skip(line, reason),
+    }
+}
+
+fn from_tree(calls: Vec<Result<Call, (usize, String)>>) -> Parsed {
+    let mut parsed = Parsed::default();
+    let mut nodes: Vec<Call> = Vec::new();
+    for call in calls {
+        match call {
+            Ok(call) => nodes.push(call),
+            Err((line, reason)) => parsed.skip(line, reason),
+        }
+    }
+    // The first node of each number.
+    let mut by_id = std::collections::HashMap::new();
+    for (index, node) in nodes.iter().enumerate() {
+        by_id.entry(node.id).or_insert(index);
+    }
+    // The names of the folders above a node; the top node (parent -1) is
+    // the page itself, no folder.
+    let path_of = |parent: i64| -> Result<Vec<String>, String> {
+        let mut path = Vec::new();
+        let mut at = parent;
+        for _ in 0..=crate::sessions::MAX_DEPTH + 1 {
+            if at == -1 {
+                path.reverse();
+                return Ok(path);
+            }
+            let Some(node) = by_id.get(&at).map(|index| &nodes[*index]) else {
+                return Err(gettext("Its folder is not on the page."));
+            };
+            // The top node is the page, whatever it holds.
+            if node.parent != -1 {
+                if !node.link.is_empty() {
+                    return Err(gettext("Its folder is not on the page."));
+                }
+                path.push(node.name.trim().replace('/', "-"));
+            }
+            at = node.parent;
+        }
+        Err(gettext("Its folders are nested too deeply."))
+    };
+    for node in &nodes {
+        // The top node is the title of the page; a link there is a session
+        // in no folder.
+        if node.parent == -1 {
+            if !node.link.is_empty() {
+                from_link(&mut parsed, node.line, &node.link, &[]);
+            }
+            continue;
+        }
+        let path = match path_of(node.parent) {
+            Ok(path) => path,
+            Err(reason) => {
+                parsed.skip(node.line, reason);
+                continue;
+            }
+        };
+        if node.link.is_empty() {
+            let name = node.name.trim();
+            if name.contains('/') {
+                let text = gettext("A folder name held \"/\", which became \"-\".");
+                parsed.note(node.line, text);
+            }
+            let mut folder = path;
+            folder.push(name.replace('/', "-"));
+            if !name.is_empty() && !parsed.folders.iter().any(|f| f.path == folder) {
+                parsed.folders.push(Folder {
+                    path: folder,
+                    icon: None,
+                });
+            }
+        } else {
+            from_link(&mut parsed, node.line, &node.link, &path);
+        }
+    }
+    parsed
+}
+
+/// Every link `href="mobaxterm:..."` of a page, each a session in no folder.
+fn from_links(text: &str) -> Parsed {
+    let mut parsed = Parsed::default();
+    let lower = text.to_ascii_lowercase();
+    let mut lines = Lines::new(text);
+    for (at, _) in lower.match_indices("href=").take(MAX_LINES) {
+        let rest = &text[at + 5..];
+        let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+            continue;
+        };
+        let Some(end) = rest[1..].find(quote) else {
+            continue;
+        };
+        let link = unescape_html(&rest[1..1 + end]);
+        if link
+            .get(..10)
+            .is_some_and(|h| h.eq_ignore_ascii_case("mobaxterm:"))
+        {
+            from_link(&mut parsed, lines.of(at), &link, &[]);
+        }
+    }
+    if parsed.sessions.is_empty() && parsed.skipped.is_empty() {
+        parsed.skip(1, gettext("The page holds no session of MobaXterm."));
+    }
+    parsed
+}
+
+/// The characters of an attribute of HTML that are written as entities.
+pub fn unescape_html(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out += &rest[..at];
+        rest = &rest[at..];
+        let entity = [
+            ("&amp;", '&'),
+            ("&lt;", '<'),
+            ("&gt;", '>'),
+            ("&quot;", '"'),
+            ("&#39;", '\''),
+            ("&#x27;", '\''),
+            ("&apos;", '\''),
+        ]
+        .into_iter()
+        .find(|(name, _)| rest.starts_with(name));
+        match entity {
+            Some((name, c)) => {
+                out.push(c);
+                rest = &rest[name.len()..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out + rest
+}
+
+/// The byte of Windows-1252 for a character, if it has one.
+fn byte_of(c: char) -> Option<u8> {
+    let code = u32::from(c);
+    if code < 0x80 || (0xa0..=0xff).contains(&code) {
+        return u8::try_from(code).ok();
+    }
+    (0x80u8..=0x9f).find(|b| windows_1252(*b) == c && !c.is_control())
+}
+
+/// The bytes of Windows-1252 for the text; an error names the first
+/// character that it has none for.
+pub fn encode(text: &str) -> Result<Vec<u8>, String> {
+    text.chars()
+        .map(byte_of)
+        .collect::<Option<Vec<u8>>>()
+        .ok_or_else(|| {
+            let wrong = text.chars().find(|c| byte_of(*c).is_none()).unwrap_or('?');
+            gettext("\"{character}\" cannot be written for MobaXterm (Windows-1252).")
+                .replace("{character}", &wrong.to_string())
+        })
+}
+
+/// What the export of MobaXterm wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Exported {
+    /// The file, in Windows-1252 with CRLF.
+    pub bytes: Vec<u8>,
+    /// Sessions that are not in the file, with the reason.
+    pub left_out: Vec<(String, String)>,
+    /// Sessions in the file without something they have here.
+    pub changed: Vec<(String, String)>,
+    /// Whether a session without comment was written: MobaXterm's own form
+    /// of that is not known (`#0# #-1` is assumed).
+    pub empty_comment: bool,
+    /// Why no file can be written, if so; then `bytes` is empty.
+    pub error: Option<String>,
+}
+
+/// A value that the line of MobaXterm cannot hold.
+fn unfit(value: &str) -> bool {
+    value.contains(['%', '#', '\r', '\n'])
+        || value.contains(PIPE)
+        || value.chars().any(char::is_control)
+}
+
+/// The line of a session for MobaXterm, `Name= #...`, from the template of
+/// its kind; with what it holds here that the line cannot.
+pub fn line_of(session: &NewSession) -> Result<(String, Vec<String>), String> {
+    let (template, default) = match session.kind {
+        Kind::Ssh => (SSH_TEMPLATE, SSH_ICON),
+        Kind::Rdp => (RDP_TEMPLATE, RDP_ICON),
+        _ => {
+            return Err(gettext(
+                "MobaXterm sessions are written for SSH and RDP only.",
+            ));
+        }
+    };
+    let name = session.name.trim();
+    // Not a key of the section itself, nor a line that an INI reader
+    // takes for a section or a comment.
+    let reserved = ["subrep", "imgnum"].contains(&name.to_ascii_lowercase().as_str());
+    if name.is_empty()
+        || reserved
+        || name.contains('=')
+        || name.starts_with(['[', ';'])
+        || name.chars().any(char::is_control)
+    {
+        return Err(gettext("The name cannot be written for MobaXterm."));
+    }
+    let parts: Vec<&str> = template.split('#').collect();
+    let mut fields: Vec<String> = parts[2].split('%').map(str::to_owned).collect();
+    let mut notes = Vec::new();
+    let port = |port: &str, default: &str| {
+        if port.is_empty() {
+            default.to_owned()
+        } else {
+            port.to_owned()
+        }
+    };
+    let user = if session.kind == Kind::Rdp && !session.domain.is_empty() {
+        format!("{}\\{}", session.domain, session.user)
+    } else {
+        session.user.clone()
+    };
+    let mut set = |index: usize, value: String| -> Result<(), String> {
+        if unfit(&value) {
+            return Err(gettext(
+                "A value holds %, #, __PIPE__ or a line break, which MobaXterm cannot take.",
+            ));
+        }
+        fields[index] = value;
+        Ok(())
+    };
+    match session.kind {
+        Kind::Ssh => {
+            set(1, session.host.clone())?;
+            set(2, port(&session.port, "22"))?;
+            set(3, user)?;
+            set(7, session.ssh.command.clone())?;
+            let stations = crate::chain::split(&session.ssh.jump);
+            let (mut hosts, mut ports, mut users) = (Vec::new(), Vec::new(), Vec::new());
+            for station in &stations {
+                let target = crate::chain::target(station);
+                for value in [&target.host, target.user.as_deref().unwrap_or_default()] {
+                    if unfit(value) {
+                        return Err(gettext("A jump host cannot be written for MobaXterm."));
+                    }
+                }
+                hosts.push(target.host);
+                ports.push(target.port.unwrap_or(22).to_string());
+                users.push(target.user.unwrap_or_default());
+            }
+            // An empty value for each station after the first.
+            let each = PIPE.repeat(stations.len().saturating_sub(1));
+            fields[8] = hosts.join(PIPE);
+            fields[9] = ports.join(PIPE);
+            fields[10] = users.join(PIPE);
+            fields[15] = each;
+            let ssh = &session.ssh;
+            for (set, what) in [
+                (!ssh.key_file.is_empty(), gettext("without its key file")),
+                (
+                    !ssh.proxy_command.is_empty(),
+                    gettext("without its ProxyCommand"),
+                ),
+                (
+                    !ssh.forwards.is_empty(),
+                    gettext("without its port forwardings"),
+                ),
+                (
+                    ssh.x11 || ssh.agent || ssh.compression || !ssh.keepalive.is_empty(),
+                    gettext("without X11, agent, compression and keepalive as set here"),
+                ),
+            ] {
+                if set {
+                    notes.push(what);
+                }
+            }
+        }
+        Kind::Rdp => {
+            set(1, session.host.clone())?;
+            set(2, port(&session.port, "3389"))?;
+            set(3, user)?;
+            match session.gateway.as_slice() {
+                [] => {
+                    fields[13] = String::new();
+                    fields[14] = String::new();
+                    fields[15] = String::new();
+                }
+                [station] => {
+                    let target = crate::chain::target(station);
+                    set(13, target.host.clone())?;
+                    set(14, target.port.unwrap_or(22).to_string())?;
+                    set(15, target.user.clone().unwrap_or_default())?;
+                }
+                _ => {
+                    return Err(gettext(
+                        "Its SSH gateway has more than one station; MobaXterm takes one.",
+                    ));
+                }
+            }
+        }
+        _ => {
+            return Err(gettext(
+                "MobaXterm sessions are written for SSH and RDP only.",
+            ));
+        }
+    }
+    let extras = &session.extras;
+    if !extras.terminal_font.is_empty()
+        || extras.terminal_colors.is_some()
+        || !extras.record_to.is_empty()
+    {
+        notes.push(gettext("without its terminal look and recording"));
+    }
+    let comment = extras.comment.trim();
+    if comment.contains(['\r', '\n']) {
+        return Err(gettext("The comment cannot be written for MobaXterm."));
+    }
+    let icon = extras.mobaxterm_icon.unwrap_or(default);
+    let line = format!(
+        "{name}= #{icon}#{}#{}#{}#{comment} #-1",
+        fields.join("%"),
+        parts[3],
+        parts[4],
+    );
+    // Checked once: the file is written in Windows-1252.
+    encode(&line)?;
+    Ok((line, notes))
+}
+
+/// The file of MobaXterm for these sessions (SSH and RDP) and folders:
+/// `[Bookmarks]` for those in no folder, `[Bookmarks_N]` for each folder.
+/// Sessions that it cannot hold are left out and named.
+pub fn export(sessions: &[NewSession], folders: &[Vec<String>]) -> Exported {
+    let mut out = Exported::default();
+    // The folders, with those above them, in order.
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    let mut add = |path: &[String]| {
+        for depth in 1..=path.len() {
+            let wanted = path[..depth].to_vec();
+            if !paths.contains(&wanted) {
+                paths.push(wanted);
+            }
+        }
+    };
+    for path in folders {
+        add(path);
+    }
+    for session in sessions {
+        let path: Vec<String> = crate::sessions::split_path(&session.folder)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        add(&path);
+    }
+    let mut sections: Vec<(Vec<String>, Vec<String>)> = vec![(Vec::new(), Vec::new())];
+    sections.extend(paths.into_iter().map(|p| (p, Vec::new())));
+    for session in sessions {
+        let name = session.name.clone();
+        match line_of(session) {
+            Ok((line, notes)) => {
+                let path: Vec<String> = crate::sessions::split_path(&session.folder)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect();
+                if let Some(section) = sections.iter_mut().find(|(p, _)| *p == path) {
+                    section.1.push(line);
+                }
+                out.empty_comment |= session.extras.comment.trim().is_empty();
+                out.changed
+                    .extend(notes.into_iter().map(|what| (name.clone(), what)));
+            }
+            Err(reason) => out.left_out.push((name, reason)),
+        }
+    }
+    let mut text = Vec::new();
+    for (index, (path, lines)) in sections.iter().enumerate() {
+        let mut names = Vec::new();
+        for folder in path {
+            if folder.contains('\\') {
+                let text = gettext("Folder \"{folder}\": \"\\\" became \"-\".")
+                    .replace("{folder}", folder);
+                if !out.changed.iter().any(|(_, t)| *t == text) {
+                    out.changed.push((folder.clone(), text));
+                }
+            }
+            let mut folder = folder.replace('\\', "-");
+            if encode(&folder).is_err() {
+                let text = gettext(
+                    "Folder \"{folder}\": characters that Windows-1252 cannot write became \"-\".",
+                )
+                .replace("{folder}", &folder);
+                if !out.changed.iter().any(|(_, t)| *t == text) {
+                    out.changed.push((folder.clone(), text));
+                }
+                folder = folder
+                    .chars()
+                    .map(|c| if byte_of(c).is_some() { c } else { '-' })
+                    .collect();
+            }
+            names.push(folder);
+        }
+        let header = if index == 0 {
+            "[Bookmarks]".to_owned()
+        } else {
+            format!("[Bookmarks_{index}]")
+        };
+        let icon = if index == 0 {
+            ROOT_FOLDER_ICON
+        } else {
+            FOLDER_ICON
+        };
+        let mut section = vec![
+            header,
+            format!("SubRep={}", names.join("\\")),
+            format!("ImgNum={icon}"),
+        ];
+        section.extend(lines.iter().cloned());
+        text.push(section.join("\r\n") + "\r\n");
+    }
+    let joined = text.join("\r\n");
+    match encode(&joined) {
+        Ok(bytes) => out.bytes = bytes,
+        // Not expected: names and lines are checked or mended above.
+        Err(reason) => out.error = Some(reason),
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const SAMPLE: &[u8] = include_bytes!("../../tests/fixtures/mobaxterm/sample.mxtsessions");
+    const PAGE: &[u8] = include_bytes!("../../tests/fixtures/mobaxterm/sample.html");
+
+    /// The sessions without the lines they came from.
+    fn sessions(parsed: &Parsed) -> Vec<(NewSession, Vec<String>)> {
+        parsed
+            .sessions
+            .iter()
+            .map(|c| (c.session.clone(), c.notes.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn the_page_of_mobaxterm_gives_the_sessions_of_its_file() {
+        let page = parse_any(PAGE);
+        let file = parse_any(SAMPLE);
+        assert!(page.skipped.is_empty(), "{:?}", page.skipped);
+        assert_eq!(page.sessions.len(), 3);
+        let mut a = sessions(&page);
+        let mut b = sessions(&file);
+        a.sort_by(|x, y| x.0.name.cmp(&y.0.name));
+        b.sort_by(|x, y| x.0.name.cmp(&y.0.name));
+        assert_eq!(a, b);
+        assert_eq!(page.folders, file.folders);
+        // The symbol that is not the default is kept.
+        let gitea = by_name(&page, "GiteaPublic");
+        assert_eq!(gitea.session.extras.mobaxterm_icon, Some(115));
+        assert_eq!(
+            by_name(&page, "NextcloudDMZ").session.extras.mobaxterm_icon,
+            None
+        );
+    }
+
+    #[test]
+    fn the_exported_file_is_the_one_imported() {
+        let parsed = parse(SAMPLE);
+        let list: Vec<NewSession> = parsed.sessions.iter().map(|c| c.session.clone()).collect();
+        let folders: Vec<Vec<String>> = parsed.folders.iter().map(|f| f.path.clone()).collect();
+        let exported = export(&list, &folders);
+        assert!(exported.left_out.is_empty(), "{:?}", exported.left_out);
+        assert!(exported.changed.is_empty(), "{:?}", exported.changed);
+        assert!(!exported.empty_comment);
+        // Byte for byte, the three lines and everything around them.
+        assert_eq!(
+            String::from_utf8_lossy(&exported.bytes),
+            String::from_utf8_lossy(SAMPLE)
+        );
+        assert_eq!(exported.bytes, SAMPLE);
+        // Read again: the same sessions.
+        assert_eq!(sessions(&parse(&exported.bytes)), sessions(&parsed));
+    }
+
+    #[test]
+    fn the_links_are_those_of_the_page_of_mobaxterm() {
+        let page = String::from_utf8(PAGE.to_vec()).expect("ascii");
+        let parsed = parse(SAMPLE);
+        for candidate in &parsed.sessions {
+            let (line, _) = line_of(&candidate.session).expect("line");
+            let link = link_of(&line).expect("link");
+            assert!(page.contains(&format!("'{link}'")), "{link}");
+            assert_eq!(decode_link(&link).expect("decode"), line);
+        }
+    }
+
+    #[test]
+    fn a_page_of_plain_links_is_read_with_escapes() {
+        let parsed = parse(SAMPLE);
+        let (line, _) = line_of(&by_name(&parsed, "GiteaPublic").session).expect("line");
+        let link = link_of(&line).expect("link");
+        let page = format!(
+            "<!DOCTYPE html>\n<ul><li><a href=\"{link}\">Gitea</a></li>\n<li><a href='https://example.org/?a=1&amp;b=2'>x</a></li></ul>\n"
+        );
+        let read = parse_any(page.as_bytes());
+        assert_eq!(read.sessions.len(), 1, "{:?}", read.skipped);
+        assert_eq!(read.sessions[0].session.name, "GiteaPublic");
+        assert_eq!(read.sessions[0].session.folder, "");
+        assert!(
+            parse_any(b"<html><body>nothing</body></html>")
+                .sessions
+                .is_empty()
+        );
+        // Names of the tree in quotes with escapes, and a broken call.
+        let tree = format!(
+            "<html><script>d.add(0,-1,'Top');\nd.add(1,0,'It\\'s \\u00c4','');\nd.add(2,1,'x','{link}');\nd.add(3,9,'y','{link}');\nd.add(4,0,'broken\n</script></html>"
+        );
+        let read = parse_any(tree.as_bytes());
+        assert_eq!(read.folders.len(), 1);
+        assert_eq!(read.folders[0].path, ["It's \u{c4}"]);
+        assert_eq!(read.sessions.len(), 1);
+        assert_eq!(read.sessions[0].session.folder, "It's \u{c4}");
+        assert_eq!(read.skipped.len(), 2, "{:?}", read.skipped);
+        // A script with `selected.add(` beside plain links: the links count.
+        let mixed =
+            format!("<html><script>selected.add(x);</script><a href=\"{link}\">x</a></html>");
+        let read = parse_any(mixed.as_bytes());
+        assert_eq!(read.sessions.len(), 1, "{:?}", read.skipped);
+        // A page in UTF-8 keeps its umlauts; a link on the top node is a
+        // session in no folder.
+        let utf8 = format!(
+            "<html><script>d.add(0,-1,'Top','{link}');\nd.add(1,0,'Büro');\nd.add(2,1,'x','{link}');</script></html>"
+        );
+        let read = parse_any(utf8.as_bytes());
+        assert_eq!(read.folders[0].path, ["Büro"]);
+        let folders: Vec<&str> = read
+            .sessions
+            .iter()
+            .map(|c| c.session.folder.as_str())
+            .collect();
+        assert_eq!(folders, ["", "Büro"]);
+        // A line number counts the lines before it.
+        let lines: Vec<Option<usize>> = read.sessions.iter().map(|c| c.line).collect();
+        assert_eq!(lines, [Some(1), Some(3)]);
+    }
+
+    #[test]
+    fn what_mobaxterm_cannot_hold_is_named() {
+        let parsed = parse(SAMPLE);
+        let gitea = by_name(&parsed, "GiteaPublic").session.clone();
+        let rds = by_name(&parsed, "RDS Host").session.clone();
+        let mut sessions = Vec::new();
+        let mut telnet = gitea.clone();
+        telnet.kind = Kind::Telnet;
+        telnet.name = "switch".into();
+        sessions.push(telnet);
+        let mut two = rds.clone();
+        two.name = "Two".into();
+        two.gateway = vec!["a.example.org".into(), "b.example.org".into()];
+        sessions.push(two);
+        let mut percent = gitea.clone();
+        percent.name = "percent".into();
+        percent.ssh.command = "echo 100%".into();
+        sessions.push(percent);
+        let mut emoji = gitea.clone();
+        emoji.name = "smile\u{1f600}".into();
+        sessions.push(emoji);
+        let mut equals = gitea.clone();
+        equals.name = "a=b".into();
+        sessions.push(equals);
+        for reserved in ["SubRep", "imgnum", ";x"] {
+            let mut session = gitea.clone();
+            session.name = reserved.into();
+            sessions.push(session);
+        }
+        let mut key = gitea.clone();
+        key.name = "keyed".into();
+        key.ssh.key_file = "~/.ssh/id_x".into();
+        key.extras.comment = String::new();
+        sessions.push(key);
+        let exported = export(&sessions, &[]);
+        let names: Vec<&str> = exported.left_out.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "switch",
+                "Two",
+                "percent",
+                "smile\u{1f600}",
+                "a=b",
+                "SubRep",
+                "imgnum",
+                ";x"
+            ]
+        );
+        assert_eq!(exported.changed.len(), 1, "{:?}", exported.changed);
+        assert_eq!(exported.changed[0].0, "keyed");
+        assert!(exported.empty_comment);
+        let text = String::from_utf8_lossy(&exported.bytes);
+        assert!(text.contains("keyed= #115#"), "{text}");
+        assert!(text.contains("#0# #-1\r\n"), "{text}");
+        assert!(!text.contains("id_x"));
+        // Without jump hosts and with a port of its own.
+        let mut plain = gitea.clone();
+        plain.ssh.jump = String::new();
+        plain.port = "2222".into();
+        let (line, _) = line_of(&plain).expect("line");
+        let fields: Vec<&str> = line.split('#').nth(2).expect("fields").split('%').collect();
+        assert_eq!(&fields[1..4], ["git.example.org", "2222", "alice"]);
+        assert_eq!(&fields[8..11], ["", "", ""]);
+        assert_eq!(fields[15], "");
+        // A folder that Windows-1252 cannot write is named once and mended.
+        let mut deep = vec![gitea.clone(), gitea.clone()];
+        deep[0].folder = "X\u{1f600}/a".into();
+        deep[1].folder = "X\u{1f600}/b".into();
+        let exported = export(&deep, &[]);
+        assert_eq!(exported.changed.len(), 1, "{:?}", exported.changed);
+        assert_eq!(exported.error, None);
+        let text = String::from_utf8_lossy(&exported.bytes);
+        assert!(text.contains("SubRep=X-\\a\r\n"), "{text}");
+    }
 
     fn by_name<'a>(parsed: &'a Parsed, name: &str) -> &'a Candidate {
         let found = parsed.sessions.iter().find(|c| c.session.name == name);

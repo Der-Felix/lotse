@@ -3024,3 +3024,130 @@ Each entry: decision, alternatives, reason.
       host deleted without consent now has a tunnel of its own. The test of
       the copy runs 300 rounds (the review saw the old order caught only in
       round 44 once) and makes ~/.ssh writable again also after a failure.
+293. **Step 49: MobaXterm in both directions, hosts of ~/.ssh/config in the
+    export.**
+    - The maintainer's approval of the plan with changes ("Plan für Schritt
+      49: freigegeben mit diesen Änderungen", points 1 to 5). This commit is
+      the part of MobaXterm; the page of HTML that Lotse writes and its
+      import follow in the next commit (decision 294).
+    - Import of a page of HTML (file filter `.html`, `.htm`; a file whose
+      first character after blanks is `<` is read as a page). No script is
+      run: the calls `d.add(number, parent, 'name', 'link')` of the page
+      that MobaXterm exports are read as text (numbers, texts in single or
+      double quotes with `\'`, `\n`, `\xNN`, `\uNNNN`). The node with parent
+      -1 is the page itself; a node without a link is a folder, one with a
+      link a session in the folders above it. Without such calls every
+      `href="mobaxterm:..."` (entities decoded) is a session in no folder.
+      A link is `mobaxterm:` and the line `Name= #...` with `%XX` for bytes,
+      read as Windows-1252 like the file, then the same `session()` as for
+      a `.mxtsessions` line. A call that cannot be read, or whose folder is
+      not on the page, is left out and named with its line. `d.add(` counts
+      only as a name of its own (not `selected.add(`), and where no call
+      can be read the links are read instead. A link on the top node is a
+      session in no folder. A page that is valid UTF-8 is read as UTF-8,
+      any other as Windows-1252 (the encoding of MobaXterm's page is not
+      known; the sample is ASCII); the links are Windows-1252 either way.
+      Test: the page of tests/fixtures/mobaxterm/sample.html gives the same
+      sessions and folders as sample.mxtsessions. That page is the one
+      MobaXterm wrote with "export sessions as HTML", given by the
+      maintainer with the plan of step 49; the test of the links compares
+      with it, not with links that Lotse made.
+    - The symbol number of MobaXterm is kept where it is not the default
+      (SSH 109, RDP 91): `# lotse-mobaxterm-icon: N` in the file of an SSH
+      host, `mobaxterm-icon = N` in an RDP profile and in exported files
+      (0 to 9999, else not kept). It is not shown; the session dialog
+      keeps it through a save.
+    - Export into a `.mxtsessions` file (format choice "Lotse (TOML)",
+      "MobaXterm (.mxtsessions)" in the export dialog). Each line is made
+      from the SSH or RDP line of the sample (GiteaPublic, RDS Host);
+      only host, port (22 or 3389 if empty), user (RDP `domain\user`),
+      command, the jump hosts in fields 8 to 10 with `__PIPE__` and field
+      15 with one empty value per further station, the RDP gateway in
+      fields 13 to 15 (one station), symbol and comment are set; all other
+      fields stay as in the template. `[Bookmarks]` with `SubRep=` and
+      `ImgNum=42`, then `[Bookmarks_N]` per folder with `SubRep=A\B` and
+      `ImgNum=41`, CRLF, Windows-1252, a blank line between sections.
+      Test: the sample read and written again is byte for byte the sample,
+      and its links are those of the sample page; the GiteaPublic line
+      comes out unchanged also after import, export to TOML, import again
+      and export to MobaXterm (UI test).
+    - Left out and named: other kinds; an RDP gateway of more than one
+      station; a value with `%`, `#`, `__PIPE__`, a line break or another
+      control character; a name with `=`, starting with `[` or empty; a
+      character outside Windows-1252 anywhere in the line; the names
+      `SubRep` and `ImgNum` in any case and names starting with `;`, which
+      a reader of the file would take for keys of the section or a
+      comment. Named as
+      changed: key file, ProxyCommand, forwards, X11, agent, compression,
+      keepalive, terminal look and recording; a `\` in a folder name
+      (becomes `-`), as does a character of a folder name outside
+      Windows-1252 (named once per folder). No password and no key goes
+      into the file; should the file still not be writable in
+      Windows-1252, nothing is written.
+    - Point 4: after an export that left something out, wrote something
+      without a part of it, or wrote a session without comment for
+      MobaXterm, a dialog of its own ("Export Finished") shows the report,
+      in every format; it starts with "Left out: N". An export without any
+      of that ends with the message at the edge only. The messages at the
+      edge stay as before.
+    - Point 5: a session without comment is written as `#0# #-1`, as
+      assumed; the report says "Not tested" for it whenever such a session
+      was written.
+    - Point 3: hosts of ~/.ssh/config go into the export while "Include
+      hosts of ~/.ssh/config" is checked (on at first), in every format.
+      Only simple blocks (one name, no pattern, not in Match, no Include
+      in it, readable text, the lock of decision 291 with reasons Patterns,
+      Names, Scoped, Includes, NotText) can be chosen; the others stay in
+      the list, unchecked and greyed, with the reason as tooltip. The
+      setting `edit_ssh_config` does not matter here, nor where the file
+      lies. An option that Lotse cannot show (read-only in the session
+      dialog) is not exported and named ("without User: set more than once
+      in the block"). So is every option that ssh takes for the host from
+      other lines than its block (`Found::elsewhere`): set before it (as
+      the warnings of decision 291 already knew), or set after it by
+      another Host or Match block where the block does not set it ("without
+      serveraliveinterval, which ~/.ssh/config:16 sets for it"; for one
+      before that the block sets as well: "user as in its block; ssh takes
+      it from ~/.ssh/config:2", else the first form);
+      only the block goes along. After an Include, the lines belong to the
+      block they stood in before it, as ssh reads them (second review;
+      mutation probe: without putting it back,
+      `values_from_other_lines_are_named` fails). Imported from a file of
+      Lotse, such a host becomes a
+      session of Lotse in lotse_config.d like any SSH session; the import
+      never writes a host into ~/.ssh/config (only the Include line, as
+      before). Test
+      `hosts_of_the_ssh_configuration_are_exported_and_become_sessions_of_lotse`.
+    - Changed test assertions in `sessions_are_exported_and_imported_again`
+      (src/window.rs), since web1 of the fixture is a simple block:
+      - `shown.contains(&("web1".to_owned(), false, false))` is now
+        `shown.contains(&("web1".to_owned(), true, true))` (with a new
+        check that `db1`, a block of three names, stays `(false, false)`);
+      - `contains(&"Sessions exported: 5".to_owned())` is now
+        `contains(&"Sessions exported: 8".to_owned())` (web1, quoted, eq);
+      - `!text.contains("NextcloudDMZ") && !text.contains("name = \"web1\"")`
+        is now `!text.contains("NextcloudDMZ") && text.contains("name =
+        \"web1\"") && !text.contains("name = \"db1\"")`.
+    - `exchange::write` takes bytes instead of text; its test in import.rs
+      passes `b"new"`.
+    - From the review (ACCEPT with findings), mended before the commit:
+      values of other blocks named (above); `SubRep`, `ImgNum` and `;`
+      refused as names; `d.add(` as a name of its own with the links as
+      fallback; line numbers counted on and the nodes found through a map
+      (a page of 16 MiB was quadratic, in the background); the note on a
+      folder outside Windows-1252 once; this decision said the report came
+      after every export to MobaXterm, which the code never did (now it
+      says what the code does); a page in UTF-8; no panic for another kind
+      in `line_of`; no empty file written. Left as it is: a folder chosen
+      in the dialog is exported also when the hosts in it are not (as the
+      TOML export does with empty folders). The acceptance found the
+      example `href="mobaxterm:..."` in FORMATS.md taken for a link by
+      build-site.py; reworded.
+    - After the third acceptance run (all nine items passed), on a note of
+      the last review: a value before the block that the block does not
+      set is named "without ..." as well, not "as in its block". Checked by
+      fmt, clippy, build, the unit tests, the wasm check and the UI tests
+      `sessions_are_exported_and_imported_again` and
+      `ssh_config_hosts_are_edited_and_deleted`, not by a full run.
+    - Mutation probes: `.` and then `-` left unencoded in a link both fail
+      `the_links_are_those_of_the_page_of_mobaxterm`.

@@ -309,9 +309,32 @@ pub struct Found {
     earlier: Vec<Earlier>,
     /// Later Host lines that name this host as well, as "file:line".
     pub later: Vec<String>,
+    /// Options set for this host by blocks after its own.
+    after: Vec<Earlier>,
 }
 
 impl Found {
+    /// Options that ssh takes for this host from other lines than those of
+    /// its block: key, "file:line", and whether the block sets the option
+    /// too (it then comes before the block, and ssh takes it instead of the
+    /// block's value). Otherwise the block does not set it, and it comes
+    /// before or after the block. A Match block counts, as it may apply.
+    pub fn elsewhere(&self) -> Vec<(String, String, bool)> {
+        let own: Vec<String> = (self.host + 1..self.end)
+            .filter_map(|at| key_of(&self.lines[at].text).map(|(key, _)| key))
+            .collect();
+        let before = self.earlier.iter().map(|e| (e, own.contains(&e.key)));
+        let later = self
+            .after
+            .iter()
+            .filter(|e| !own.contains(&e.key))
+            .map(|e| (e, false));
+        before
+            .chain(later)
+            .map(|(e, before)| (e.key.clone(), e.place.clone(), before))
+            .collect()
+    }
+
     pub fn lock_reason(&self) -> Option<String> {
         self.lock.map(lock_text)
     }
@@ -374,6 +397,11 @@ struct Walk<'a> {
     found: Option<Place>,
     /// Later Host lines that name the alias as well, as "file:line".
     later: Vec<String>,
+    /// Options for the alias set after its block, by other blocks; ssh
+    /// takes them where the block does not set them.
+    after: Vec<Earlier>,
+    /// The lines read are those of the block itself.
+    inside: bool,
 }
 
 impl Walk<'_> {
@@ -398,6 +426,7 @@ impl Walk<'_> {
             };
             match key.as_str() {
                 "host" => {
+                    self.inside = false;
                     scope = outer.clone();
                     scope.patterns.push(args.clone());
                     let outer_ok = !outer.matched
@@ -413,6 +442,7 @@ impl Walk<'_> {
                             self.later
                                 .push(format!("{}:{}", path.display(), number + 1));
                         } else {
+                            self.inside = true;
                             self.found = Some(Place {
                                 path: path.to_owned(),
                                 outer: outer.clone(),
@@ -424,15 +454,20 @@ impl Walk<'_> {
                     }
                 }
                 "match" => {
+                    self.inside = false;
                     scope = outer.clone();
                     let all = args.len() == 1 && args[0].eq_ignore_ascii_case("all");
                     scope.matched |= !all;
                 }
                 "include" => {
+                    // As ssh: after the included files, the lines here
+                    // belong to the block they belonged to before.
+                    let inside = self.inside;
                     for pattern in &args {
                         for file in self.include_paths(pattern) {
                             if !file.is_dir() {
                                 self.file(&file, &scope);
+                                self.inside = inside;
                             }
                         }
                     }
@@ -450,6 +485,18 @@ impl Walk<'_> {
                         && !self.earlier.iter().any(|e| e.key == key)
                     {
                         self.earlier.push(Earlier {
+                            key: key.clone(),
+                            place: format!("{}:{}", path.display(), number + 1),
+                            certain: !scope.matched,
+                        });
+                    }
+                    if !before
+                        && !self.inside
+                        && applies
+                        && interesting
+                        && !self.after.iter().any(|e| e.key == key)
+                    {
+                        self.after.push(Earlier {
                             key,
                             place: format!("{}:{}", path.display(), number + 1),
                             certain: !scope.matched,
@@ -511,9 +558,11 @@ pub fn find(home: &Path, alias: &str, editing: bool) -> Result<Found, String> {
         earlier: Vec::new(),
         found: None,
         later: Vec::new(),
+        after: Vec::new(),
+        inside: false,
     };
     walk.file(&ssh_dir.join("config"), &Scope::default());
-    let (earlier, later) = (walk.earlier, walk.later);
+    let (earlier, later, after) = (walk.earlier, walk.later, walk.after);
     let Some(Place {
         path,
         outer,
@@ -570,6 +619,7 @@ pub fn find(home: &Path, alias: &str, editing: bool) -> Result<Found, String> {
         session: NewSession::default(),
         earlier,
         later,
+        after,
     };
     read_values(&mut found);
     Ok(found)
@@ -1836,6 +1886,61 @@ mod tests {
         fs::write(&path, "Host a\n    HostName x\n    ProxyCommand nc %h %p\n").expect("write");
         let now = find(&home.0, "a", true).expect("found");
         assert!(!still_possible(&now, &changes));
+    }
+
+    #[test]
+    fn values_from_other_lines_are_named() {
+        let home = Home::new("elsewhere");
+        home.config(
+            "Host web*\n    User early\n\nHost web1\n    User own\n    Port 2222\n\nHost *\n    Port 22\n    ServerAliveInterval 30\n\nMatch host web1\n    ForwardAgent yes\n\nHost web1\n    ProxyJump bastion\n",
+        );
+        let found = find(&home.0, "web1", true).expect("found");
+        assert_eq!(found.later.len(), 1);
+        let shown = found.elsewhere();
+        // User before the block counts; Port after it not, as the block
+        // sets it.
+        let keys: Vec<(&str, bool)> = shown.iter().map(|(k, _, b)| (k.as_str(), *b)).collect();
+        assert_eq!(
+            keys,
+            [
+                ("user", true),
+                ("serveraliveinterval", false),
+                ("forwardagent", false),
+                ("proxyjump", false)
+            ],
+            "{shown:?}"
+        );
+        assert!(shown[0].1.ends_with("config:2"), "{shown:?}");
+        assert!(shown[1].1.ends_with("config:10"), "{shown:?}");
+        // A line after an Include belongs to where it stands, not to the
+        // block of the included file.
+        let split = Home::new("split");
+        fs::create_dir_all(split.0.join(".ssh/hosts")).expect("dir");
+        fs::write(split.0.join(".ssh/hosts/web"), "Host web1\n    User own\n").expect("write");
+        split.config("Host web*\n    Port 2200\nInclude ~/.ssh/hosts/*\nServerAliveInterval 30\n");
+        let found = find(&split.0, "web1", true).expect("found");
+        let keys: Vec<(String, bool)> = found
+            .elsewhere()
+            .into_iter()
+            .map(|(k, _, overrides)| (k, overrides))
+            .collect();
+        // Port before the block, which does not set it: taken along by ssh
+        // only, as the later one.
+        assert_eq!(
+            keys,
+            [
+                ("port".to_owned(), false),
+                ("serveraliveinterval".to_owned(), false)
+            ]
+        );
+        let alone = Home::new("alone");
+        alone.config("Host web1\n    User own\n");
+        assert!(
+            find(&alone.0, "web1", true)
+                .expect("found")
+                .elsewhere()
+                .is_empty()
+        );
     }
 
     #[test]

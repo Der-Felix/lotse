@@ -17,13 +17,14 @@ const FONT: &str = "# lotse-terminal-font:";
 const COLORS: &str = "# lotse-terminal-colors:";
 const RECORD: &str = "# lotse-record-to:";
 const COMMENT: &str = "# lotse-comment:";
+const MOBAXTERM_ICON: &str = "# lotse-mobaxterm-icon:";
 
 /// Whether a line is one of Lotse's comments above the block.
 fn is_mark(line: &str) -> bool {
     line.starts_with(FOLDER)
         || line.trim_end() == FAVORITE
         || line.trim_end() == FOLLOW
-        || [ICON, LOAD, FONT, COLORS, RECORD, COMMENT]
+        || [ICON, LOAD, FONT, COLORS, RECORD, COMMENT, MOBAXTERM_ICON]
             .iter()
             .any(|prefix| line.starts_with(prefix))
 }
@@ -165,6 +166,9 @@ pub fn extras(text: &str) -> Extras {
             extras.record_to = folder.to_owned();
         } else if let Some(comment) = value(COMMENT) {
             extras.comment = comment.to_owned();
+        } else if let Some(number) = value(MOBAXTERM_ICON) {
+            let number = number.parse::<i64>().ok();
+            extras.mobaxterm_icon = number.and_then(crate::extras::mobaxterm_icon);
         }
     }
     if !extras.comment_ok() {
@@ -203,6 +207,9 @@ fn extras_lines(extras: &Extras) -> Vec<String> {
     // One line: `comment_ok` holds no line break.
     if !extras.comment.is_empty() {
         lines.push(format!("{COMMENT} {}", extras.comment.trim()));
+    }
+    if let Some(number) = extras.mobaxterm_icon {
+        lines.push(format!("{MOBAXTERM_ICON} {number}"));
     }
     lines
 }

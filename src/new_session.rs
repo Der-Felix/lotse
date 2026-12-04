@@ -263,6 +263,8 @@ pub struct NewSessionDialog {
     editing: Option<Target>,
     /// A host of ~/.ssh/config, as it was read (decision 291).
     config_host: RefCell<Option<Found>>,
+    /// Not shown, kept for an export to MobaXterm (decision 293).
+    mobaxterm_icon: Cell<Option<u16>>,
     /// Where that host is written, and what of it can only be read.
     config_note: gtk::Label,
     clipboard: gtk::DropDown,
@@ -572,6 +574,7 @@ impl NewSessionDialog {
             comment: entry(optional()),
             editing,
             config_host: RefCell::default(),
+            mobaxterm_icon: Cell::default(),
             config_note: gtk::Label::builder()
                 .wrap(true)
                 // Paths are long words.
@@ -1371,6 +1374,7 @@ impl NewSessionDialog {
         self.colors.set_selected(u32::try_from(colors).unwrap_or(0));
         self.record_to.set_text(&extras.record_to);
         self.comment.set_text(&extras.comment);
+        self.mobaxterm_icon.set(extras.mobaxterm_icon);
         // What is set is shown.
         self.compression.set_active(ssh.compression);
         self.proxy_command.replace(ssh.proxy_command.clone());
@@ -1500,6 +1504,7 @@ impl NewSessionDialog {
                     .filter(|_| terminal),
                 record_to: shown(&self.record_to, terminal),
                 comment: self.comment.text().trim().to_owned(),
+                mobaxterm_icon: self.mobaxterm_icon.get(),
             },
         }
     }

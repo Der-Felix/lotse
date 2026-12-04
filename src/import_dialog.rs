@@ -87,7 +87,7 @@ pub fn read(path: &std::path::Path, source: Source) -> Result<Parsed, String> {
         return Err(gettext("The file is too large."));
     }
     match source {
-        Source::MobaXterm => Ok(lotse_core::mobaxterm::parse(&bytes)),
+        Source::MobaXterm => Ok(lotse_core::mobaxterm::parse_any(&bytes)),
         Source::Lotse => {
             let text = String::from_utf8(bytes).map_err(|_| gettext("The file is not UTF-8."))?;
             lotse_core::exchange::parse(&text)

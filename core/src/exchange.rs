@@ -17,6 +17,7 @@ use crate::manage::{self, Target};
 use crate::plain::{Flow, Parity, Serial};
 use crate::rdp::proto::{ClipMode, Decode};
 use crate::sessions::{self, Host, Node};
+use crate::ssh_config_edit;
 use crate::store::{Kind, NewSession, SshOptions};
 use crate::tunnels::{self, Tunnel};
 
@@ -64,6 +65,8 @@ pub struct Entry {
     pub folder: String,
     /// Why it cannot be exported, if it cannot.
     pub problem: Option<String>,
+    /// A host of ~/.ssh/config: exported where the user includes those.
+    pub config: bool,
 }
 
 /// The sessions and folders of the tree, in its order. Blocking.
@@ -122,15 +125,120 @@ fn entry_of(home: &Path, host: &Host, path: &[String]) -> Entry {
         kind,
         folder: path.join("/"),
         problem: None,
+        config: false,
     };
     if let Target::Ssh(alias) = &entry.target {
         if !manage::is_own(home, alias) {
-            entry.problem = Some(gettext(
-                "This session is in ~/.ssh/config: only sessions of Lotse are exported.",
-            ));
+            entry.config = true;
+            entry.problem = match ssh_config_edit::find(home, alias, true) {
+                Ok(found) => not_simple(&found),
+                Err(reason) => Some(reason),
+            };
         }
     }
     entry
+}
+
+/// Why a host of ~/.ssh/config is no simple block, which alone is exported
+/// (decision 293): one name, no pattern, not in Match, no Include in it.
+fn not_simple(found: &ssh_config_edit::Found) -> Option<String> {
+    use ssh_config_edit::Lock;
+    match found.lock {
+        Some(Lock::Patterns | Lock::Names | Lock::Scoped | Lock::Includes | Lock::NotText) => {
+            found.lock_reason()
+        }
+        None | Some(Lock::Off | Lock::Foreign) => None,
+    }
+}
+
+/// A session and what is said about it.
+pub type Named = Vec<(String, String)>;
+
+/// A session chosen for an export, with its saved tunnels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    pub session: NewSession,
+    pub tunnels: Vec<(Tunnel, bool)>,
+}
+
+/// Reads the chosen sessions: those of Lotse, and simple hosts of
+/// ~/.ssh/config, without the options of them that Lotse cannot show.
+/// Blocking.
+pub fn gather(home: &Path, config_dir: &Path, targets: &[Target]) -> (Vec<Chosen>, Named, Named) {
+    let kept = tunnels::load(config_dir).unwrap_or_default();
+    let (mut chosen, mut left_out, mut changed) = (Vec::new(), Vec::new(), Vec::new());
+    for target in targets {
+        let name = match target {
+            Target::Ssh(n) | Target::Rdp(n) | Target::Plain(n) => n.clone(),
+        };
+        let read = match target {
+            Target::Ssh(alias) if !manage::is_own(home, alias) => {
+                manage::read_config_host(home, config_dir, alias, true).and_then(|found| {
+                    if let Some(reason) = not_simple(&found) {
+                        return Err(reason);
+                    }
+                    let mut session = found.session.clone();
+                    session.name = alias.clone();
+                    // Only the block goes along; ssh takes more for the host.
+                    for (option, place, overrides) in found.elsewhere() {
+                        let text = if overrides {
+                            gettext("{option} as in its block; ssh takes it from {place}")
+                        } else {
+                            gettext("without {option}, which {place} sets for it")
+                        };
+                        let text = text.replace("{option}", &option).replace("{place}", &place);
+                        changed.push((name.clone(), text));
+                    }
+                    for (opt, reason) in &found.read_only {
+                        let gone = match opt {
+                            ssh_config_edit::Opt::Forwards => ssh_config_edit::Change::Forwards {
+                                gone: session.ssh.forwards.clone(),
+                                new: Vec::new(),
+                            },
+                            opt => ssh_config_edit::Change::Set(*opt, String::new()),
+                        };
+                        session = ssh_config_edit::apply(&session, &[gone]);
+                        let text = gettext("without {option}: {reason}")
+                            .replace("{option}", opt.label())
+                            .replace("{reason}", reason);
+                        changed.push((name.clone(), text));
+                    }
+                    Ok(session)
+                })
+            }
+            _ => manage::read(home, config_dir, target),
+        };
+        match read {
+            Ok(session) => {
+                let tunnels: Vec<(Tunnel, bool)> = match target {
+                    Target::Ssh(alias) => kept
+                        .iter()
+                        .filter(|saved| saved.session == *alias)
+                        .map(|saved| (saved.tunnel.clone(), saved.auto))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                chosen.push(Chosen { session, tunnels });
+            }
+            Err(reason) => left_out.push((name, reason)),
+        }
+    }
+    (chosen, left_out, changed)
+}
+
+/// The file of MobaXterm for the chosen sessions and folders. Blocking.
+pub fn export_mobaxterm(
+    home: &Path,
+    config_dir: &Path,
+    targets: &[Target],
+    folders: &[Vec<String>],
+) -> crate::mobaxterm::Exported {
+    let (chosen, left_out, changed) = gather(home, config_dir, targets);
+    let sessions: Vec<NewSession> = chosen.into_iter().map(|c| c.session).collect();
+    let mut exported = crate::mobaxterm::export(&sessions, folders);
+    exported.left_out.splice(0..0, left_out);
+    exported.changed.splice(0..0, changed);
+    exported
 }
 
 fn plain_kind(plain: &crate::plain::Plain) -> Kind {
@@ -162,7 +270,6 @@ pub fn export(
     folders: &[Vec<String>],
 ) -> Exported {
     let tree = sessions::load(home, config_dir);
-    let kept = tunnels::load(config_dir).unwrap_or_default();
     let mut left_out = Vec::new();
     let mut changed = Vec::new();
     let mut document = DocumentMut::new();
@@ -180,39 +287,18 @@ pub fn export(
         document.insert("folder", Item::ArrayOfTables(folder_tables));
     }
     let mut session_tables = ArrayOfTables::new();
-    for target in targets {
-        let name = match target {
-            Target::Ssh(n) | Target::Rdp(n) | Target::Plain(n) => n.clone(),
-        };
-        if let Target::Ssh(alias) = target {
-            if !manage::is_own(home, alias) {
-                let text = gettext(
-                    "This session is in ~/.ssh/config: only sessions of Lotse are exported.",
-                );
-                left_out.push((name, text));
-                continue;
-            }
+    let (chosen, gathered_left_out, gathered_changed) = gather(home, config_dir, targets);
+    left_out.extend(gathered_left_out);
+    changed.extend(gathered_changed);
+    for Chosen { session, tunnels } in &chosen {
+        let name = session.name.clone();
+        if !session.ssh.key_file.is_empty() {
+            changed.push((name.clone(), gettext("without its key file")));
         }
-        match manage::read(home, config_dir, target) {
-            Ok(session) => {
-                if !session.ssh.key_file.is_empty() {
-                    changed.push((name.clone(), gettext("without its key file")));
-                }
-                if !session.ssh.proxy_command.is_empty() {
-                    changed.push((name.clone(), gettext("without its ProxyCommand")));
-                }
-                let tunnels: Vec<(Tunnel, bool)> = match target {
-                    Target::Ssh(alias) => kept
-                        .iter()
-                        .filter(|saved| saved.session == *alias)
-                        .map(|saved| (saved.tunnel.clone(), saved.auto))
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                session_tables.push(table_of(&session, &tunnels));
-            }
-            Err(reason) => left_out.push((name, reason)),
+        if !session.ssh.proxy_command.is_empty() {
+            changed.push((name.clone(), gettext("without its ProxyCommand")));
         }
+        session_tables.push(table_of(session, tunnels));
     }
     if !session_tables.is_empty() {
         document.insert("session", Item::ArrayOfTables(session_tables));
@@ -306,6 +392,9 @@ fn table_of(session: &NewSession, kept: &[(Tunnel, bool)]) -> Table {
     for (key, text) in extras.pairs() {
         table.insert(key, value(text));
     }
+    if let Some(number) = extras.mobaxterm_icon {
+        table.insert(crate::extras::MOBAXTERM_ICON, value(i64::from(number)));
+    }
     if extras.follow_folder {
         table.insert("follow-folder", value(true));
     }
@@ -336,7 +425,7 @@ fn tunnel_tables<'a>(tunnels: impl Iterator<Item = (&'a Tunnel, Option<bool>)>) 
 /// Writes the file for this user alone; the user chose to replace one that
 /// is there. Through a new file beside it, so that the old one stays whole
 /// until the new one is. Blocking.
-pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let name = path
         .file_name()
@@ -345,7 +434,7 @@ pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
     let temporary = path.with_file_name(format!(".{name}.{}.new", std::process::id()));
     let written = (|| {
         let mut file = crate::files::create_new(&temporary, crate::files::Access::PRIVATE)?;
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&temporary, path)
     })();

@@ -497,8 +497,9 @@ GPL-3.0-or-later), compiled into the program.
 
 ## Import from MobaXterm
 
-Lotse reads a `.mxtsessions` file or `MobaXterm.ini` (Tools, "Import from
-MobaXterm…", or the start page). Only what is known for sure is read:
+Lotse reads a `.mxtsessions` file, `MobaXterm.ini` or a page of HTML with
+links of MobaXterm (Tools, "Import from MobaXterm…", or the start page).
+Only what is known for sure is read:
 
 - Sections `[Bookmarks]`, `[Bookmarks_1]` and so on. `SubRep=` is the
   folder (empty: the top level; folders below it divided by backslashes).
@@ -515,8 +516,17 @@ MobaXterm…", or the start page). Only what is known for sure is read:
   of the profile in the same order, `user@host:port` each. A user like `.\Administrator` is kept as
   it is written; the profile reads it as domain `.` and user
   `Administrator`.
-- The symbol number of a session is not used: no match is known, so each
-  session gets the symbol of its kind.
+- The symbol number of a session is not shown: no match is known, so each
+  session gets the symbol of its kind. Where it is not the default (SSH 109,
+  RDP 91) it is kept for an export back: `# lotse-mobaxterm-icon: N` in the
+  file of an SSH host, `mobaxterm-icon = N` in an RDP profile and in
+  exported files.
+- A page of HTML (a file that starts with `<`): no script on it is run.
+  The calls `d.add(number, parent, 'name', 'mobaxterm:...')` of the page
+  that MobaXterm exports give the sessions and, through the parent numbers,
+  their folders. Without them, every link whose address starts with
+  `mobaxterm:` is a session in no folder. A link is `mobaxterm:` and the line `Name= #...`
+  with every byte but letters and digits written as `%XX`, Windows-1252.
 - The text is Windows-1252, the lines end with CRLF or LF; a file that
   starts with a UTF-8 byte order mark is read as UTF-8.
 
@@ -527,6 +537,23 @@ with their number in the preview and the report; the rest is imported. An
 SSH name that is not one word (spaces, umlauts) is changed into one
 (`RDS Host` becomes `RDS-Host`, `ü` becomes `ue`), which the preview says.
 
+## Export to MobaXterm
+
+The export dialog offers the format "MobaXterm (.mxtsessions)". SSH and RDP
+sessions are written; each line is made from a fixed line of MobaXterm, in
+which only host, port, user (RDP `domain\user`), command at the start, the
+jump hosts (fields 8 to 10, `__PIPE__` between stations), the SSH gateway of
+RDP (one station), the symbol number and the comment are set. Sessions in no
+folder go to `[Bookmarks]`, each folder gets `[Bookmarks_N]` with
+`SubRep=A\B`. The file is Windows-1252 with CRLF.
+
+Left out and named in the report: other kinds, a gateway of several
+stations, values with `%`, `#`, `__PIPE__` or a line break, a name with `=`,
+and characters that Windows-1252 has not. Not taken along and named: key
+file, ProxyCommand, forwardings, X11, agent, compression, keepalive,
+terminal look and recording. A session without comment is written as
+`#0# #-1`; that MobaXterm reads this is assumed, not tested.
+
 ## Exported sessions
 
 Tools, "Export Sessions…" writes the chosen sessions and folders into one
@@ -534,8 +561,12 @@ TOML file, by default `lotse-sessions.toml`, for you alone (mode 0600). Tools
 or the start page, "Import Sessions…", reads it with the same preview as an
 import from MobaXterm. It holds no password and no key, not even the name of
 a key file (`IdentityFile`), which belongs to the computer it was made on. A
-hand-written `ProxyCommand` is not exported either; only SSH sessions that
-Lotse made are exported, not hosts of ~/.ssh/config itself.
+hand-written `ProxyCommand` is not exported either. Hosts of ~/.ssh/config
+go along while "Include hosts of ~/.ssh/config" is checked, as far as their
+block is simple (one name, no pattern, not in a Match block); options of
+theirs that Lotse cannot show stay behind and are named. Imported, they
+become sessions of Lotse in `~/.ssh/lotse_config.d/`; an import never writes
+a host into ~/.ssh/config.
 
     # Sessions of Lotse. No passwords and no keys are in this file.
     lotse-sessions = 1                # format version; required

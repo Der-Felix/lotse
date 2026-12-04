@@ -2298,6 +2298,8 @@ impl MainWindow {
                 filter.set_name(Some(&gettext("MobaXterm sessions")));
                 filter.add_suffix("mxtsessions");
                 filter.add_suffix("ini");
+                filter.add_suffix("html");
+                filter.add_suffix("htm");
             }
             ImportSource::Lotse => {
                 filter.set_name(Some(&gettext("Sessions exported by Lotse")));
@@ -10254,8 +10256,13 @@ mod tests {
         });
         let export = window.export_dialog.borrow().upgrade().expect("export");
         let shown = export.shown();
+        // Simple hosts of ~/.ssh/config go along (decision 293), others not.
         assert!(
-            shown.contains(&("web1".to_owned(), false, false)),
+            shown.contains(&("web1".to_owned(), true, true)),
+            "{shown:?}"
+        );
+        assert!(
+            shown.contains(&("db1".to_owned(), false, false)),
             "{shown:?}"
         );
         assert!(
@@ -10290,7 +10297,16 @@ mod tests {
             window
                 .messages
                 .borrow()
-                .contains(&"Sessions exported: 5".to_owned()),
+                .contains(&"Sessions exported: 8".to_owned()),
+            "{:?}",
+            window.messages.borrow()
+        );
+        // An option that Lotse cannot show is not taken along.
+        assert!(
+            window.messages.borrow().iter().any(|m| m
+                .starts_with("Exported without what belongs to this computer: ")
+                && m.contains("web1 (without User: set more than once in the block)")
+                && m.contains("web1 (without serveraliveinterval, which ")),
             "{:?}",
             window.messages.borrow()
         );
@@ -10301,7 +10317,9 @@ mod tests {
             "{text}"
         );
         assert!(
-            !text.contains("NextcloudDMZ") && !text.contains("name = \"web1\""),
+            !text.contains("NextcloudDMZ")
+                && text.contains("name = \"web1\"")
+                && !text.contains("name = \"db1\""),
             "{text}"
         );
 
@@ -10320,6 +10338,42 @@ mod tests {
         let report = again.report().expect("report");
         assert!(report.contains("Replaced: GiteaPublic"), "{report}");
         again.close_report();
+
+        // To MobaXterm, without the hosts of ~/.ssh/config: the line of
+        // the file that GiteaPublic came from, through two imports.
+        *window.export_dialog.borrow_mut() = std::rc::Weak::new();
+        window.export_sessions();
+        wait_until("export", || {
+            window.export_dialog.borrow().upgrade().is_some()
+        });
+        let export = window.export_dialog.borrow().upgrade().expect("export");
+        export.set_format(crate::export_dialog::Format::MobaXterm);
+        export.set_include_config(false);
+        assert!(
+            export.shown().contains(&("web1".to_owned(), true, false)),
+            "{:?}",
+            export.shown()
+        );
+        let file = home.join("exported.mxtsessions");
+        export.write_to(file.clone());
+        wait_until("report", || export.report().is_some());
+        let report = export.report().expect("report");
+        assert!(report.starts_with("Left out: "), "{report}");
+        let bytes = std::fs::read(&file).expect("file");
+        assert!(bytes.starts_with(b"[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\n"));
+        let sample = std::fs::read(sample_of_mobaxterm()).expect("sample");
+        let line = sample
+            .split(|b| *b == b'\n')
+            .find(|l| l.starts_with(b"GiteaPublic="))
+            .expect("line");
+        assert!(
+            bytes.windows(line.len()).any(|w| w == line),
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+        assert!(!String::from_utf8_lossy(&bytes).contains("web1="));
+        export.close_report();
+        settle(200);
         window.window.close();
         settle(200);
     }
@@ -10669,6 +10723,7 @@ mod tests {
             terminal_colors: Some(TerminalColors::SolarizedLight),
             record_to: "recordings".into(),
             comment: String::new(),
+            mobaxterm_icon: None,
         };
         let telnet = NewSession {
             kind: Kind::Telnet,

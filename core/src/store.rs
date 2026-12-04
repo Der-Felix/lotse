@@ -515,6 +515,9 @@ fn save_rdp(config_dir: &Path, session: &NewSession, port: u16) -> Result<Saved,
         let comment = quote(&session.extras.comment);
         text += &format!("{} = {comment}\n", crate::extras::COMMENT);
     }
+    if let Some(number) = session.extras.mobaxterm_icon {
+        text += &format!("{} = {number}\n", crate::extras::MOBAXTERM_ICON);
+    }
     let gateway = session
         .gateway()
         .map_err(|_| gettext("The SSH gateway is not valid."))?;

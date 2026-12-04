@@ -34,6 +34,8 @@ pub struct Profile {
     pub gateway: Option<crate::gateway::Gateway>,
     /// A note of the user, one line; empty for none.
     pub comment: String,
+    /// The symbol number of MobaXterm, kept from an import.
+    pub mobaxterm_icon: Option<u16>,
 }
 
 impl Profile {
@@ -122,6 +124,7 @@ impl Profile {
                 .and_then(Icon::from_name),
             gateway: crate::gateway::Gateway::from_table(table)?,
             comment: crate::extras::Extras::from_table(table).comment,
+            mobaxterm_icon: crate::extras::Extras::from_table(table).mobaxterm_icon,
         })
     }
 

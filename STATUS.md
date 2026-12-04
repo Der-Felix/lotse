@@ -60,6 +60,26 @@ Follow-up of step 48: decision 292. No write without its copy, whatever the
 order of two dialogs (test with ~/.ssh not writable, two threads at once);
 delete asks whether the saved tunnels of the host go as well.
 
+Step 49: decision 293. Import of MobaXterm's page of HTML (its tree calls,
+or plain `mobaxterm:` links), export into a `.mxtsessions` file from two
+fixed lines of MobaXterm, the symbol number kept, simple hosts of
+~/.ssh/config in the export, a report after the export.
+
+Checked on the Dev-VM: unit tests (the sample page gives the sessions of
+the sample file; the sample file written again is the sample byte for
+byte, its links those of the page; escapes, broken calls, a folder not on
+the page; what is left out or named; the hosts of a configuration exported
+in both formats and imported into another HOME); under Xvfb: the export
+dialog with web1 chosen and db1 not, the file of MobaXterm with the line of
+GiteaPublic unchanged after two imports, the report starting with "Left
+out". Mutation probes as in decision 293.
+
+Not checked: that MobaXterm itself reads the written file and the empty
+comment `#0# #-1` (no MobaXterm here); the real page of a newer MobaXterm
+beyond the sample, in particular one with umlauts in names (the sample is
+ASCII; which encoding MobaXterm writes its page in is not known, see
+decision 293); the dialog in the Wayland session (Xvfb only).
+
 ## Publication (branch main, without history)
 
 Step 44: decision 287. The tree is searched and cleaned for publication;
@@ -378,8 +398,8 @@ after it.
 - **"Einstellungsdialog"** (decision 225): Lotse has no settings dialog, only
   the "Settings" menu; the switch "Sidebar follows the tab" is there. Should
   there be a real settings dialog (AdwPreferencesDialog) for all settings?
-- **Export into the format of MobaXterm** (step 37): not built, as asked.
-  Open for a later step.
+- **Export into the format of MobaXterm** (step 37): built in step 49
+  (decision 293).
 - **Unknown symbol in an exported file** (decision 267): leaves the
   session out, which a test of step 37 asserts; the session files count it
   as not set. Should the import drop the value with a note instead? That
@@ -394,7 +414,8 @@ after it.
   after all?
 - **Symbol numbers of MobaXterm** (decision 262): not mapped, as no mapping
   is shown. With a fixture that shows which number is which picture, some
-  could become Lotse symbols.
+  could become Lotse symbols. Since step 49 the number is kept for an
+  export back (decision 293).
 - **RDP user `.\Administrator`** (decision 262): kept as written; the
   profile reads it as domain `.` and user `Administrator`, which FreeRDP
   takes for the local computer. Not tested against a server.

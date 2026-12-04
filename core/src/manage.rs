@@ -161,6 +161,7 @@ fn read_own(home: &Path, config_dir: &Path, target: &Target) -> Result<NewSessio
                 extras: crate::extras::Extras {
                     icon: found.icon,
                     comment: found.comment,
+                    mobaxterm_icon: found.mobaxterm_icon,
                     ..crate::extras::Extras::default()
                 },
                 gateway: Gateway::stations_of(found.gateway.as_ref()),
@@ -613,6 +614,14 @@ pub fn update(
                     }
                     comment => document::set(table, crate::extras::COMMENT, comment),
                 }
+                match session.extras.mobaxterm_icon {
+                    Some(number) => {
+                        document::set(table, crate::extras::MOBAXTERM_ICON, i64::from(number));
+                    }
+                    None => {
+                        table.remove(crate::extras::MOBAXTERM_ICON);
+                    }
+                }
                 Gateway::write(gateway.as_ref(), table);
                 Ok(())
             };
@@ -992,7 +1001,7 @@ pub fn place_config_host(
         }
     }
     if old.extras != new.extras {
-        let none = new.extras.pairs().is_empty();
+        let none = new.extras.pairs().is_empty() && new.extras.mobaxterm_icon.is_none();
         edit_tree(config_dir, !none, |document| {
             set_config_extras(document.as_table_mut(), alias, Some(&new.extras))
         })?;
@@ -1007,7 +1016,7 @@ fn set_config_extras(
     alias: &str,
     extras: Option<&Extras>,
 ) -> Result<(), String> {
-    let wanted = extras.filter(|e| !e.pairs().is_empty());
+    let wanted = extras.filter(|e| !e.pairs().is_empty() || e.mobaxterm_icon.is_some());
     if table.get(sessions::SSH_HOSTS).is_none() {
         if wanted.is_none() {
             return Ok(());
@@ -1957,6 +1966,7 @@ mod tests {
             terminal_colors: Some(TerminalColors::Light),
             record_to: "~/logs".into(),
             comment: String::new(),
+            mobaxterm_icon: None,
         };
         update(&home.0, &config, &web, &ssh).expect("update");
         let text = fs::read_to_string(home.ssh("web1")).expect("read");
@@ -2014,6 +2024,19 @@ mod tests {
         );
         let text = fs::read_to_string(home.rdp("office")).expect("read");
         assert!(text.ends_with("icon = \"windows\"\n"), "{text}");
+        // The symbol number of MobaXterm stays through an edit (decision 293).
+        let mut ssh = read(&home.0, &config, &web).expect("read");
+        ssh.extras.mobaxterm_icon = Some(115);
+        update(&home.0, &config, &web, &ssh).expect("update");
+        let text = fs::read_to_string(home.ssh("web1")).expect("read");
+        assert!(text.contains("# lotse-mobaxterm-icon: 115\n"), "{text}");
+        assert_eq!(read(&home.0, &config, &web).expect("read"), ssh);
+        let mut rdp = read(&home.0, &config, &office).expect("read");
+        rdp.extras.mobaxterm_icon = Some(91);
+        update(&home.0, &config, &office, &rdp).expect("update");
+        let text = fs::read_to_string(home.rdp("office")).expect("read");
+        assert!(text.contains("mobaxterm-icon = 91\n"), "{text}");
+        assert_eq!(read(&home.0, &config, &office).expect("read"), rdp);
     }
 
     /// Folders get a symbol in sessions.toml, also one that was there only

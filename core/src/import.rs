@@ -692,6 +692,7 @@ mod tests {
             terminal_colors: Some(crate::settings::TerminalColors::Light),
             record_to: "~/logs".into(),
             comment: "Haupt-Datenbank, Büro 2".into(),
+            mobaxterm_icon: None,
         };
         let ssh = NewSession {
             kind: Kind::Ssh,
@@ -861,6 +862,76 @@ mod tests {
         };
         assert_eq!(kept(&second), kept(&first));
         assert_eq!(kept(&first).len(), 2);
+    }
+
+    /// Simple hosts of ~/.ssh/config are exported in both formats; others
+    /// are named. Imported, they become sessions of Lotse, and no host is
+    /// written into ~/.ssh/config (decision 293).
+    #[test]
+    fn hosts_of_the_ssh_configuration_are_exported_and_become_sessions_of_lotse() {
+        let first = Profile::new("config-out");
+        let config = "Host plain\n    HostName p.example.org\n    User bob\n    Port 2200\n    ProxyJump carol@j.example.org:2222\n\nHost twice\n    HostName t.example.org\n    User one\n    User two\n\nHost a b\n    User many\n\nHost *\n    ServerAliveInterval 30\n";
+        fs::create_dir_all(first.0.join(".ssh")).expect("dir");
+        fs::write(first.0.join(".ssh/config"), config).expect("config");
+        let (entries, _) = exchange::entries(&first.0, &first.config());
+        let entry = |name: &str| entries.iter().find(|e| e.name == name).expect(name);
+        assert!(entry("plain").config && entry("plain").problem.is_none());
+        assert!(entry("twice").config && entry("twice").problem.is_none());
+        assert!(entry("a").problem.is_some());
+        let targets: Vec<Target> = ["plain", "twice", "a"]
+            .iter()
+            .map(|n| Target::Ssh((*n).into()))
+            .collect();
+        let exported = exchange::export(&first.0, &first.config(), &targets, &[]);
+        let left: Vec<&str> = exported.left_out.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(left, ["a"]);
+        let changed: Vec<&str> = exported.changed.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(changed, ["plain", "twice", "twice"]);
+        // What `Host *` adds for the host goes not along, and is said.
+        assert!(
+            exported.changed[0]
+                .1
+                .starts_with("without serveraliveinterval, which ")
+                && exported.changed[0].1.ends_with("config:16 sets for it"),
+            "{:?}",
+            exported.changed
+        );
+        assert!(
+            exported.text.contains("name = \"plain\""),
+            "{}",
+            exported.text
+        );
+        let mobaxterm = exchange::export_mobaxterm(&first.0, &first.config(), &targets, &[]);
+        let text = String::from_utf8(mobaxterm.bytes).expect("ascii");
+        assert!(
+            text.contains(
+                "\r\nplain= #109#0%p.example.org%2200%bob%%-1%0%%j.example.org%2222%carol%0%-1%0%%%"
+            ),
+            "{text}"
+        );
+        let left: Vec<&str> = mobaxterm.left_out.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(left, ["a"]);
+        assert_eq!(
+            fs::read_to_string(first.0.join(".ssh/config")).expect("read"),
+            config
+        );
+
+        let second = Profile::new("config-in");
+        let parsed = exchange::parse(&exported.text).expect("parse");
+        let report = second.import(&parsed, Choice::Skip);
+        assert_eq!(report.written, ["plain", "twice"]);
+        assert!(manage::is_own(&second.0, "plain"));
+        let plain = second.read(&Target::Ssh("plain".into()));
+        assert_eq!(
+            (plain.host.as_str(), plain.port.as_str()),
+            ("p.example.org", "2200")
+        );
+        assert_eq!(plain.ssh.jump, "carol@j.example.org:2222");
+        let main = fs::read_to_string(second.0.join(".ssh/config")).unwrap_or_default();
+        assert!(
+            !main.contains("Host plain") && !main.contains("p.example.org"),
+            "{main}"
+        );
     }
 
     #[test]
@@ -1127,7 +1198,7 @@ mod tests {
         let profile = Profile::new("write");
         let file = profile.0.join("out.toml");
         fs::write(&file, "old").expect("write");
-        exchange::write(&file, "new").expect("export");
+        exchange::write(&file, b"new").expect("export");
         assert_eq!(fs::read_to_string(&file).expect("read"), "new");
         let names: Vec<_> = fs::read_dir(&profile.0)
             .expect("dir")

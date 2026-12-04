@@ -69,7 +69,13 @@ pub struct Extras {
     pub record_to: String,
     /// A note of the user about the session, one line; empty for none.
     pub comment: String,
+    /// The number of the symbol that MobaXterm showed, kept from an import
+    /// for an export back (decision 293); `None` for its default.
+    pub mobaxterm_icon: Option<u16>,
 }
+
+/// The largest symbol number of MobaXterm that is kept.
+pub const MAX_MOBAXTERM_ICON: u16 = 9999;
 
 /// Keys as they are written in TOML files.
 pub const ICON: &str = "icon";
@@ -77,6 +83,14 @@ pub const TERMINAL_FONT: &str = "terminal-font";
 pub const TERMINAL_COLORS: &str = "terminal-colors";
 pub const RECORD_TO: &str = "record-to";
 pub const COMMENT: &str = "comment";
+pub const MOBAXTERM_ICON: &str = "mobaxterm-icon";
+
+/// A symbol number of MobaXterm as it is written, if it is one.
+pub fn mobaxterm_icon(value: i64) -> Option<u16> {
+    u16::try_from(value)
+        .ok()
+        .filter(|n| *n <= MAX_MOBAXTERM_ICON)
+}
 
 impl Extras {
     pub fn font_ok(&self) -> bool {
@@ -109,6 +123,10 @@ impl Extras {
             terminal_colors: TerminalColors::from_name(text(TERMINAL_COLORS)),
             record_to: text(RECORD_TO).to_owned(),
             comment: text(COMMENT).to_owned(),
+            mobaxterm_icon: table
+                .get(MOBAXTERM_ICON)
+                .and_then(toml::Value::as_integer)
+                .and_then(mobaxterm_icon),
         };
         if !extras.comment_ok() {
             extras.comment.clear();
@@ -146,6 +164,12 @@ impl Extras {
     /// The keys of a TOML file, set or removed, as the other keys of the
     /// file are changed.
     pub fn write(&self, table: &mut toml_edit::Table) {
+        match self.mobaxterm_icon {
+            Some(number) => crate::document::set(table, MOBAXTERM_ICON, i64::from(number)),
+            None => {
+                table.remove(MOBAXTERM_ICON);
+            }
+        }
         let pairs = self.pairs();
         for key in [ICON, TERMINAL_FONT, TERMINAL_COLORS, RECORD_TO, COMMENT] {
             match pairs.iter().find(|(k, _)| *k == key) {
@@ -172,6 +196,7 @@ mod tests {
             terminal_colors: Some(TerminalColors::SolarizedDark),
             record_to: "~/logs".into(),
             comment: "Gitea Server".into(),
+            mobaxterm_icon: None,
         };
         let mut text = String::new();
         for (key, value) in extras.pairs() {
@@ -185,6 +210,24 @@ mod tests {
                 .expect("toml");
         assert_eq!(Extras::from_table(&wrong), Extras::default());
         assert!(Extras::default().pairs().is_empty());
+        // The symbol number of MobaXterm is a number of its own.
+        let mut document: toml_edit::DocumentMut = "name = 'x'\n".parse().expect("toml");
+        let numbered = Extras {
+            mobaxterm_icon: Some(115),
+            ..Extras::default()
+        };
+        numbered.write(document.as_table_mut());
+        assert_eq!(document.to_string(), "name = 'x'\nmobaxterm-icon = 115\n");
+        let table: toml::Table = document.to_string().parse().expect("toml");
+        assert_eq!(Extras::from_table(&table), numbered);
+        for wrong in [
+            "mobaxterm-icon = -1",
+            "mobaxterm-icon = 10000",
+            "mobaxterm-icon = '7'",
+        ] {
+            let table: toml::Table = wrong.parse().expect("toml");
+            assert_eq!(Extras::from_table(&table), Extras::default(), "{wrong}");
+        }
         for (path, ok) in [
             ("", true),
             ("/var/log/me", true),

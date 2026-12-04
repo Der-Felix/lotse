@@ -1,7 +1,9 @@
 //! Choosing what to export: every folder and session of the tree with a
 //! check box, all of them checked at first. A folder checks or unchecks what
-//! lies below it. Sessions of ~/.ssh/config are shown, but only those of
-//! Lotse can be exported. The file is chosen afterwards.
+//! lies below it. Simple hosts of ~/.ssh/config go along while their check
+//! box is on (decision 293); others are shown but cannot be chosen. The
+//! format and then the file are chosen; a report follows where something
+//! was left out or changed.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -21,13 +23,76 @@ use lotse_core::exchange::{self, Entry};
 /// out and those that lack something, each with the reason.
 type Done = Box<dyn Fn(Result<usize, String>, Vec<(String, String)>, Vec<(String, String)>)>;
 
-/// The name the file gets unless the user says otherwise.
-pub const FILE_NAME: &str = "lotse-sessions.toml";
+/// The formats of an export, in the order they are offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Lotse,
+    MobaXterm,
+}
+
+impl Format {
+    pub const ALL: [Self; 2] = [Self::Lotse, Self::MobaXterm];
+
+    fn label(self) -> String {
+        match self {
+            // Names of formats, not translated.
+            Self::Lotse => "Lotse (TOML)".to_owned(),
+            Self::MobaXterm => "MobaXterm (.mxtsessions)".to_owned(),
+        }
+    }
+
+    /// The name the file gets unless the user says otherwise.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Lotse => "lotse-sessions.toml",
+            Self::MobaXterm => "lotse-sessions.mxtsessions",
+        }
+    }
+}
+
+/// What an export wrote and what it could not.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Outcome {
+    pub left_out: Vec<(String, String)>,
+    pub changed: Vec<(String, String)>,
+    /// MobaXterm: a session without comment was written in a form that is
+    /// assumed, not tested.
+    pub assumed_comment: bool,
+}
+
+/// The report after an export: the number of sessions left out first.
+pub fn report_text(written: usize, outcome: &Outcome) -> String {
+    let mut text =
+        gettext("Left out: {count}").replace("{count}", &outcome.left_out.len().to_string());
+    for (name, reason) in &outcome.left_out {
+        text += &format!("\n- {name}: {reason}");
+    }
+    text += "\n\n";
+    text += &gettext("Sessions exported: {count}").replace("{count}", &written.to_string());
+    if !outcome.changed.is_empty() {
+        text += "\n\n";
+        text += &gettext("Exported without some of their settings:");
+        for (name, what) in &outcome.changed {
+            text += &format!("\n- {name}: {what}");
+        }
+    }
+    if outcome.assumed_comment {
+        text += "\n\n";
+        text += &gettext(
+            "Not tested: a session without a comment is written as \"#0# #-1\"; that MobaXterm reads it so is assumed.",
+        );
+    }
+    text
+}
 
 pub struct ExportDialog {
     dialog: adw::Dialog,
     sessions: Vec<(Entry, gtk::CheckButton)>,
     folders: Vec<(Vec<String>, gtk::CheckButton)>,
+    format: gtk::DropDown,
+    /// Hosts of ~/.ssh/config go along.
+    include_config: gtk::CheckButton,
+    report: RefCell<Option<adw::AlertDialog>>,
     export: gtk::Button,
     /// Everything but the header bar.
     content: gtk::Widget,
@@ -93,9 +158,32 @@ impl ExportDialog {
             .xalign(0.0)
             .wrap(true)
             .build();
+        let labels: Vec<String> = Format::ALL.iter().map(|f| f.label()).collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let format = gtk::DropDown::from_strings(&labels);
+        format.set_valign(gtk::Align::Center);
+        let format_row = adw::ActionRow::builder().title(gettext("Format")).build();
+        format_row.add_suffix(&format);
+        format_row.set_activatable_widget(Some(&format));
+        let include_config = gtk::CheckButton::builder()
+            .active(true)
+            .valign(gtk::Align::Center)
+            .build();
+        let config_row = adw::ActionRow::builder()
+            .title(gettext("Include hosts of ~/.ssh/config"))
+            .build();
+        config_row.add_prefix(&include_config);
+        config_row.set_activatable_widget(Some(&include_config));
+        let options = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .build();
+        options.append(&format_row);
+        options.append(&config_row);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.add_css_class("export");
         content.append(&note);
+        content.append(&options);
         if session_checks.is_empty() && folder_checks.is_empty() {
             content.append(&crate::widgets::empty_state(
                 crate::icons::SAVE,
@@ -136,6 +224,9 @@ impl ExportDialog {
             dialog,
             sessions: session_checks,
             folders: folder_checks,
+            format,
+            include_config,
+            report: RefCell::default(),
             export,
             content: scrolled.clone().upcast(),
             on_done: Box::new(on_done),
@@ -161,6 +252,12 @@ impl ExportDialog {
                 }
             });
         }
+        let weak = Rc::downgrade(&this);
+        this.include_config.connect_toggled(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.apply_config();
+            }
+        });
         for (_, check) in &this.sessions {
             let weak = Rc::downgrade(&this);
             check.connect_toggled(move |_| {
@@ -180,6 +277,22 @@ impl ExportDialog {
 
     pub fn present(&self, parent: &impl IsA<gtk::Widget>) {
         self.dialog.present(Some(parent));
+    }
+
+    fn chosen_format(&self) -> Format {
+        let index = self.format.selected() as usize;
+        Format::ALL.get(index).copied().unwrap_or(Format::Lotse)
+    }
+
+    /// Hosts of ~/.ssh/config can be chosen while they go along.
+    fn apply_config(&self) {
+        let on = self.include_config.is_active();
+        for (entry, check) in &self.sessions {
+            if entry.config && entry.problem.is_none() {
+                check.set_sensitive(on);
+            }
+        }
+        self.check();
     }
 
     /// A folder checks or unchecks its sessions and folders.
@@ -232,7 +345,7 @@ impl ExportDialog {
         self.content.set_sensitive(false);
         let dialog = gtk::FileDialog::builder()
             .title(gettext("Export Sessions"))
-            .initial_name(FILE_NAME)
+            .initial_name(self.chosen_format().file_name())
             .initial_folder(&gio::File::for_path(paths().home()))
             .modal(true)
             .build();
@@ -255,6 +368,7 @@ impl ExportDialog {
     /// Writes the chosen sessions into this file, in the background.
     pub fn write_to(self: &Rc<Self>, path: PathBuf) {
         let (targets, folders) = self.chosen();
+        let format = self.chosen_format();
         // Nothing changes while it is written.
         self.dialog.set_can_close(false);
         self.content.set_sensitive(false);
@@ -263,18 +377,77 @@ impl ExportDialog {
             let (home, config_dir) = (paths().home(), paths().config());
             let count = targets.len();
             let written = gio::spawn_blocking(move || {
-                let exported = exchange::export(&home, &config_dir, &targets, &folders);
-                let written = exchange::write(&path, &exported.text).map_err(|e| e.to_string());
-                (written, exported.left_out, exported.changed)
+                let (bytes, outcome) = match format {
+                    Format::Lotse => {
+                        let exported = exchange::export(&home, &config_dir, &targets, &folders);
+                        let outcome = Outcome {
+                            left_out: exported.left_out,
+                            changed: exported.changed,
+                            assumed_comment: false,
+                        };
+                        (exported.text.into_bytes(), outcome)
+                    }
+                    Format::MobaXterm => {
+                        let exported =
+                            exchange::export_mobaxterm(&home, &config_dir, &targets, &folders);
+                        let outcome = Outcome {
+                            left_out: exported.left_out,
+                            changed: exported.changed,
+                            assumed_comment: exported.empty_comment,
+                        };
+                        if let Some(reason) = exported.error {
+                            return (Err(reason), outcome);
+                        }
+                        (exported.bytes, outcome)
+                    }
+                };
+                let written = exchange::write(&path, &bytes).map_err(|e| e.to_string());
+                (written, outcome)
             })
             .await;
-            let (written, left_out, changed) = written
-                .unwrap_or_else(|_| (Err(gettext("internal error")), Vec::new(), Vec::new()));
-            let written = written.map(|()| count - left_out.len());
-            (this.on_done)(written, left_out, changed);
+            let (written, outcome) =
+                written.unwrap_or_else(|_| (Err(gettext("internal error")), Outcome::default()));
+            let written = written.map(|()| count.saturating_sub(outcome.left_out.len()));
+            (this.on_done)(
+                written.clone(),
+                outcome.left_out.clone(),
+                outcome.changed.clone(),
+            );
             this.dialog.set_can_close(true);
-            this.dialog.close();
+            let worth = !outcome.left_out.is_empty()
+                || !outcome.changed.is_empty()
+                || outcome.assumed_comment;
+            match written {
+                Ok(count) if worth => this.show_report(&report_text(count, &outcome)),
+                _ => {
+                    this.dialog.close();
+                }
+            }
         });
+    }
+
+    /// The report of what was left out or changed, as a dialog of its own;
+    /// the export closes with it.
+    fn show_report(self: &Rc<Self>, body: &str) {
+        let alert = adw::AlertDialog::builder()
+            .heading(gettext("Export Finished"))
+            .body(body)
+            .build();
+        alert.add_response("close", &gettext("_Close"));
+        let this = self.clone();
+        alert.connect_response(None, move |_, _| {
+            if this.report.take().is_none() {
+                return;
+            }
+            let this = this.clone();
+            glib::idle_add_local_once(move || {
+                if this.dialog.root().is_some() {
+                    this.dialog.close();
+                }
+            });
+        });
+        self.report.replace(Some(alert.clone()));
+        alert.present(Some(&self.dialog));
     }
 }
 
@@ -338,5 +511,57 @@ impl ExportDialog {
 
     pub fn can_export(&self) -> bool {
         self.export.is_sensitive()
+    }
+
+    pub fn set_format(&self, format: Format) {
+        let index = Format::ALL.iter().position(|f| *f == format).unwrap_or(0);
+        self.format.set_selected(index as u32);
+    }
+
+    pub fn set_include_config(&self, on: bool) {
+        self.include_config.set_active(on);
+    }
+
+    pub fn report(&self) -> Option<String> {
+        self.report.borrow().as_ref().map(|r| r.body().to_string())
+    }
+
+    pub fn close_report(&self) {
+        let report = self.report.borrow().clone();
+        if let Some(report) = report {
+            report.emit_by_name::<()>("response", &[&"close"]);
+            report.force_close();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_report_names_the_number_left_out_first() {
+        let outcome = Outcome {
+            left_out: vec![
+                (
+                    "switch".into(),
+                    "MobaXterm sessions are written for SSH and RDP only.".into(),
+                ),
+                (
+                    "a=b".into(),
+                    "The name cannot be written for MobaXterm.".into(),
+                ),
+            ],
+            changed: vec![("keyed".into(), "without its key file".into())],
+            assumed_comment: true,
+        };
+        let text = report_text(3, &outcome);
+        assert!(text.starts_with("Left out: 2\n- switch: "), "{text}");
+        assert!(text.contains("Sessions exported: 3"), "{text}");
+        assert!(text.contains("- keyed: without its key file"), "{text}");
+        assert!(text.contains("Not tested"), "{text}");
+        let none = report_text(1, &Outcome::default());
+        assert!(none.starts_with("Left out: 0\n"), "{none}");
+        assert!(!none.contains("Not tested"));
     }
 }
