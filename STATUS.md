@@ -100,6 +100,12 @@ as the links of MobaXterm: a click starts a connection, with its command at
 the start, from any page that holds one. Wanted later, and if so, with a
 question before it connects?
 
+Closing of round 1.3.0: version 1.3.0 in Cargo.toml, meson, metainfo,
+debian/changelog and CHANGELOG; README, the site, ARCHITECTURE and the man
+page brought up to the round; the pictures of docs/design/after taken anew
+under Xvfb (scripts/screenshots.sh xvfb after), not in a GNOME or KDE
+session. Package 1.3.0-1 built on the Dev-VM, not tagged, not pushed.
+
 ## Publication (branch main, without history)
 
 Step 44: decision 287. The tree is searched and cleaned for publication;

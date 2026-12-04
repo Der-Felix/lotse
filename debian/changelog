@@ -1,3 +1,20 @@
+lotse (1.3.0-1) trixie; urgency=medium
+
+  * New upstream version 1.3.0.
+    - Several jump hosts as an ordered list in the session dialog, the same
+      list for the SSH gateway of RDP and VNC; the way is shown in order and
+      an error names the station that failed.
+    - Hosts of ~/.ssh/config are edited and deleted in the session dialog
+      where their block is simple; only changed options are written, after
+      a question with the lines before and after, with a copy first.
+    - Export into a .mxtsessions file of MobaXterm and as a page of HTML
+      with links for MobaXterm and the sessions of Lotse in it; the import
+      also reads MobaXterm's page of HTML.
+    - Simple hosts of ~/.ssh/config go into the export.
+    - A shared connection over jump hosts no longer ends with its first tab.
+
+ -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Thu, 03 Dec 2026 18:13:42 +0100
+
 lotse (1.2.1-1) trixie; urgency=medium
 
   * New upstream version 1.2.1, a correction round.

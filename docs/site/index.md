@@ -13,8 +13,12 @@ GPL 3 or later.
 ## What it does
 
 - **SSH** with the system's OpenSSH: `~/.ssh/config`, keys, agents and jump
-  hosts work as on the command line. Further tabs, the file browser and the
+  hosts work as on the command line. Several jump hosts in order, shown on
+  the way and named when one fails. Further tabs, the file browser and the
   tunnels of a host share one login (ControlMaster).
+- **Hosts of `~/.ssh/config`** edited and deleted in the session dialog
+  where their block is simple: only the changed options are written, after
+  a question with the lines before and after, and a copy is made first.
 - **A file browser** beside the terminal, over SFTP on the same connection,
   that can follow the folder of the shell. Upload, download, drag and drop,
   rename, delete and permissions, each change on the server after a
@@ -29,8 +33,10 @@ GPL 3 or later.
 - **VNC, telnet and serial lines**, and local terminals.
 - **MultiExec**: typing into several terminals at once.
 - **A session tree** with folders and favorites, quick connect with
-  suggestions, a start page with the sessions opened last, and the import
-  of MobaXterm sessions.
+  suggestions, and a start page with the sessions opened last.
+- **MobaXterm in both directions**: import from its session file or its
+  page of HTML, export into a `.mxtsessions` file or a page of HTML with
+  links for MobaXterm; see [Import and export](import.md).
 - **Plain text configuration**: TOML files and ssh configuration that you
   can read and change by hand. Passwords only in the system's password
   store, never in a file.

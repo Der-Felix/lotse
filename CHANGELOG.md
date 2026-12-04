@@ -6,7 +6,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-03
+
+Jump hosts in order, hosts of `~/.ssh/config` edited in place, and
+MobaXterm in both directions.
 
 ### Added
 

@@ -57,7 +57,9 @@ without any icon theme).
 - Secrets only in the password store of the system, never in a file, a log
   or a command line.
 - `~/.ssh/config` is not changed, apart from the one Include line after a
-  question.
+  question and the edit or delete of a simple host block that the user does
+  in the session dialog (only the changed options, after a question, with a
+  copy first).
 - Every change on a server asks first.
 - Small commits; say in the pull request what you could not test.
 

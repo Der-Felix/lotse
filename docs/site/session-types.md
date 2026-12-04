@@ -17,8 +17,9 @@ described below.
 
 ### Where sessions come from
 
-- **`~/.ssh/config`** and the files it includes. Lotse reads them only to list
-  hosts: every concrete alias of a `Host` line becomes a host. Patterns,
+- **`~/.ssh/config`** and the files it includes. Lotse reads them to list
+  hosts (and changes a simple host block only when you edit or delete it in
+  the session dialog): every concrete alias of a `Host` line becomes a host. Patterns,
   negations and names starting with `-` create no entries. `Match` conditions
   are not evaluated, so hosts behind them are not listed. How a connection is
   made is always decided by ssh, not by Lotse's reading.

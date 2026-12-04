@@ -1,4 +1,4 @@
-.TH LOTSE 1 2026-12-03 "lotse 1.2.1" "User Commands"
+.TH LOTSE 1 2026-12-03 "lotse 1.3.0" "User Commands"
 .SH NAME
 lotse \- native remote client with SSH, SFTP, FTPS, RDP and VNC tabs
 .SH SYNOPSIS
@@ -166,7 +166,7 @@ in the format of
 Read through
 .BR ssh (1).
 .B lotse
-changes this file in one way only: it adds the line
+changes this file in two ways only. It adds the line
 .RS
 .IP
 .EX
@@ -175,7 +175,15 @@ Include lotse_config.d/*.conf
 .RE
 .IP
 at its top, once, after showing the line and the path of the backup copy and
-after the user has agreed.
+after the user has agreed. And it edits or deletes a simple host block (one
+name, no pattern, not in a Match block) when the user does so in the session
+dialog: only the options changed there are written, after a question that
+shows the lines before and after, with a backup copy first (the last five are
+kept). The setting
+.B edit_ssh_config = false
+in
+.I ~/.config/lotse/settings.toml
+switches this off.
 .TP
 .I ~/.cache/lotse/
 Temporary copies of remote files that are dragged out of the SFTP browser.

@@ -54,6 +54,18 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.3.0" date="2026-12-03">
+      <description>
+        <p>Jump hosts, ~/.ssh/config and MobaXterm:</p>
+        <ul>
+          <li>Several jump hosts as an ordered list, also for the SSH gateway of RDP and VNC; the way is shown, and an error names the station</li>
+          <li>Hosts of ~/.ssh/config edited and deleted in the session dialog, only the changed options written, after a question and with a copy</li>
+          <li>Export into a file of MobaXterm and as a page of HTML with links for MobaXterm; the import also reads MobaXterm's page</li>
+          <li>Hosts of ~/.ssh/config go into the export</li>
+          <li>A shared connection over jump hosts no longer ends with its first tab</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-03">
       <description>
         <p>Corrections to the symbols and the file browser:</p>

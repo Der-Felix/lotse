@@ -1,6 +1,6 @@
 # Architecture
 
-State: 2026-12-03, branch m6-layout, version 1.2.1. This describes what is in the tree. It
+State: 2026-12-03, version 1.3.0. This describes what is in the tree. It
 runs on Linux only; docs/PORTING.md covers macOS and Windows. Decisions and
 their reasons are in DECISIONS.md, cited here as "decision N". What was tested
 is in STATUS.md.
@@ -80,13 +80,15 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 
 | Module | Purpose |
 |---|---|
+| `chain.rs` | A way through SSH: the stations of ProxyJump in order, parsed and written as ssh takes them (decision 290). |
 | `command.rs` | `Command`: argv and title of what runs in a terminal tab. |
 | `directory.rs` | Strict parser for the folder a shell claims with OSC 7. |
-| `exchange.rs` | The file of exported sessions (TOML, docs/FORMATS.md): writing it and reading it back. |
+| `exchange.rs` | The export in its three formats (the TOML file of Lotse, the page of HTML, MobaXterm's file) and reading the file of Lotse back, also from a page (decisions 293, 294). |
 | `extras.rs` | What a session says about itself beyond its connection: symbol, terminal look, recording folder, following the terminal folder, server load. |
 | `gateway.rs` | The SSH gateway of an RDP or VNC session: what it is and the ssh command of its forwarding. |
 | `import.rs` | What an import brings (from MobaXterm or an exported file) and how it is written through `store::save`. |
-| `mobaxterm.rs` | Sessions of MobaXterm from `.mxtsessions` or `MobaXterm.ini`, only what is known for sure. |
+| `mobaxterm.rs` | Sessions of MobaXterm from `.mxtsessions`, `MobaXterm.ini` or its page of HTML, only what is known for sure; the `.mxtsessions` export and the `mobaxterm:` links (decision 293). |
+| `page.rs` | The exported page of HTML: escaping, the list, the file of Lotse in it and finding it again (decision 294). |
 | `recent.rs` | The sessions opened last, for the start page (`recent.toml` in the state folder). |
 | `server_load.rs` | The load of a server for the status bar: the reading command, parsing of `/proc` and `df`, CPU, memory, network and disk. |
 | `document.rs` | Configuration files that stay the user's: single values changed, comments and order kept, errors with file and line. |
@@ -106,6 +108,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `settings.rs` | `settings.toml`. |
 | `ssh.rs` | `Target` parser, the ssh command lines, trait `Launcher`. |
 | `ssh_config.rs` | Read-only parser of `~/.ssh/config` for the tree; `read_regular`. |
+| `ssh_config_edit.rs` | Editing and deleting simple host blocks of `~/.ssh/config`: finding the block as ssh does, the plan of changed lines, the backup copies and the write (decisions 291, 292). |
 | `store.rs` | Writing new sessions; the Include line in `~/.ssh/config` and its backup. |
 | `tunnels.rs` | `Tunnel`, its validation and ssh notation; `tunnels.toml`. |
 | `rdp.rs` | The parts of RDP that need neither GTK nor FreeRDP (the modules below). |
@@ -125,6 +128,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `window.rs` | Main window: quick connect, tabs, status bar, actions. |
 | `toolbar.rs` | Title bar, toolbar (large or compact), its menus, the table of keyboard shortcuts, the dialogs of "Help". |
 | `sidebar.rs` | Session tree widget. |
+| `stations.rs` | The ordered list of SSH stations in the session dialog: jump hosts, the gateway of RDP and VNC (decision 290). |
 | `rail.rs` | Rail of vertical tabs (Sessions, Tools, Sftp) with the double arrow, a widget that turns its child by a quarter, the list of the tab Tools. |
 | `suggest.rs` | Suggestions below the quick connect entry. |
 | `tabstrip.rs` | Own tab strip on top of `AdwTabView`; keyboard and drag reordering. |
@@ -147,7 +151,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `home.rs` | The start page behind the fixed first tab: quick connect, recent sessions as tiles, buttons. |
 | `files_view.rs` | The content of an SFTP or FTP tab: two columns, the arrows between them, the transfers below. |
 | `import_dialog.rs` | The preview of an import, with a choice for names that are taken. |
-| `export_dialog.rs` | Choosing the folders and sessions to export. |
+| `export_dialog.rs` | Choosing the folders and sessions to export, the format and the hosts of `~/.ssh/config`; the report afterwards. |
 | `gateway_link.rs` | The forwarding of an RDP or VNC tab through an SSH gateway, which goes with the tab. |
 | `ftp.rs` | FTP and FTPS (AUTH TLS) client for the file browser. |
 | `ftp_tab.rs` | A tab with the files of an FTP or FTPS server. |
