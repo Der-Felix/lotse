@@ -12,6 +12,9 @@ pub struct Target {
     pub user: Option<String>,
     pub host: String,
     pub port: Option<u16>,
+    /// The stations before it, as ProxyJump (`ssh -J`); none for the jumps
+    /// that the configuration of the host names (crate::chain).
+    pub jump: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -101,6 +104,7 @@ impl Target {
             user: user.map(str::to_owned),
             host: host.to_owned(),
             port,
+            jump: None,
         })
     }
 
@@ -165,6 +169,8 @@ pub struct Resolved {
     pub endpoint: Option<Endpoint>,
     /// The jump hosts of `ProxyJump`, in order; empty without them.
     pub jumps: Vec<String>,
+    /// LogLevel as ssh -G says it, in lower case; none without an answer.
+    pub log_level: Option<String>,
 }
 
 /// The jump hosts that the output of `ssh -G` names, printable.
@@ -230,16 +236,22 @@ pub fn connection_notice(endpoint: &Endpoint, shared: bool, jumps: Option<&[Stri
             match jumps {
                 None => gettext("unknown, ssh -G did not answer"),
                 Some([]) => gettext("none set"),
-                Some(jumps) => jumps.join(", "),
+                Some(jumps) => jumps.join(" -> "),
             },
         ),
     ];
+    frame(&gettext("Lotse: SSH connection"), &rows)
+}
+
+/// A heading and rows of label and value, framed with "#" only, with line
+/// ends for a terminal. The values must be printable already.
+pub fn frame(heading: &str, rows: &[(String, String)]) -> String {
     let label_width = rows
         .iter()
         .map(|(label, _)| width(label))
         .max()
         .unwrap_or(0);
-    let mut lines = vec![gettext("Lotse: SSH connection")];
+    let mut lines = vec![heading.to_owned()];
     lines.extend(rows.iter().map(|(label, value)| {
         let pad = " ".repeat(label_width - width(label));
         format!("{label}:{pad} {value}")
@@ -455,8 +467,17 @@ pub fn command(target: &Target, control_dir: Option<&Path>) -> Command {
     if let Some(port) = target.port {
         argv.extend(["-p".to_owned(), port.to_string()]);
     }
+    // The way as `ssh -J`; the launcher of a system may make it another
+    // way (on Linux a ProxyCommand that outlives the terminal).
+    if let Some(jump) = target.jump.as_ref().filter(|jump| {
+        let stations = crate::chain::split(jump);
+        !stations.is_empty() && crate::chain::first_wrong(&stations).is_none()
+    }) {
+        argv.extend(["-J".to_owned(), jump.clone()]);
+    }
     argv.extend(["--".to_owned(), target.host.clone()]);
     Command {
+        env: Vec::new(),
         argv,
         title: target.label(),
     }
@@ -546,6 +567,22 @@ mod tests {
     }
 
     #[test]
+    fn jump_hosts_are_passed_in_order_when_they_are_stations() {
+        let mut target = Target::alias("t");
+        target.jump = Some("j1,alice@j2:2222".into());
+        let argv = command(&target, None).argv;
+        assert_eq!(
+            argv[argv.len() - 4..],
+            ["-J", "j1,alice@j2:2222", "--", "t"]
+        );
+        for wrong in ["a;b", "$(id)", "a,,b", "%h", "a'b", ""] {
+            target.jump = Some(wrong.into());
+            let argv = command(&target, None).argv;
+            assert!(!argv.iter().any(|a| a == "-J"), "{wrong}");
+        }
+    }
+
+    #[test]
     fn the_connection_notice_is_framed_and_printable() {
         let settings = "hostname db1.example.org\nuser admin\nport 2222\nproxyjump j1.example.org,admin@j2.example.org:2200\n";
         let endpoint = Endpoint::from_settings(settings).expect("endpoint");
@@ -570,7 +607,7 @@ mod tests {
         assert!(text.contains("User:              admin"), "{text}");
         assert!(text.contains("File browser:      on, over the shared connection"));
         assert!(text.contains("Shared connection: used"));
-        assert!(text.contains("Jump hosts:        j1.example.org, admin@j2.example.org:2200"));
+        assert!(text.contains("Jump hosts:        j1.example.org -> admin@j2.example.org:2200"));
         // Not shared, no jumps, no user, port 22.
         let plain = Endpoint {
             host: "web1".into(),
@@ -608,6 +645,7 @@ mod tests {
             user: user.map(str::to_owned),
             host: host.to_owned(),
             port,
+            jump: None,
         })
     }
 

@@ -178,7 +178,8 @@ struct Session {
     /// What a terminal tab shows around its terminal.
     view: Option<Rc<TerminalView>>,
     /// What runs in the terminal, to start it again.
-    command: Option<Command>,
+    /// Replaced before ssh starts where ssh -G named jump hosts.
+    command: RefCell<Option<Command>>,
     /// Of an SSH tab, in `masters`.
     master: Option<u64>,
     /// The SFTP browser of an SSH tab, once it was shown, or the content of
@@ -202,6 +203,10 @@ struct Session {
     extras: Extras,
     /// SSH and SFTP: where ssh connects to, as its configuration says.
     endpoint: RefCell<Option<Endpoint>>,
+    /// SSH: the jump hosts in their order, as ssh -G says them.
+    jumps: RefCell<Vec<String>>,
+    /// SSH: the LogLevel of the target, as ssh -G says it.
+    log_level: RefCell<Option<String>>,
     /// Since when the connection stands, for the status bar.
     since: Cell<Option<Instant>>,
     /// The shared connection answered once.
@@ -1709,8 +1714,8 @@ impl MainWindow {
 
     /// Starts the session of an SSH tab again in the same tab, after it ended.
     fn reconnect(self: &Rc<Self>, session: &Rc<Session>) {
-        let (Some(term), Some(view), Some(command)) =
-            (&session.terminal, &session.view, &session.command)
+        let command = session.command.borrow().clone();
+        let (Some(term), Some(view), Some(command)) = (&session.terminal, &session.view, &command)
         else {
             return;
         };
@@ -1735,6 +1740,7 @@ impl MainWindow {
                 move || {
                     if let Some(session) = session.upgrade() {
                         session.running.set(false);
+                        explain_way(&session);
                         if let Some(view) = &session.view {
                             view.offer_reconnect(true);
                         }
@@ -1985,22 +1991,6 @@ impl MainWindow {
         // One attempt at a time: "Connect again" twice must not start two
         // forwardings.
         let Some(busy) = link.begin() else { return };
-        // A session as gateway must be one: ssh would look the name up as a
-        // host otherwise.
-        if let Gateway::Session(alias) = &link.gateway {
-            if !self
-                .sessions
-                .tree()
-                .ssh_hosts
-                .iter()
-                .any(|h| h.alias == *alias)
-            {
-                let text =
-                    gettext("The SSH session {gateway}, named as the gateway, does not exist.");
-                link.give_up();
-                return tab.fail(&text.replace("{gateway}", alias));
-            }
-        }
         let (weak, tab_weak, link) = (Rc::downgrade(self), Rc::downgrade(tab), link.clone());
         let look = Self::look_of(&self.settings.borrow(), &Extras::default());
         glib::spawn_future_local(async move {
@@ -2025,11 +2015,28 @@ impl MainWindow {
                     return fail(&tab, text);
                 }
             };
-            let (target, control_dir) = (link.gateway.target(), dir.clone());
-            let resolved =
-                gio::spawn_blocking(move || platform::ssh().resolve(&target, Some(&control_dir)))
+            let resolve = |target: Target| {
+                let control_dir = dir.clone();
+                async move {
+                    gio::spawn_blocking(move || {
+                        platform::ssh().resolve(&target, Some(&control_dir))
+                    })
                     .await
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                }
+            };
+            let mut target = link.gateway.target();
+            let mut resolved = resolve(target.clone()).await;
+            // A session as the only station brings its own jump hosts: they
+            // go through the proxy that outlives the login (as in open_ssh).
+            let jumps = resolved.jumps.clone();
+            if target.jump.is_none()
+                && !jumps.is_empty()
+                && lotse_core::chain::first_wrong(&jumps).is_none()
+            {
+                target.jump = Some(lotse_core::chain::join(&jumps));
+                resolved = resolve(target.clone()).await;
+            }
             if link.is_closed() {
                 return;
             }
@@ -2048,11 +2055,15 @@ impl MainWindow {
                 None => {
                     let (widget, term) = platform::create_terminal(&look);
                     let login = link.set_login(&widget, term.clone());
+                    // The way, before ssh asks anything; not part of what
+                    // ssh says.
+                    let notice = lotse_core::chain::notice(link.gateway.stations(), &link.target());
+                    term.feed(notice.as_bytes());
                     term.start_output();
                     let ended = login.ended.clone();
                     term.connect_ended(Box::new(move || ended.set(true)));
                     let ended = login.ended.clone();
-                    let command = gateway_link::login_command(&link.gateway, &dir);
+                    let command = gateway_link::login_command(&target, &link.gateway, &dir);
                     term.spawn(
                         &command,
                         Box::new(move |result| {
@@ -2082,15 +2093,9 @@ impl MainWindow {
                 if login.ended.get() {
                     let said = login.term.take_output(true).unwrap_or_default();
                     link.forget_login();
-                    let text = match lotse_core::gateway::login_failure(&said) {
-                        Some(failure) => failure.message(&label, &link.target()),
-                        None => gettext("The login to the SSH gateway {gateway} failed: {said}")
-                            .replace("{gateway}", &label)
-                            .replace(
-                                "{said}",
-                                lotse_core::remote::display(said.trim().as_bytes()).as_str(),
-                            ),
-                    };
+                    let later = link.gateway.stations()[1..].to_vec();
+                    let levels = gateway_link::log_levels(later).await;
+                    let text = link.gateway.login_message(&said, &link.target(), &levels);
                     return fail(&tab, text);
                 }
                 // Asked for a password, a key or a host key: the user answers
@@ -2141,8 +2146,24 @@ impl MainWindow {
                 this.show_message(&text.replace("{file}", &backup.display().to_string()));
             }
         });
+        dialog.set_sessions(self.session_aliases());
         dialog.present(&self.window);
         dialog
+    }
+
+    /// The aliases of the SSH sessions, sorted, for a list of stations.
+    fn session_aliases(&self) -> Vec<String> {
+        let mut aliases: Vec<String> = self
+            .sessions
+            .tree()
+            .ssh_hosts
+            .iter()
+            .map(|h| h.alias.clone())
+            .filter(|alias| lotse_core::chain::station_ok(alias))
+            .collect();
+        aliases.sort();
+        aliases.dedup();
+        aliases
     }
 
     /// Everything that names sessions is read again after a change of the tree.
@@ -2514,6 +2535,10 @@ impl MainWindow {
                     this.tree_changed();
                 }
             });
+            // Not itself: a way through itself goes nowhere.
+            let mut aliases = this.session_aliases();
+            aliases.retain(|alias| *alias != session.name);
+            dialog.set_sessions(aliases);
             dialog.present(&this.window);
             *this.session_dialog.borrow_mut() = Rc::downgrade(&dialog);
         };
@@ -2596,7 +2621,11 @@ impl MainWindow {
         };
         let mut argv = vec![own_program()];
         argv.extend(arguments);
-        let command = Command { argv, title };
+        let command = Command {
+            env: Vec::new(),
+            argv,
+            title,
+        };
         self.open_tab(&command, key, None, sidebar::tab_kind(session));
     }
 
@@ -2624,7 +2653,7 @@ impl MainWindow {
             rdp: None,
             terminal: None,
             view: None,
-            command: None,
+            command: RefCell::default(),
             master: None,
             browser: RefCell::default(),
             kind,
@@ -2635,6 +2664,8 @@ impl MainWindow {
             files_offered: Cell::new(false),
             extras: Extras::default(),
             endpoint: RefCell::default(),
+            jumps: RefCell::default(),
+            log_level: RefCell::default(),
             since: Cell::default(),
             was_up: Cell::default(),
             notice: RefCell::default(),
@@ -2731,14 +2762,39 @@ impl MainWindow {
                 this.set_endpoint(id, typed.clone());
             }
             let (asked, dir) = (target.clone(), shared.clone());
-            let resolved =
+            let mut resolved =
                 gio::spawn_blocking(move || platform::ssh().resolve(&asked, dir.as_deref()))
                     .await
                     .unwrap_or_default();
+            // Jump hosts of the configuration go through the same proxy as
+            // those of a gateway, which outlives the first tab
+            // (ssh::proxy_command); the socket is then the one of that way.
+            let jumps = resolved.jumps.clone();
+            let way_ok = lotse_core::chain::first_wrong(&jumps).is_none();
+            if target.jump.is_none() && !jumps.is_empty() && way_ok {
+                let mut through = target.clone();
+                through.jump = Some(lotse_core::chain::join(&jumps));
+                let mut again = platform::ssh().command(&through, shared.as_deref());
+                if kind == Kind::Sftp {
+                    again.argv.insert(1, "-N".to_owned());
+                }
+                again.title = command.title.clone();
+                let dir = shared.clone();
+                let answer =
+                    gio::spawn_blocking(move || platform::ssh().resolve(&through, dir.as_deref()))
+                        .await
+                        .unwrap_or_default();
+                if answer.endpoint.is_some() {
+                    session.command.replace(Some(again));
+                    resolved.control_path = answer.control_path;
+                }
+            }
             // Without an answer the jump hosts are not known.
             let answered = resolved.endpoint.is_some();
             let endpoint = resolved.endpoint.clone().unwrap_or(typed);
             if let Some(this) = weak.upgrade() {
+                session.jumps.replace(resolved.jumps.clone());
+                session.log_level.replace(resolved.log_level.clone());
                 this.set_endpoint(id, endpoint.clone());
                 if kind == Kind::Ssh && this.settings.borrow().connection_notice {
                     let jumps = answered.then_some(resolved.jumps.as_slice());
@@ -3004,7 +3060,7 @@ impl MainWindow {
             rdp: None,
             terminal: Some(term.clone()),
             view: Some(view.clone()),
-            command: Some(command.clone()),
+            command: RefCell::new(Some(command.clone())),
             master,
             browser: RefCell::new(browser.clone()),
             kind,
@@ -3015,6 +3071,8 @@ impl MainWindow {
             files_offered: Cell::new(false),
             extras: extras.clone(),
             endpoint: RefCell::default(),
+            jumps: RefCell::default(),
+            log_level: RefCell::default(),
             since: Cell::default(),
             was_up: Cell::default(),
             notice: RefCell::default(),
@@ -3089,6 +3147,7 @@ impl MainWindow {
                 }
                 if let Some(session) = session.upgrade() {
                     session.running.set(false);
+                    explain_way(&session);
                 }
                 if let Some(window) = window.upgrade() {
                     // Goes through an action to avoid a strong reference here.
@@ -3123,14 +3182,16 @@ impl MainWindow {
         self.tabs.set_selected_page(&page);
         self.update_status();
         term.grab_focus();
-        let (command, tabs) = (command.clone(), self.tabs.downgrade());
+        let (tabs, owner) = (self.tabs.downgrade(), Rc::downgrade(&session));
         let start = Box::new(move || {
             let open = tabs
                 .upgrade()
                 .is_some_and(|tabs| (0..tabs.n_pages()).any(|i| tabs.nth_page(i) == page));
-            if !open {
+            // The command as it stands now: see `Session::command`.
+            let command = owner.upgrade().and_then(|s| s.command.borrow().clone());
+            let (true, Some(command)) = (open, command) else {
                 return;
-            }
+            };
             term.spawn(
                 &command,
                 Box::new(glib::clone!(
@@ -3192,7 +3253,7 @@ impl MainWindow {
             rdp: Some(tab.clone()),
             terminal: None,
             view: None,
-            command: None,
+            command: RefCell::default(),
             master: gateway.as_ref().map(|link| link.master),
             browser: RefCell::default(),
             kind,
@@ -3203,6 +3264,8 @@ impl MainWindow {
             files_offered: Cell::new(false),
             extras: Extras::default(),
             endpoint: RefCell::default(),
+            jumps: RefCell::default(),
+            log_level: RefCell::default(),
             since: Cell::default(),
             was_up: Cell::default(),
             notice: RefCell::default(),
@@ -3225,10 +3288,7 @@ impl MainWindow {
                 if let (Some(link), Some(tab)) = (link, tab) {
                     glib::spawn_future_local(async move {
                         if link.target_unreachable().await {
-                            let failure = lotse_core::gateway::Failure::Target;
-                            tab.explain_end(
-                                &failure.message(&link.gateway.label(), &link.target()),
-                            );
+                            tab.explain_end(&link.gateway.target_message(&link.target()));
                         }
                     });
                 }
@@ -3729,6 +3789,15 @@ impl MainWindow {
         if !target.is_empty() {
             self.status_target.set_label(&target);
         }
+        // Through a gateway: its stations in their order.
+        if let Some(link) = current.and_then(|s| s.gateway.as_ref()) {
+            let through = gettext("Through {way}").replace("{way}", &link.gateway.label());
+            details = if details.is_empty() {
+                through
+            } else {
+                format!("{through}     {details}")
+            };
+        }
         if let Some(tab) = current.and_then(|s| s.ftp.as_ref()) {
             let mut parts = vec![if tab.is_secure() {
                 "FTPS".to_owned()
@@ -3753,7 +3822,11 @@ impl MainWindow {
             }];
             if let Some(endpoint) = &*session.endpoint.borrow() {
                 let (host, named) = endpoint_parts(endpoint);
-                self.status_target.set_label(&host);
+                // The way in its order, the target last.
+                let mut way = session.jumps.borrow().clone();
+                way.push(host);
+                self.status_target
+                    .set_label(&lotse_core::chain::arrows(&way));
                 user = named;
             }
             let path = session.master.and_then(ssh_masters::path);
@@ -3881,6 +3954,45 @@ impl LoadState {
             .as_ref()
             .is_some_and(|(_, at)| at.elapsed() <= LOAD_INTERVAL * 3 + LOAD_TIME)
     }
+}
+
+/// After an SSH tab with jump hosts ended before its shared connection
+/// stood: at which station the way broke, below what this ssh said (not an
+/// earlier attempt in the same tab), where that tells it. Not for a
+/// connection that is not shared: there it is not known whether it stood,
+/// and what a remote program wrote could be taken for ssh.
+fn explain_way(session: &Rc<Session>) {
+    let jumps = session.jumps.borrow().clone();
+    let Some(term) = session.terminal.clone() else {
+        return;
+    };
+    if jumps.is_empty() || session.was_up.get() || session.connected.get().is_none() {
+        return;
+    }
+    let Some(host) = session
+        .endpoint
+        .borrow()
+        .as_ref()
+        .map(|e| endpoint_parts(e).0)
+    else {
+        return;
+    };
+    let target_level = session.log_level.borrow().clone();
+    let said = term.since_start(40);
+    let mut stations = jumps;
+    stations.push(host);
+    glib::spawn_future_local(async move {
+        // The stations after the first: the jumps from ssh -G, the target as
+        // the tab asked it.
+        let middle = stations[1..stations.len() - 1].to_vec();
+        let mut levels = gateway_link::log_levels(middle).await;
+        levels.push(target_level);
+        if let Some(text) = lotse_core::chain::explain(&stations, &said, None, &levels) {
+            // ASCII in the terminal, as the notice.
+            let text = text.replace(" → ", " -> ");
+            term.feed(format!("\r\nLotse: {text}\r\n").as_bytes());
+        }
+    });
 }
 
 /// Host with port, and the user where it is known, for the fields of the
@@ -4110,6 +4222,7 @@ mod tests {
                 .expect("state")
         };
         let command = |title: &str| Command {
+            env: Vec::new(),
             argv: ["sh", "-c", "printf 'ready\\n'; read -r line"]
                 .map(str::to_owned)
                 .to_vec(),
@@ -4231,6 +4344,7 @@ mod tests {
 
         // A local terminal whose program ends while it is in the second pane.
         let short = Command {
+            env: Vec::new(),
             argv: ["sh", "-c", "sleep 1"].map(str::to_owned).to_vec(),
             title: "short".into(),
         };
@@ -4846,6 +4960,7 @@ mod tests {
         };
         let script = "printf 'ready\\n'; read -r line; printf 'got <%s>\\n' \"$line\"";
         let command = Command {
+            env: Vec::new(),
             argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
             title: "one".into(),
         };
@@ -4876,6 +4991,7 @@ mod tests {
         assert!(!platform::select_text(&other).contains("got"));
         assert_eq!(window.sessions.running_aliases(), ["other"]);
         let missing = Command {
+            env: Vec::new(),
             argv: vec!["lotse-no-such-program".into()],
             title: "two".into(),
         };
@@ -4887,6 +5003,7 @@ mod tests {
         // A local tab closes with its process.
         let count = window.tabs.n_pages();
         let command = Command {
+            env: Vec::new(),
             argv: ["sh", "-c", "sleep 0.3"].map(str::to_owned).to_vec(),
             title: "three".into(),
         };
@@ -4923,6 +5040,7 @@ mod tests {
         };
         let script = "printf 'ready\\n'; read -r line; printf 'got <%s>\\n' \"$line\"";
         let command = Command {
+            env: Vec::new(),
             argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
             title: "one".into(),
         };
@@ -5164,6 +5282,7 @@ mod tests {
             "printf 'ready\\n'; while read -r line; do printf 'got <%s>\\n' \"$line\"; done";
         let open = |title: &str| {
             let command = Command {
+                env: Vec::new(),
                 argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
                 title: title.into(),
             };
@@ -5418,6 +5537,7 @@ mod tests {
             let file = dir.join(name);
             let script = format!("echo $$ > {name}.new; mv {name}.new {name}; exec sleep 60");
             let command = Command {
+                env: Vec::new(),
                 argv: vec!["sh".into(), "-c".into(), script],
                 title: name.into(),
             };
@@ -5506,6 +5626,12 @@ mod tests {
     fn running(pids: &[u32]) -> bool {
         pids.iter()
             .any(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists())
+    }
+
+    /// A gateway of these stations.
+    fn way(stations: &[&str]) -> Gateway {
+        let stations = stations.iter().map(|s| (*s).to_owned()).collect();
+        Gateway::new(stations).expect("stations").expect("some")
     }
 
     /// Runs the application with the real ssh, against the server that the script
@@ -6544,7 +6670,7 @@ mod tests {
                 bad.extend(bad_symbols("SFTP tab", &mut seen));
 
                 // A desktop tab, whose gateway never answers: no connection.
-                let gateway = Gateway::Session("waiting".into());
+                let gateway = way(&["waiting"]);
                 window.open_vnc("127.0.0.1", 5900, Some(&gateway), "desk", None);
                 pause().await;
                 bad.extend(bad_symbols("VNC tab", &mut seen));
@@ -6661,7 +6787,7 @@ mod tests {
                 into_the_tree(&window, &["shell"]).await;
                 let shell = open_shared(&window, "shell").await;
                 let (mut profile, password) = rdp_test_server();
-                profile.gateway = Some(Gateway::Session("shell".into()));
+                profile.gateway = Some(way(&["shell"]));
                 let tab = window.open_rdp(&profile);
                 until("certificate", || heading(&tab) == "Unknown Certificate").await;
                 answer(&tab, "always");
@@ -6717,7 +6843,7 @@ mod tests {
             glib::spawn_future_local(async move {
                 // "waiting" never answers.
                 into_the_tree(&window, &["waiting"]).await;
-                let gateway = Gateway::Session("waiting".into());
+                let gateway = way(&["waiting"]);
                 let tab = window.open_vnc("127.0.0.1", 5900, Some(&gateway), "desk", None);
                 let link = {
                     let open = window.open.borrow();
@@ -6744,6 +6870,238 @@ mod tests {
         assert!(done.get());
     }
 
+    /// Run with: scripts/ui-test.sh. A desktop behind a gateway of three
+    /// stations (c1, c2, c3: each sshd may forward only to the next one, the
+    /// last only to the ssh server on 3391, which stands in for the
+    /// desktop): the forwarding reaches it; the status bar shows the
+    /// stations in their order. (The login terminal, which shows them as
+    /// well, is gone once the master stands: chain::tests checks its box.)
+    #[test]
+    #[ignore = "needs a display and the local ssh servers"]
+    fn sshd_chain_gateway_of_three_stations() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                into_the_tree(&window, &["c1", "c2", "c3"]).await;
+                for stations in [&["c1", "c2", "c3"][..], &["c1", "c2"][..]] {
+                    // Two stations end at c2, which may forward only to c3.
+                    let port = if stations.len() == 3 { 3391 } else { 3403 };
+                    let gateway = way(stations);
+                    let tab = window.open_vnc("127.0.0.1", port, Some(&gateway), "desk", None);
+                    let link = {
+                        let open = window.open.borrow();
+                        let session = open.iter().find(|s| s.kind == Kind::Vnc).expect("vnc");
+                        session.gateway.clone().expect("gateway")
+                    };
+                    until("forwarding", || {
+                        link.local_port().is_some() || tab.message_text().is_some()
+                    })
+                    .await;
+                    let local = link
+                        .local_port()
+                        .unwrap_or_else(|| panic!("{stations:?}: {:?}", tab.message_text()));
+                    assert_eq!(knock(local).await, Some(true), "{stations:?}");
+                    let details = window.status_details.label().to_string();
+                    let wanted = format!("Through {}", stations.join(" → "));
+                    assert!(details.starts_with(&wanted), "{details}");
+                    let page = window.tabs.selected_page().expect("page");
+                    window.tabs.close_page(&page);
+                    until("forwarding ended", || {
+                        std::net::TcpStream::connect(("127.0.0.1", local)).is_err()
+                    })
+                    .await;
+                }
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. A way in the wrong order, or with the
+    /// middle station left out, is refused by the servers, and the message
+    /// names the station where it broke.
+    #[test]
+    #[ignore = "needs a display and the local ssh servers"]
+    fn sshd_chain_wrong_ways_name_the_station() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                into_the_tree(&window, &["c1", "c2", "c3"]).await;
+                let cases: [(&[&str], u16, &str); 4] = [
+                    (
+                        &["c2", "c1", "c3"],
+                        3391,
+                        "The way through SSH broke at station 1 of 3 (c2): it cannot reach c1 (administratively prohibited)",
+                    ),
+                    (
+                        &["c1", "c3"],
+                        3391,
+                        "The way through SSH broke at station 1 of 2 (c1): it cannot reach c3 (administratively prohibited)",
+                    ),
+                    (
+                        &["c1", "c2", "lotse-nobody@c3"],
+                        3391,
+                        "The way through SSH broke at station 3 of 3 (lotse-nobody@c3): it refused the login.",
+                    ),
+                    (
+                        &["c1", "c2", "c3"],
+                        3398,
+                        "The way through SSH broke at station 3 of 3 (c3): it cannot reach 127.0.0.1:3398.",
+                    ),
+                ];
+                for (stations, port, said) in cases {
+                    let tab =
+                        window.open_vnc("127.0.0.1", port, Some(&way(stations)), "desk", None);
+                    until(said, || {
+                        tab.message_text().is_some_and(|text| text.contains(said))
+                    })
+                    .await;
+                    assert!(!ssh_masters::tests::is_waiting(), "{said}");
+                    let page = window.tabs.selected_page().expect("page");
+                    window.tabs.close_page(&page);
+                }
+                // A word that is no session goes to ssh as a host (the test
+                // configuration makes it 127.0.0.1:3391, which c1 may not
+                // reach). It logs at ERROR there (Host *), so the station
+                // cannot be told, and the message says why.
+                let tab = window.open_vnc(
+                    "127.0.0.1",
+                    3391,
+                    Some(&way(&["c1", "nowhere"])),
+                    "desk",
+                    None,
+                );
+                let said = "Lotse cannot tell at which station, because nowhere logs below INFO";
+                until(said, || {
+                    tab.message_text().is_some_and(|text| text.contains(said))
+                })
+                .await;
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. SSH tabs over two and three stations:
+    /// the notice and the status bar show the jump hosts in their order; a
+    /// way in the wrong order or with the middle left out ends with a line
+    /// that names the station.
+    #[test]
+    #[ignore = "needs a display and the local ssh servers"]
+    fn sshd_chain_ssh_tabs_name_their_stations() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                into_the_tree(&window, &["two", "three", "numeric", "swapped", "skipped"]).await;
+                for (alias, jumps, way) in [
+                    ("two", "c1", "c1 → 127.0.0.1:3402"),
+                    ("three", "c1 -> c2", "c1 → c2 → 127.0.0.1:3403"),
+                    // ssh -G writes a numeric jump host in brackets.
+                    (
+                        "numeric",
+                        "c1 -> [127.0.0.1]:3402",
+                        "c1 → [127.0.0.1]:3402 → 127.0.0.1:3403",
+                    ),
+                ] {
+                    let page = open_shared(&window, alias).await;
+                    // The way of the configuration goes through Lotse's proxy.
+                    let command = {
+                        let open = window.open.borrow();
+                        let session = open.iter().find(|s| s.page == page).expect("tab");
+                        session.command.borrow().clone().expect("command")
+                    };
+                    assert!(
+                        command
+                            .argv
+                            .iter()
+                            .any(|a| a.starts_with("ProxyCommand=env --ignore-signal=HUP")),
+                        "{alias}: {:?}",
+                        command.argv
+                    );
+                    let text = platform::select_text(&shown(&page));
+                    assert!(
+                        text.contains(&format!("Jump hosts:        {jumps} ")),
+                        "{text}"
+                    );
+                    assert_eq!(window.status_target.label(), way);
+                    close_tab(&window, &page);
+                }
+                // The proxies of the way outlive the tab that started the
+                // master: a second tab on it goes on after the first ended.
+                // Its ssh ends as the leader of the terminal's session, which
+                // sends SIGHUP to the process group the proxies were started in.
+                let first = open_shared(&window, "three").await;
+                let second = open_shared(&window, "three").await;
+                platform::compose_text(&shown(&first), "\u{4}");
+                until("first ended", || {
+                    let open = window.open.borrow();
+                    !open.iter().any(|s| s.page == first && s.running.get())
+                })
+                .await;
+                glib::timeout_future(Duration::from_secs(1)).await;
+                let master = {
+                    let open = window.open.borrow();
+                    let session = open.iter().find(|s| s.page == second).expect("second");
+                    session.master.expect("master")
+                };
+                let path = ssh_masters::path(master).expect("path");
+                let argv = platform::ssh().check_command(&path).expect("check");
+                let alive = io::run(io::succeeds(argv, CHECK_TIME)).await;
+                assert_eq!(alive, Some(true), "the master went with the first tab");
+                close_tab(&window, &first);
+                close_tab(&window, &second);
+                for (alias, said) in [
+                    (
+                        "swapped",
+                        "Lotse: The way through SSH broke at station 1 of 3 (c2): it cannot reach c1 (administratively prohibited)",
+                    ),
+                    (
+                        "skipped",
+                        "Lotse: The way through SSH broke at station 1 of 2 (c1): it cannot reach 127.0.0.1:3403 (administratively prohibited)",
+                    ),
+                ] {
+                    let count = window.tabs.n_pages();
+                    window.open_ssh(&Target::alias(alias));
+                    until("tab", || window.tabs.n_pages() > count).await;
+                    let page = window.tabs.selected_page().expect("page");
+                    let text = || platform::select_text(&shown(&page));
+                    let end = Instant::now() + Duration::from_secs(10);
+                    while !text().contains(said) && Instant::now() < end {
+                        glib::timeout_future(Duration::from_millis(50)).await;
+                    }
+                    assert!(text().contains(said), "{}", text());
+                    // Connect again: the second attempt is told from its own
+                    // output only, not from that of the first, still above.
+                    let view = {
+                        let open = window.open.borrow();
+                        let session = open.iter().find(|s| s.page == page).expect("tab");
+                        session.view.clone().expect("view")
+                    };
+                    until("offer", || view.reconnect_offered()).await;
+                    view.press_reconnect();
+                    let end = Instant::now() + Duration::from_secs(10);
+                    while text().matches(said).count() < 2 && Instant::now() < end {
+                        glib::timeout_future(Duration::from_millis(50)).await;
+                    }
+                    assert_eq!(text().matches(said).count(), 2, "{}", text());
+                    assert_eq!(text().matches("Lotse: The way").count(), 2, "{}", text());
+                    close_tab(&window, &page);
+                }
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
     /// Run with: scripts/ui-test.sh. What went wrong on the way through an
     /// SSH gateway is told apart: the gateway does not answer, it refuses
     /// the login, it cannot reach the desktop.
@@ -6757,22 +7115,17 @@ mod tests {
             glib::spawn_future_local(async move {
                 into_the_tree(&window, &["shell"]).await;
                 let host = |user: Option<&str>, port: u16| {
-                    Gateway::Host(Target {
-                        user: user.map(str::to_owned),
-                        host: "127.0.0.1".into(),
-                        port: Some(port),
-                    })
+                    let user = user.map(|u| format!("{u}@")).unwrap_or_default();
+                    way(&[&format!("{user}127.0.0.1:{port}")])
                 };
                 let cases = [
                     (host(None, 3398), 5900, "cannot be reached"),
                     (host(Some("lotse-nobody"), 3391), 5900, "refused the login"),
-                    (
-                        Gateway::Session("shell".into()),
-                        3398,
-                        "cannot reach 127.0.0.1:3398",
-                    ),
-                    // Never looked up as a host.
-                    (Gateway::Session("nowhere".into()), 5900, "does not exist"),
+                    (way(&["shell"]), 3398, "cannot reach 127.0.0.1:3398"),
+                    // A word that is no session goes to ssh as a host, as
+                    // with ssh -J (here the test configuration makes it
+                    // 127.0.0.1).
+                    (way(&["nowhere"]), 3398, "cannot reach 127.0.0.1:3398"),
                 ];
                 for (gateway, port, said) in cases {
                     let tab = window.open_vnc("127.0.0.1", port, Some(&gateway), "desk", None);
@@ -7907,6 +8260,7 @@ mod tests {
         let before = children();
         let open = |script: &str, alias: Option<&str>| {
             let command = Command {
+                env: Vec::new(),
                 argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
                 title: "x".into(),
             };
@@ -9260,6 +9614,7 @@ mod tests {
         });
         // Tabs: the kind, a terminal for a local one.
         let command = Command {
+            env: Vec::new(),
             argv: ["sh", "-c", "sleep 30"].map(str::to_owned).to_vec(),
             title: "here".into(),
         };
@@ -9654,7 +10009,7 @@ mod tests {
         let text = std::fs::read_to_string(&file).expect("file");
         assert!(
             text.contains("name = \"GiteaPublic\"")
-                && text.contains("gateway-host = \"jump.example.org\""),
+                && text.contains("gateway = [\"alice@jump.example.org:22\"]"),
             "{text}"
         );
         assert!(
@@ -9752,30 +10107,53 @@ mod tests {
         );
         let window = rdp_window();
         settle(300);
-        let values = |list: [&str; 4]| list.map(str::to_owned);
+        let values = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         let network = || "Network".to_owned();
         let dialog = window.new_session();
         let rdp = NewSession {
             kind: Kind::Rdp,
             name: "Behind".into(),
             host: "192.0.2.70".into(),
-            gateway: values(["bastion", "", "", ""]),
+            gateway: values(&["bastion"]),
             ..NewSession::default()
         };
+        dialog.set_sessions(values(&["bastion", "inner"]));
         dialog.fill(&rdp);
-        // Not shown for RDP and VNC (decision 255), but kept.
-        assert!(!dialog.tabs_shown().1.contains(&network()));
+        // Shown for RDP and VNC as well (decision 290).
+        assert!(dialog.tabs_shown().1.contains(&network()));
         assert_eq!(dialog.network_rows(), (true, false));
         assert_eq!(dialog.shown().gateway, rdp.gateway);
         assert!(dialog.can_save());
-        // A session and a host at once.
-        dialog.fill(&NewSession {
-            gateway: values(["bastion", "jump", "", ""]),
-            ..rdp.clone()
-        });
+        // Stations added, moved and removed; the order is kept.
+        let list = dialog.gateway_list();
+        list.type_host("jump.example.org", "2222", "alice");
+        list.press_add();
+        list.choose_session("inner");
+        list.press_add();
+        assert_eq!(
+            list.titles(),
+            ["1. bastion", "2. alice@jump.example.org:2222", "3. inner"]
+        );
+        list.press(2, 0);
+        assert_eq!(
+            dialog.shown().gateway,
+            ["bastion", "inner", "alice@jump.example.org:2222"]
+        );
+        list.press(0, 1);
+        list.press(2, 2);
+        assert_eq!(dialog.shown().gateway, ["inner", "bastion"]);
+        // What the line to add one holds counts; what is no station is refused.
+        list.type_host("last.example.org", "", "");
+        assert_eq!(
+            dialog.shown().gateway,
+            ["inner", "bastion", "last.example.org"]
+        );
+        list.type_host("a b", "", "");
         assert!(!dialog.can_save());
         let text = dialog.error_text().unwrap_or_default();
         assert!(text.starts_with("The SSH gateway is not valid"), "{text}");
+        list.type_host("", "", "");
+        assert!(dialog.can_save());
         // SSH has its jump host there, telnet no tab "Network" at all.
         dialog.fill(&NewSession {
             kind: Kind::Ssh,
@@ -9783,19 +10161,28 @@ mod tests {
             ..rdp.clone()
         });
         assert_eq!(dialog.network_rows(), (false, true));
-        assert_eq!(dialog.shown().gateway, <[String; 4]>::default());
+        assert!(dialog.shown().gateway.is_empty());
+        // Its jump hosts are the same kind of list, written as ProxyJump.
+        let jumps = dialog.jump_list();
+        jumps.choose_session("bastion");
+        jumps.press_add();
+        jumps.type_host("j2.example.org", "2200", "me");
+        jumps.press_add();
+        assert_eq!(dialog.shown().ssh.jump, "bastion,me@j2.example.org:2200");
+        jumps.press(1, 0);
+        assert_eq!(dialog.shown().ssh.jump, "me@j2.example.org:2200,bastion");
         dialog.fill(&NewSession {
             kind: Kind::Telnet,
             ..rdp.clone()
         });
         assert!(!dialog.tabs_shown().1.contains(&network()));
-        assert_eq!(dialog.shown().gateway, <[String; 4]>::default());
+        assert!(dialog.shown().gateway.is_empty());
         // VNC behind a host with port and user, saved.
         let vnc = NewSession {
             kind: Kind::Vnc,
             name: "Screen".into(),
             host: "192.0.2.71".into(),
-            gateway: values(["", "127.0.0.1", "2222", "me"]),
+            gateway: values(&["bastion", "me@127.0.0.1:2222"]),
             ..NewSession::default()
         };
         dialog.fill(&vnc);
@@ -9806,9 +10193,7 @@ mod tests {
         wait_until("saved", || file.exists());
         let text = std::fs::read_to_string(&file).expect("file");
         assert!(
-            text.contains(
-                "gateway-host = \"127.0.0.1\"\ngateway-port = 2222\ngateway-user = \"me\"\n"
-            ),
+            text.contains("gateway = [\"bastion\", \"me@127.0.0.1:2222\"]\n"),
             "{text}"
         );
         window.window.close();
@@ -9959,8 +10344,8 @@ mod tests {
         let wanted: [(usize, &[&str]); 7] = [
             (1, &["Bookmark"]),
             (2, &["Bookmark"]),
-            (3, &["Advanced", "Bookmark"]),
-            (4, &["Bookmark"]),
+            (3, &["Advanced", "Network", "Bookmark"]),
+            (4, &["Network", "Bookmark"]),
             (5, &["Terminal", "Bookmark"]),
             (6, &["Terminal", "Bookmark"]),
             (0, &["Advanced", "Terminal", "Network", "Bookmark"]),
@@ -10067,6 +10452,7 @@ mod tests {
             window.sessions.extras_of("telnet:lab-switch") == Some(stored.clone())
         });
         let command = Command {
+            env: Vec::new(),
             argv: ["sh", "-c", "echo ready; sleep 30"]
                 .map(str::to_owned)
                 .to_vec(),
@@ -10500,7 +10886,7 @@ mod tests {
                 until("listing", || browser.names() == ["sub", "one.txt"]).await;
                 // ssh runs without a command, and the tab is no terminal for
                 // MultiExec, nor one with a sidebar of files.
-                let command = session.command.clone().expect("command");
+                let command = session.command.borrow().clone().expect("command");
                 assert_eq!(command.argv[1], "-N");
                 assert!(!window.terminal_pages().contains(&session.page));
                 assert!(!session.is_ssh());

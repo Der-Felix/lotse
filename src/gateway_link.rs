@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use gtk::{gio, glib};
 use lotse_core::gateway::{self, Gateway};
+use lotse_core::ssh::Target;
 
 use crate::i18n::gettext;
 use crate::io::{self, Failure};
@@ -238,10 +239,29 @@ impl Link {
     }
 }
 
+/// The LogLevels of these stations, as `ssh -G` says them; none where it
+/// does not answer (`chain::explain`).
+pub async fn log_levels(stations: Vec<String>) -> Vec<Option<String>> {
+    let ask = move || {
+        stations
+            .iter()
+            .map(|station| {
+                let target = lotse_core::chain::target(station);
+                platform::ssh().resolve(&target, None).log_level
+            })
+            .collect::<Vec<_>>()
+    };
+    gio::spawn_blocking(ask).await.unwrap_or_default()
+}
+
 /// The ssh command that logs in to the gateway and keeps the shared
 /// connection, without a shell.
-pub fn login_command(gateway: &Gateway, control_dir: &Path) -> lotse_core::command::Command {
-    let mut command = platform::ssh().command(&gateway.target(), Some(control_dir));
+pub fn login_command(
+    target: &Target,
+    gateway: &Gateway,
+    control_dir: &Path,
+) -> lotse_core::command::Command {
+    let mut command = platform::ssh().command(target, Some(control_dir));
     command.argv.insert(1, "-N".to_owned());
     command.title = gateway.label();
     command

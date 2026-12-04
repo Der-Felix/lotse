@@ -8,6 +8,28 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+
+- Several jump hosts as an ordered list in the tab "Network" of the session
+  dialog: a host with port and user, or an SSH session of the tree; add,
+  remove, move up and down. Stored as `ProxyJump` with commas; a chain
+  written by hand is read the same way.
+- The SSH gateway of RDP and VNC is the same list, set in the tab "Network"
+  (`gateway = [...]` in the file; the form before is still read). The
+  forwarding to the desktop goes over the whole way.
+- The way is shown in order in the notice of an SSH tab, in the login
+  terminal of a gateway and in the status bar; when it breaks, the message
+  names the station.
+- The MobaXterm import takes an RDP gateway of several stations over.
+
+### Fixed
+
+- A shared connection over jump hosts ended with the first tab that used it,
+  and took the other tabs, the file browser and the tunnels along; the
+  login of a gateway over jump hosts did not stay at all. (Jump hosts that
+  are not plain `[user@]host[:port]`, such as `ssh://` addresses, are left
+  to ssh and keep the old behaviour.)
+
 ## [1.2.1] - 2026-12-03
 
 Correction round after a test under KDE Plasma with Breeze.

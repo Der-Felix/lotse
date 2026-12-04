@@ -1,3 +1,4 @@
+core/src/chain.rs
 core/src/document.rs
 core/src/exchange.rs
 core/src/gateway.rs
@@ -41,6 +42,7 @@ src/sftp/mod.rs
 src/sftp_browser.rs
 src/sidebar.rs
 src/split.rs
+src/stations.rs
 src/tabstrip.rs
 src/terminal_settings.rs
 src/terminal_view.rs

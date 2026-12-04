@@ -8,6 +8,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
 
+use crate::chain;
 use crate::extras::{Extras, Icon};
 use crate::form::{self, Form};
 use crate::forwards;
@@ -18,6 +19,7 @@ use crate::platform::paths;
 use crate::rdp::proto::{ClipMode, Decode};
 use crate::settings::{TERMINAL_FONT, TerminalColors};
 use crate::sidebar::symbol_label;
+use crate::stations::StationList;
 use crate::store::{self, Field, Include, Kind, NewSession, Outcome, Saved, SshOptions};
 use crate::tabstrip::{Kind as TabKind, kind_icon};
 use crate::terminal_settings;
@@ -215,9 +217,10 @@ pub struct NewSessionDialog {
     icon: gtk::DropDown,
     key_file: gtk::Entry,
     key_choose: gtk::Button,
-    jump: gtk::Entry,
-    /// RDP and VNC: an SSH gateway, a session or a host with port and user.
-    gateway: [gtk::Entry; 4],
+    /// SSH: the jump hosts in their order (ProxyJump).
+    jumps: Rc<StationList>,
+    /// RDP and VNC: the stations of the SSH gateway in their order.
+    gateway: Rc<StationList>,
     keepalive: gtk::Entry,
     command: gtk::Entry,
     x11: gtk::Switch,
@@ -278,6 +281,13 @@ pub struct NewSessionDialog {
 impl NewSessionDialog {
     pub fn new(on_saved: impl FnOnce(Saved) + 'static) -> Rc<Self> {
         Self::build(None, on_saved)
+    }
+
+    /// The SSH sessions that may be a station of the jump hosts or of the
+    /// gateway, by their aliases.
+    pub fn set_sessions(&self, aliases: Vec<String>) {
+        self.jumps.set_sessions(aliases.clone());
+        self.gateway.set_sessions(aliases);
     }
 
     /// The dialog for a session that exists, with what it says now.
@@ -395,13 +405,8 @@ impl NewSessionDialog {
             icon,
             key_file,
             key_choose: chooser(crate::icons::FOLDER_OPEN, &gettext("Choose a file")),
-            jump: entry(Some(gettext("Optional, e.g. me@bastion"))),
-            gateway: [
-                entry(Some(gettext("Optional, e.g. bastion"))),
-                entry(optional()),
-                entry(optional()),
-                entry(optional()),
-            ],
+            jumps: StationList::new(),
+            gateway: StationList::new(),
             keepalive: entry(Some(gettext("Optional, in seconds"))),
             command: entry(optional()),
             x11: switch(),
@@ -731,15 +736,8 @@ impl NewSessionDialog {
         this.forwarding.append(&line);
         this.forwarding.append(&this.forward_list);
         let network = Form::new(&labels, &fields);
-        for (field, text) in this.gateway.iter().zip([
-            gettext("SSH session as gateway"),
-            gettext("Or gateway host"),
-            gettext("Gateway port"),
-            gettext("Gateway user"),
-        ]) {
-            add(&network, text, field.upcast_ref());
-        }
-        add(&network, gettext("Jump host"), this.jump.upcast_ref());
+        network.add_wide(Some(&gettext("SSH gateway, in order")), &this.gateway.root);
+        network.add_wide(Some(&gettext("Jump hosts, in order")), &this.jumps.root);
         network.add_wide(Some(&gettext("ProxyCommand, set by hand")), &this.proxy);
         network.add_wide(Some(&gettext("Port forwardings")), &this.forwarding);
         let proxy_label = this.proxy.prev_sibling();
@@ -890,10 +888,13 @@ impl NewSessionDialog {
             .entries()
             .into_iter()
             .chain([&this.record_to, &this.comment])
-            .chain(&this.gateway)
         {
             let check = check.clone();
             row.connect_changed(move |_| check());
+        }
+        for list in [&this.jumps, &this.gateway] {
+            let check = check.clone();
+            list.connect_changed(check);
         }
         for row in this.serial_rows() {
             let check = check.clone();
@@ -1087,7 +1088,7 @@ impl NewSessionDialog {
         }
     }
 
-    fn entries(&self) -> [&gtk::Entry; 11] {
+    fn entries(&self) -> [&gtk::Entry; 10] {
         [
             &self.device,
             &self.name,
@@ -1097,7 +1098,6 @@ impl NewSessionDialog {
             &self.domain,
             &self.folder,
             &self.key_file,
-            &self.jump,
             &self.keepalive,
             &self.command,
         ]
@@ -1222,10 +1222,8 @@ impl NewSessionDialog {
         self.favorite.set_active(session.favorite);
         let ssh = &session.ssh;
         self.key_file.set_text(&ssh.key_file);
-        self.jump.set_text(&ssh.jump);
-        for (row, value) in self.gateway.iter().zip(&session.gateway) {
-            row.set_text(value);
-        }
+        self.jumps.set(&chain::split(&ssh.jump));
+        self.gateway.set(&session.gateway);
         self.keepalive.set_text(&ssh.keepalive);
         self.command.set_text(&ssh.command);
         self.x11.set_active(ssh.x11);
@@ -1340,15 +1338,23 @@ impl NewSessionDialog {
                 .get(self.decode.selected() as usize)
                 .copied()
                 .unwrap_or_default(),
+            // A line to add a station that holds no station: one that is
+            // refused, so that the dialog says so.
             gateway: if matches!(kind, Kind::Rdp | Kind::Vnc) {
-                self.gateway.each_ref().map(text)
+                self.gateway
+                    .stations()
+                    .unwrap_or_else(|_| vec![String::new()])
             } else {
-                Default::default()
+                Vec::new()
             },
             ssh: if ssh {
                 SshOptions {
                     key_file: text(&self.key_file),
-                    jump: text(&self.jump),
+                    jump: self
+                        .jumps
+                        .stations()
+                        .map(|stations| chain::join(&stations))
+                        .unwrap_or_else(|_| ",".to_owned()),
                     x11: self.x11.is_active(),
                     agent: self.agent.is_active(),
                     command: text(&self.command),
@@ -1430,15 +1436,11 @@ impl NewSessionDialog {
             matches!(kind, Kind::Ssh | Kind::Telnet | Kind::Serial),
         );
         let desktop = matches!(kind, Kind::Rdp | Kind::Vnc);
-        for row in &self.gateway {
-            row.set_visible(desktop);
-        }
-        self.jump.set_visible(ssh);
+        self.gateway.root.set_visible(desktop);
+        self.jumps.root.set_visible(ssh);
         self.forwarding.set_visible(ssh);
-        // Not for RDP and VNC, whose gateway rows stay hidden but keep what
-        // the file says: the test of the tabs of each kind asserts them
-        // without "Network" (decision 255).
-        self.show_tab(NETWORK, ssh);
+        // RDP and VNC show their gateway there (decision 290).
+        self.show_tab(NETWORK, ssh || desktop);
         // A tab that went away leaves the one of the bookmark.
         let selected = self.pages.visible_child_name();
         let gone = selected.is_some_and(|name| !self.tab(&name).is_some_and(|p| p.is_visible()));
@@ -1483,9 +1485,11 @@ impl NewSessionDialog {
             .entries()
             .into_iter()
             .chain([&self.record_to, &self.comment])
-            .chain(&self.gateway)
         {
             row.remove_css_class("error");
+        }
+        for list in [&self.jumps, &self.gateway] {
+            list.root.remove_css_class("error");
         }
         let hint = match problem {
             Some(Field::Name) if ssh => {
@@ -1525,20 +1529,29 @@ impl NewSessionDialog {
             Field::Domain => Some(&self.domain),
             Field::Folder => Some(&self.folder),
             Field::KeyFile => Some(&self.key_file),
-            Field::Jump | Field::JumpWithProxy => Some(&self.jump),
+            Field::Jump | Field::JumpWithProxy => None,
             Field::Command => Some(&self.command),
             Field::Keepalive => Some(&self.keepalive),
             Field::Device => Some(&self.device),
             Field::RecordTo => Some(&self.record_to),
             Field::Comment => Some(&self.comment),
-            // The session if one is typed, else the host.
-            Field::Gateway => self.gateway[..2].iter().find(|r| !r.text().is_empty()),
+            Field::Gateway => None,
             // Chosen, not typed: there is nothing empty to spare.
             Field::TerminalFont => None,
         });
-        let marked = row.filter(|row| !row.text().is_empty());
-        if let Some(row) = marked {
+        let mut marked = row.filter(|row| !row.text().is_empty()).is_some();
+        if let Some(row) = row.filter(|row| !row.text().is_empty()) {
             row.add_css_class("error");
+        }
+        // A list of stations is marked as a whole.
+        let list = match problem {
+            Some(Field::Jump | Field::JumpWithProxy) => Some(&self.jumps),
+            Some(Field::Gateway) => Some(&self.gateway),
+            _ => None,
+        };
+        if let Some(list) = list {
+            list.root.add_css_class("error");
+            marked = true;
         }
         // Without a host nothing can be reached: marked from the start.
         if !serial && self.host.text().trim().is_empty() {
@@ -1546,7 +1559,7 @@ impl NewSessionDialog {
         }
         self.error.set_label(&hint);
         self.error
-            .set_visible(marked.is_some() || problem == Some(Field::TerminalFont));
+            .set_visible(marked || problem == Some(Field::TerminalFont));
         self.save
             .set_sensitive(problem.is_none() && !self.saving.get());
     }
@@ -1557,8 +1570,11 @@ impl NewSessionDialog {
         self.dialog.set_can_close(!busy);
         self.cancel.set_sensitive(!busy);
         // Not insensitive: one of the entries has the focus.
-        for row in self.entries().into_iter().chain(&self.gateway) {
+        for row in self.entries() {
             row.set_editable(!busy);
+        }
+        for list in [&self.jumps, &self.gateway] {
+            list.root.set_sensitive(!busy);
         }
         self.record_to.set_editable(!busy);
         self.comment.set_editable(!busy);
@@ -1861,13 +1877,21 @@ impl NewSessionDialog {
         button.emit_clicked();
     }
 
-    /// Whether the rows of the SSH gateway and of the jump host are set to
-    /// be shown, whether or not their tab is.
+    /// Whether the lists of the SSH gateway and of the jump hosts are set
+    /// to be shown, whether or not their tab is.
     pub fn network_rows(&self) -> (bool, bool) {
         (
-            self.gateway.iter().all(|row| row.get_visible()),
-            self.jump.get_visible(),
+            self.gateway.root.get_visible(),
+            self.jumps.root.get_visible(),
         )
+    }
+
+    pub fn jump_list(&self) -> &Rc<StationList> {
+        &self.jumps
+    }
+
+    pub fn gateway_list(&self) -> &Rc<StationList> {
+        &self.gateway
     }
 
     pub fn can_save(&self) -> bool {

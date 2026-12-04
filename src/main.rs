@@ -25,6 +25,7 @@ mod sftp_browser;
 mod sidebar;
 mod split;
 mod ssh_masters;
+mod stations;
 mod suggest;
 mod tabstrip;
 mod terminal;
@@ -43,7 +44,7 @@ mod window;
 use adw::prelude::*;
 use gtk::glib;
 use lotse_core::{
-    extras, manage, plain, recent, sessions, settings, ssh, ssh_config, store, tunnels,
+    chain, extras, manage, plain, recent, sessions, settings, ssh, ssh_config, store, tunnels,
 };
 
 pub const APP_ID: &str = "io.github.der_felix.lotse";

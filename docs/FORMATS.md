@@ -148,7 +148,7 @@ One file per RDP session. The file name without `.toml` identifies the profile.
     clipboard = "both"            # "both" (default), "from-server" or "off"
     decode = "auto"               # "auto" (default), "gpu" or "cpu"
     icon = "windows"              # symbol in the tree, see "Symbols" below
-    gateway = "bastion"           # optional SSH gateway, see below
+    gateway = ["bastion"]         # optional SSH gateway, see below
     comment = "Room 4"            # optional note, one line (since 1.1)
 
 A profile with a wrong `host`, `port`, `clipboard` or `decode`, or with a text
@@ -164,33 +164,43 @@ does not know stay.
 
 ### SSH gateway (RDP and VNC)
 
-An RDP profile or a VNC session may be reached through an SSH gateway:
-either an SSH session by its alias, or a host with port and user.
+An RDP profile or a VNC session may be reached through an SSH gateway: a
+way of one or more stations, in the order they are passed (since 1.3.0).
 
-    gateway = "bastion"           # alias of an SSH session; its ProxyJump
-                                  # chain is followed as ssh follows it
-    # or instead:
-    gateway-host = "jump.example.org"
-    gateway-port = 22             # optional; default what ssh says
-    gateway-user = "alice"        # optional; default what ssh says
+    gateway = ["bastion", "alice@jump.example.org:2222", "inner"]
 
-`gateway` and `gateway-host` exclude each other; `gateway-port` and
-`gateway-user` need `gateway-host`. A wrong value makes the session
-unusable, with file and line, as for `host`. On connecting, Lotse logs in to
-the gateway with the system ssh in a terminal inside the tab (which asks
-for a password or a host key where needed), shares that connection
-(ControlMaster), starts `ssh -O forward -L 127.0.0.1:PORT:HOST:PORT` on a
-port that the system finds free, and connects the worker there. The
-certificate of an RDP server is checked and stored for `host` and `port`
-of the profile, not for 127.0.0.1; a server that redirects the client to
-another host is refused. The forwarding ends with the tab; the shared
-connection ends when no tab needs it any more. While it stands, the local
-port is open to every user of this computer, as with any `ssh -L`. A
-`gateway` must be an SSH session of the tree; renaming or deleting that
-session does not change the files that name it. Through a gateway no
-password is taken from or saved in the password store (decision 259). Not
-set in the "New session" dialog yet (decision 255): write it into the
-file; the dialog keeps it when the session is edited.
+Each station is `host`, `user@host`, `host:port` or `user@host:port`
+(an IPv6 address in brackets), or the alias of an SSH session. The last
+station reaches the desktop; the ones before it are its jump hosts, as
+`ssh -J` passes them. A word that is no SSH session is a host to ssh, as
+with `ssh -J`: ssh looks it up in its configuration, then as a name. A
+session as the only station brings its own `ProxyJump` along; as the
+first of several, its own `ProxyJump` leads to it, as with `ssh -J`.
+
+The form before 1.3.0 is still read and written anew in the form above
+when the session is saved: `gateway = "bastion"` (one SSH session), or
+`gateway-host`, `gateway-port` (optional) and `gateway-user` (optional) for
+one host. `gateway` and `gateway-host` exclude each other.
+
+A wrong value makes the session unusable, with file and line, as for
+`host`. On connecting, Lotse logs in over the way with the system ssh in a
+terminal inside the tab, which shows the stations in order first and asks
+for a password or a host key where a station needs one; it shares that
+connection (ControlMaster), starts `ssh -O forward -L
+127.0.0.1:PORT:HOST:PORT` on a port that the system finds free, and
+connects the worker there. On Linux Lotse builds the way as a
+`ProxyCommand` of nested `ssh -W` (decision 290): the stations behind the
+shared connection ignore SIGHUP and write their messages to the terminal,
+so that the way survives the end of the tab that began it and an error
+names the station where it broke. The certificate of an RDP server is checked and stored for
+`host` and `port` of the profile, not for 127.0.0.1; a server that
+redirects the client to another host is refused. The forwarding ends with
+the tab; the shared connection ends when no tab needs it any more. While it
+stands, the local port is open to every user of this computer, as with any
+`ssh -L`. Renaming or deleting an SSH session does not change the files
+that name it. Through a gateway no password is taken from or saved in the
+password store (decision 259). The "New session" dialog sets the stations
+in its tab "Network".
 
 ## ~/.config/lotse/sessions.d/NAME.toml
 
@@ -235,7 +245,7 @@ identifies the session; `type` says which kind it is.
     name = "Lab screen"
     host = "192.0.2.5"            # required
     port = 5900                   # default 5900
-    gateway = "bastion"           # optional, as for RDP profiles above
+    gateway = ["bastion"]         # optional, as for RDP profiles above
 
 Every kind may also have these keys (since 1.1); none is required:
 
@@ -442,12 +452,9 @@ MobaXterm…", or the start page). Only what is known for sure is read:
 - SSH: field 1 host, 2 port, 3 user, 7 command at the start, 8/9/10 the jump
   hosts with their ports and users, several divided by `__PIPE__`. They
   become `ProxyJump` in the same order, `user@host:port` each.
-- RDP: field 1 host, 2 port, 3 user, 13/14/15 an SSH gateway with port and
-  user. The gateway becomes `gateway-host`, `gateway-port` and
-  `gateway-user` of the profile. A gateway of several stations (`__PIPE__`
-  in these fields) is left out with the session and named: Lotse leads a
-  desktop through one gateway host, or through an SSH session with jump
-  hosts, which you make and name as `gateway`. A user like `.\Administrator` is kept as
+- RDP: field 1 host, 2 port, 3 user, 13/14/15 the SSH gateway with ports
+  and users, several stations divided by `__PIPE__`. They become `gateway`
+  of the profile in the same order, `user@host:port` each. A user like `.\Administrator` is kept as
   it is written; the profile reads it as domain `.` and user
   `Administrator`.
 - The symbol number of a session is not used: no match is known, so each

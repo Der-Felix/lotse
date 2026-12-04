@@ -87,6 +87,10 @@ pub trait Terminal {
     /// were handed out are handed out again.
     fn take_output(&self, all: bool) -> Option<String>;
 
+    /// What the last process that was started wrote, at most its last rows,
+    /// up to the cursor, as plain text.
+    fn since_start(&self, rows: usize) -> String;
+
     fn grab_focus(&self);
 
     fn connect_title_changed(&self, f: TitleChanged);

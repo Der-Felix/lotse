@@ -195,21 +195,11 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
         "4" if fields.len() > 15 => {
             session.kind = Kind::Rdp;
             let host = field(13).trim();
-            if [13, 14, 15].iter().any(|&i| field(i).contains(PIPE)) {
-                // Lotse leads a desktop through one gateway host, or through
-                // an SSH session with jump hosts, which the file does not name.
-                return Err(gettext(
-                    "Its SSH gateway has several stations. Lotse leads a desktop through one gateway host or through an SSH session with jump hosts: make such a session and name it as the gateway.",
-                ));
-            }
             if !host.is_empty() {
-                let values = [
-                    String::new(),
-                    host.to_owned(),
-                    field(14).trim().to_owned(),
-                    field(15).to_owned(),
-                ];
-                let gateway = Gateway::from_values(&values[0], &values[1], &values[2], &values[3])
+                let stations = jumps(host, field(14), field(15))
+                    .map_err(|_| gettext("The SSH gateway of the session cannot be used."))?;
+                let stations = crate::chain::split(&stations);
+                let gateway = Gateway::new(stations.clone())
                     .map_err(|_| gettext("The SSH gateway of the session cannot be used."))?;
                 if let Some(gateway) = gateway {
                     let text = gettext("Through the SSH gateway {gateway}");
@@ -217,7 +207,7 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
                         .notes
                         .push(text.replace("{gateway}", &gateway.label()));
                 }
-                session.gateway = values;
+                session.gateway = stations;
             }
         }
         "0" | "4" => return Err(gettext("The line is cut off or cannot be read.")),
@@ -358,10 +348,7 @@ mod tests {
             (s.host.as_str(), s.port.as_str(), s.user.as_str()),
             ("rds.example.org", "3389", ".\\Administrator")
         );
-        assert_eq!(
-            s.gateway,
-            ["", "jump.example.org", "22", "alice"].map(str::to_owned)
-        );
+        assert_eq!(s.gateway, ["alice@jump.example.org:22"]);
         assert_eq!(
             s.gateway().expect("gateway").expect("some").label(),
             "alice@jump.example.org:22"
@@ -486,21 +473,28 @@ mod tests {
                 "[Bookmarks]\r\nSubRep=\r\nDesk= #91#4%desk.example.org%3389%me%0%0%0%0%-1%0%0%-1%%{gateway}%{ports}%alice%0%0%%-1#MobaFont#0#{comment}#-1\r\n"
             )
         };
-        // Several stations to the desktop: no host made of them.
-        for (gateway, ports) in [
-            ("j1.example.org__PIPE__j2.example.org", ""),
-            ("j1.example.org", "22__PIPE__22"),
-        ] {
-            let parsed = parse(rdp(gateway, ports, "").as_bytes());
+        // Several stations to the desktop, in their order.
+        let parsed =
+            parse(rdp("j1.example.org__PIPE__j2.example.org", "22__PIPE__2222", "").as_bytes());
+        assert_eq!(
+            parsed.sessions[0].session.gateway,
+            ["alice@j1.example.org:22", "j2.example.org:2222"]
+        );
+        let parsed = parse(rdp("j1.example.org", "22", "").as_bytes());
+        assert_eq!(
+            parsed.sessions[0].session.gateway,
+            ["alice@j1.example.org:22"]
+        );
+        // A station without a name, or one that could reach a shell.
+        for gateway in ["j1.example.org__PIPE__", "$(id)"] {
+            let parsed = parse(rdp(gateway, "", "").as_bytes());
             assert!(parsed.sessions.is_empty(), "{gateway}");
             assert!(
-                parsed.skipped[0].text.contains("several stations"),
+                parsed.skipped[0].text.contains("cannot be used"),
                 "{:?}",
                 parsed.skipped
             );
         }
-        let parsed = parse(rdp("j1.example.org", "22", "").as_bytes());
-        assert_eq!(parsed.sessions[0].session.gateway[1], "j1.example.org");
         // A comment with a tab costs the comment only.
         let parsed = parse(rdp("", "", "a\tb").as_bytes());
         assert_eq!(parsed.sessions[0].session.extras.comment, "");

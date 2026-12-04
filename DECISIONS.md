@@ -1539,7 +1539,8 @@ Each entry: decision, alternatives, reason.
     127.0.0.1 (bound and let go); a port taken in between is given up for
     another one, five times. It is cancelled when the tab closes, and
     before every new attempt.
-255. **Step 36a: no tab "Network" for RDP and VNC.** The request puts the
+255. **Step 36a: no tab "Network" for RDP and VNC** (superseded by 290: the
+    gateway is a list in that tab). The request puts the
     gateway into the tab "Network" of the session dialog. The test
     `new_session_dialog_has_tiles_and_tabs` asserts the tabs of each kind,
     RDP with "Advanced" and "Bookmark", VNC with "Bookmark" only. Showing
@@ -2706,3 +2707,179 @@ Each entry: decision, alternatives, reason.
     - The check of internal names (`scripts/check-public.sh`) runs in the CI
       workflow on every push with the secret `INTERNAL_PATTERNS` and in
       every release; a hit, or a missing list, makes the run red.
+290. **Step 47: several jump hosts, the same list for the gateway.**
+    - One kind of way, `core/src/chain.rs`: stations in order, each
+      `[user@]host[:port]` (IPv6 in brackets) or the alias of an SSH
+      session, checked as before (`station_ok`, the rule of the earlier
+      `valid_jump`, which moved there). SSH writes it as `ProxyJump` with
+      commas; a chain written by hand is split the same way.
+    - RDP and VNC: `gateway = [...]`, a list (the maintainer's answer "Liste,
+      alte Form lesen"). `gateway = "alias"` and `gateway-host`,
+      `gateway-port`, `gateway-user` are still read; saving writes the list
+      and removes the old keys. `Gateway` is no longer an enum of session or
+      host but the list; the last station is the ssh target, the ones
+      before it its jumps. A word that is no SSH session goes to ssh as a
+      host, as with `ssh -J` (the maintainer's answer "An ssh übergeben"):
+      the old `Gateway::Session` had to be a session of the tree, which
+      would have made old files with `gateway-host = "jumpbox"` unusable. A
+      typo in a session name is looked up as a host now; the message then
+      says "neither an SSH session nor a host that can be found".
+    - The dialog: `src/stations.rs`, one widget for the jump hosts of SSH and
+      the gateway of RDP and VNC: a choice "Host" or one of the SSH sessions
+      (not the session being edited), host, port, user, "Add"; rows with
+      up, down, remove. What the line to add holds when OK is pressed counts
+      as added, so that nothing typed is lost; a line that is no station
+      makes the list wrong and OK insensitive. The tab "Network" is now
+      shown for RDP and VNC (decision 255 superseded; the open question in
+      STATUS is answered by the request).
+    - Found on the way, and the cause of most of the work: **a way of jump
+      hosts did not survive the end of the ssh that began it.** ssh starts
+      the proxy of `ProxyJump` in the process group of the terminal; with
+      ControlPersist the master moves to the background, the proxy stays,
+      and when the first client ends (the leader of the terminal's session)
+      or the tab closes, SIGHUP kills the proxy and with it the master: all
+      other tabs, the file browser and the tunnels on it. For the login of a
+      gateway it was at once, since that ssh -N ends as soon as the master
+      stands. Probed with three sshd: a second session ends with the first;
+      with `trap '' HUP` it lives. This was there before 1.3.0 for every SSH
+      session with ProxyJump and a shared connection. The answer:
+      the Linux launcher (`src/platform/linux/ssh.rs`, `outliving`; core
+      still writes `-J`, as for other systems) makes the way a
+      `ProxyCommand` of nested `ssh -W` (what `ssh -J` makes), started
+      through `env --ignore-signal=HUP`. ssh runs a ProxyCommand with
+      `$SHELL -c`; the command is written for sh, so the tab's ssh gets
+      `SHELL=/bin/sh` (`Command::env`, new), else a login shell such as csh
+      or fish would read `2>/dev/tty` and the quotes otherwise (found in
+      the review). It needs a controlling terminal: ssh runs it only for a
+      master, and Lotse starts masters only in a terminal. `ssh -G` gets the
+      same environment, so that `Match exec` (also run with $SHELL) decides
+      the same for both and the control path matches (found in the
+      re-review); `LocalCommand` and `KnownHostsCommand` of such a session
+      run with sh as well. The
+      proxy keeps the terminal for the questions of a station (password,
+      host key) and ends with the master, whose socket it holds. Not
+      `setsid`: without a terminal a station could not ask for a password.
+      Not ignoring SIGHUP in the ssh of the tab: a closed tab would leave
+      its ssh running.
+    - **What the stations say.** With ControlPersist ssh sends the output of
+      its proxy to /dev/null (sshconnect.c), so neither the stations'
+      messages nor their lines "Connection closed" reached the terminal.
+      The ProxyCommand sends them to /dev/tty again, and every inner ssh
+      runs with `ControlMaster=no ControlPath=none`, which keeps the output
+      of the one inside it. Percent signs of an inner ProxyCommand are
+      doubled for each ssh that reads it; the stations hold none.
+    - Jump hosts of the configuration (a session's own file or
+      ~/.ssh/config) go the same way: after `ssh -G` names them, the tab's
+      command gets the ProxyCommand and the control path is asked again
+      with it (it changes, `%C` holds `%j`). ssh -G writes numeric jump
+      hosts in brackets (`me@[192.0.2.5]:22`): a station may therefore be an
+      IPv4 address in brackets too (found in the review). Where one of them
+      is still not a station (an `ssh://` address, say), Lotse leaves them
+      to ssh as before, with the old fault; STATUS, CHANGELOG and the page
+      on tunnels say so. A single gateway station that is a session with
+      jump hosts is handled alike.
+    - **Which station.** ssh does not say where a way broke. Every ssh after
+      the station that gave up writes "Connection closed by UNKNOWN port
+      65535" (INFO), so their number tells the station; the message is
+      taken from the lines before (open failed with the reason, Permission
+      denied, Could not resolve, host key, connection refused). Probed
+      with OpenSSH 10.0 against three sshd that may forward only to the
+      next. This holds only where the stations after the first log at INFO
+      or more; Lotse asks `ssh -G` for their LogLevel and otherwise says
+      that it cannot tell, and why. Gateway tabs: the message of the tab
+      ("The way through SSH broke at station 2 of 3 (j2): it refused the
+      login."); one station keeps the earlier messages. SSH tabs: a line
+      "Lotse: ..." below what ssh said, only when the connection is shared
+      and ended before it stood (`was_up`): without sharing it is not known
+      whether it stood, and the output of a remote program could be taken
+      for ssh. Read only from the row where this ssh was started (at most
+      40 rows), so that "Connect again" does not count the lines of the
+      attempt before (found in the review). `ssh -G` asks one station after
+      the other for its LogLevel; only after a failure. A line of a
+      server's banner with "Permission denied" could give the right
+      station and the wrong kind of fault; accepted.
+    - Shown in order: the notice of an SSH tab "Jump hosts: a -> b" (ASCII,
+      as the rest of the notice), the status bar `a → b → host`, desktop
+      tabs "Through a → b → c" before their details, the login terminal of
+      a gateway a box "Lotse: way through SSH" with "Station 1: …". That
+      box is checked by a unit test only: the login terminal goes once the
+      master stands, so the UI test cannot read it.
+    - MobaXterm: an RDP gateway of several stations (`__PIPE__`) is now
+      imported in order instead of being left out.
+    - Tests: `scripts/ui-test.sh` starts three more sshd on 127.0.0.1:3401 to
+      3403 for the tests `sshd_chain_*`, with the throwaway key of the first,
+      each `PermitOpen` only to the next, the last only to 3391. Two and
+      three stations for SSH tabs and gateways; a second tab that goes on
+      after the first ended (Ctrl-D, so that its ssh ends as the session
+      leader; closing a tab in the test does not end its ssh within the
+      test); a jump host from the configuration as a number (`ssh -G`:
+      `[127.0.0.1]:3402`); "Connect again" after a way that broke names the
+      station a second time; a word that is no session in a gateway goes to
+      ssh (it logs at ERROR in the test configuration, so the message says
+      that the station cannot be told, and why). The chain tests run with
+      a login shell that runs no command (`no-commands` in ui-test.sh; not
+      /bin/false, which would end the local terminal of the start at once),
+      so that a ProxyCommand run with the login shell fails. Mutation
+      probes: without `SHELL=/bin/sh` the SSH tab over jump hosts does not
+      log in ("timeout: login"); the order reversed and the middle station
+      left out in `proxy_command` (src/platform/linux/ssh.rs) fail
+      `jump_hosts_become_a_proxy_that_outlives_the_terminal` and
+      `sshd_chain_gateway_of_three_stations`; without
+      `--ignore-signal=HUP` `sshd_chain_ssh_tabs_name_their_stations` fails
+      with "the master went with the first tab".
+    - `env --ignore-signal` is GNU coreutils 8.31 or later (trixie: 9.7);
+      for macOS and Windows it is an open point of docs/PORTING.md.
+    - Changed assertions of existing tests:
+      - core gateway.rs `gateways_are_read_written_and_checked`: rewritten
+        for the list (it asserted session and host values of
+        `Gateway::from_values`, which is gone); the old forms are now
+        asserted as read.
+      - core gateway.rs `gateways_cannot_reach_a_shell`: the same words, now
+        as a station alone, after another and as a user; "a,b" added.
+      - core ssh.rs `the_connection_notice_is_framed_and_printable`:
+        "Jump hosts:        j1.example.org, admin@j2.example.org:2200"
+        becomes "Jump hosts:        j1.example.org -> admin@j2.example.org:2200".
+      - core import.rs
+        `the_sample_of_mobaxterm_is_imported_into_an_empty_profile`:
+        `rds.gateway` was `["", "jump.example.org", "22", "alice"]`, is
+        `["alice@jump.example.org:22"]`.
+      - core import.rs `everything()` (input of the export round trip): the
+        VNC gateway was the host form `["", "jump.example.org", "2200",
+        "bob"]`, is `["bob@jump.example.org:2200"]`; the old forms are now
+        covered by the new test `gateways_of_exported_files_before_1_3_are_read`.
+      - core import.rs `a_desktop_follows_its_renamed_gateway`: the input
+        `["bastion", "", "", ""]` becomes `["bastion"]`; `gateway[0]` now
+        means the first station.
+      - core mobaxterm.rs `the_sample_is_read`: the same for `s.gateway`.
+      - core mobaxterm.rs `what_lotse_cannot_take_is_said`: two stations
+        were skipped with "several stations"; now they are imported in
+        order, and a station without a name or with `$(id)` is skipped
+        with "cannot be used". `gateway[1] == "j1.example.org"` becomes
+        `gateway == ["alice@j1.example.org:22"]`.
+      - core manage.rs (gateway of RDP and VNC saved): `gateway = "bastion"`
+        becomes `gateway = ["bastion"]`; the host form written as
+        `gateway-host`, `gateway-port`, `gateway-user` becomes three
+        stations in one list; "a session and a host at once" and "a port
+        without a host" become "a station that is wrong" and "an empty
+        station".
+      - window.rs `new_session_dialog_has_tiles_and_tabs`: RDP
+        `["Advanced", "Bookmark"]` becomes `["Advanced", "Network",
+        "Bookmark"]`, VNC `["Bookmark"]` becomes `["Network", "Bookmark"]`.
+      - window.rs `new_session_dialog_takes_an_ssh_gateway`: "not shown for
+        RDP and VNC" becomes shown; "a session and a host at once" becomes
+        adding, moving and removing stations and a line that is no
+        station; `shown().gateway == [String; 4]::default()` becomes
+        `is_empty()`; the saved VNC file has `gateway = ["bastion",
+        "me@127.0.0.1:2222"]` instead of the three keys; the jump hosts of
+        SSH as a list added.
+      - window.rs `sshd_gateway_failures_are_told_apart`: the gateways are
+        made as lists; the case "nowhere" (a word that is no session, which
+        was refused with "does not exist" before ssh started) is now handed
+        to ssh and fails at the desktop port 3398, "cannot reach
+        127.0.0.1:3398".
+      - window.rs `sshd_rdp_server_through_a_gateway` and the test of the
+        symbols: the gateways are made as lists, the assertions are the
+        same.
+      - window.rs `sessions_are_exported_and_imported_again`: the exported
+        file has `gateway = ["alice@jump.example.org:22"]` instead of
+        `gateway-host = "jump.example.org"` (found by the acceptance run).

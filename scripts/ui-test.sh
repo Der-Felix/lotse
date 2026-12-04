@@ -86,6 +86,12 @@ esac
 exec sleep 60
 EOF
 chmod +x "$work/bin/ssh"
+cat > "$work/bin/no-commands" <<'EOF'
+#!/bin/sh
+[ "${1:-}" = -c ] && { echo "no-commands: no command is run here" >&2; exit 1; }
+exec /bin/sh "$@"
+EOF
+chmod +x "$work/bin/no-commands"
 # RDP test servers, each with its own HOME, on 127.0.0.1:3390 only. The tests
 # say by their name which one they need.
 listening() { ss -ltn | grep -q '127.0.0.1:3390 '; }
@@ -166,6 +172,40 @@ Host waiting
 Host other-port
     Port 3392
     RemoteCommand echo ready; exec cat
+Host c1
+    Port 3401
+    LogLevel INFO
+Host c2
+    Port 3402
+    LogLevel INFO
+Host c3
+    Port 3403
+    LogLevel INFO
+Host two
+    Port 3402
+    ProxyJump c1
+    LogLevel INFO
+    RemoteCommand echo ready; exec cat
+Host three
+    Port 3403
+    ProxyJump c1,c2
+    LogLevel INFO
+    RemoteCommand echo ready; exec cat
+Host numeric
+    Port 3403
+    ProxyJump c1,127.0.0.1:3402
+    LogLevel INFO
+    RemoteCommand echo ready; exec cat
+Host swapped
+    Port 3403
+    ProxyJump c2,c1
+    LogLevel INFO
+    RemoteCommand echo ready; exec cat
+Host skipped
+    Port 3403
+    ProxyJump c1
+    LogLevel INFO
+    RemoteCommand echo ready; exec cat
 Host *
     HostName 127.0.0.1
     Port 3391
@@ -188,6 +228,42 @@ EOF
     done
     echo "FAIL: no ssh server"; cat "$dir/log"; exit 1
 }
+# A chain of three more servers on 127.0.0.1:3401 to 3403, with the key and
+# host key of the one above: each may forward only to the next, the last
+# only to the first server (3391). A way in another order or with a station
+# left out is refused.
+start_chain() {
+    dir=$work/sshd
+    if ss -ltn | grep -q '127.0.0.1:340[123] '; then
+        echo "FAIL: port 3401, 3402 or 3403 is in use"
+        exit 1
+    fi
+    for n in 1 2 3; do
+        case $n in
+            3) next=3391 ;;
+            *) next=$((3401 + n)) ;;
+        esac
+        cat > "$dir/chain$n" <<EOF
+ListenAddress 127.0.0.1:340$n
+HostKey $dir/host_key
+AuthorizedKeysFile $dir/authorized
+PidFile none
+UsePAM no
+PermitUserRC no
+StrictModes no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitOpen 127.0.0.1:$next
+EOF
+        /usr/sbin/sshd -D -f "$dir/chain$n" -E "$dir/chain$n.log" &
+        server="$server $!"
+    done
+    for _ in $(seq 100); do
+        [ "$(ss -ltn | grep -c '127.0.0.1:340[123] ')" = 3 ] && return
+        sleep 0.1
+    done
+    echo "FAIL: no chain of ssh servers"; cat "$dir"/chain*.log; exit 1
+}
 tests=$("$bin" --list --ignored | sed -n "s/: test\$//p" | grep -e "${1:-.}")
 [ -n "$tests" ] || { echo "FAIL: no UI tests found"; exit 1; }
 if [ "${LOTSE_UI_DISPLAY:-xvfb}" = session ] &&
@@ -205,7 +281,15 @@ for name in $tests; do
         *rdp_server_*) start_server shadow ;;
         *rdp_control_*) start_server control ;;
         *rdp_redirect_*) start_server redirect ;;
+        *::sshd_chain_*) start_sshd; start_chain ;;
         *::sshd_*) start_sshd ;;
+    esac
+    # The chain tests run under a login shell that cannot run a command
+    # (as csh cannot run one written for sh): Lotse must start ssh with
+    # SHELL=/bin/sh for its ProxyCommand. Interactive, it is sh.
+    login_shell=/bin/sh
+    case $name in
+        *::sshd_chain_*) login_shell=$work/bin/no-commands ;;
     esac
     keyring=:
     case $name in
@@ -228,7 +312,7 @@ for name in $tests; do
     else
         display="env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET GDK_BACKEND=x11 GSETTINGS_BACKEND=memory xvfb-run -a"
     fi
-    env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME LOTSE_TEST_WORKER="$PWD/target/debug/lotse" LC_ALL="$lang" LANGUAGE= LOTSE_LOCALEDIR="$work/locale" PATH="$work/bin:$PATH" LOTSE_TEST_SSH_LOG="$work/ssh.log" SHELL=/bin/sh \
+    env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME LOTSE_TEST_WORKER="$PWD/target/debug/lotse" LC_ALL="$lang" LANGUAGE= LOTSE_LOCALEDIR="$work/locale" PATH="$work/bin:$PATH" LOTSE_TEST_SSH_LOG="$work/ssh.log" SHELL=$login_shell \
         HOME="$work/home" XDG_RUNTIME_DIR="$work/run" \
         GTK_A11Y=none ADW_DISABLE_PORTAL=1 \
         GDK_DEBUG=no-portals timeout 60 $display dbus-run-session -- \

@@ -463,6 +463,13 @@ what the other systems need is [CONJECTURE] unless a section above says more.
   - `src/rdp/session.rs` removes `WLOG_*` from the worker's environment; that
     is portable, but the list of FreeRDP's log settings on Windows was not
     checked.
+  - Jump hosts (decision 290, step 47): core writes `-J`; the Linux launcher
+    (`src/platform/linux/ssh.rs`, `outliving`) turns it into a ProxyCommand
+    with `env --ignore-signal=HUP` (GNU coreutils 8.31 or later), `2>/dev/tty`
+    and `SHELL=/bin/sh`. The cause (the proxy dies with the process group of
+    the terminal) is Unix and likely the same on macOS, whose `env` has no
+    such option; Windows has neither SIGHUP nor /dev/tty. The macOS and
+    Windows launchers need their own answer or keep `-J` with the fault.
   - The tests of both crates use Unix functions throughout (symbolic links,
     modes, `/usr/lib/openssh/sftp-server`). The core tests that the macOS and
     Windows CI jobs run will need `cfg` guards.

@@ -1,194 +1,179 @@
 //! An SSH gateway for an RDP or VNC session. Lotse reaches the desktop through
 //! a forwarding from a free port on 127.0.0.1, over the shared ssh connection
-//! to the gateway (`ssh -O forward`). The gateway is an SSH session of the
-//! tree, whose ProxyJump chain ssh follows, or a host with port and user. Keys
-//! in the file of the session, see docs/FORMATS.md.
+//! to the gateway (`ssh -O forward`). The gateway is a way of one or more
+//! stations (crate::chain): the last one reaches the desktop, the others are
+//! its jumps; a station that is the alias of an SSH session brings the
+//! ProxyJump of that session along where it is the only one. Keys in the
+//! file of the session, see docs/FORMATS.md.
 
 use std::net::{Ipv4Addr, TcpListener};
 
+use crate::chain;
 use crate::i18n::gettext;
 use crate::ssh::Target;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Gateway {
-    /// The alias of an SSH session.
-    Session(String),
-    /// A host with its port and user, where they are set.
-    Host(Target),
+pub struct Gateway {
+    /// Never empty; each one passes `chain::station_ok`.
+    stations: Vec<String>,
 }
 
-/// Keys as they are written in TOML files.
+/// Keys as they are written in TOML files: `gateway` is the list of
+/// stations; a single text and the other three keys are the forms before
+/// 1.3.0, read and never written.
 pub const SESSION: &str = "gateway";
 pub const HOST: &str = "gateway-host";
 pub const PORT: &str = "gateway-port";
 pub const USER: &str = "gateway-user";
 pub const KEYS: [&str; 4] = [SESSION, HOST, PORT, USER];
 
-/// Longest name or host.
-const MAX: usize = 255;
-
-/// A word that ssh reads as one argument and never as an option, and that
-/// cannot reach a shell through a ProxyCommand with %h or %r: the same rule
-/// as `Target::parse`.
-fn plain_word(text: &str) -> bool {
-    !text.is_empty()
-        && text.len() <= MAX
-        && !text.starts_with('-')
-        && !text.contains(|c: char| {
-            c.is_whitespace() || c.is_control() || "'\"`$\\;&<>|(){}!*?#/".contains(c)
-        })
-}
-
 impl Gateway {
-    /// The gateway as an ssh target: the alias, or the host with its user
-    /// and port.
+    /// From its stations in order; none if there are none, an error with
+    /// the place of the first that is not one.
+    pub fn new(stations: Vec<String>) -> Result<Option<Self>, usize> {
+        let stations: Vec<String> = stations.into_iter().map(|s| s.trim().to_owned()).collect();
+        if let Some(wrong) = chain::first_wrong(&stations) {
+            return Err(wrong);
+        }
+        Ok(Some(Self { stations }).filter(|g| !g.stations.is_empty()))
+    }
+
+    pub fn stations(&self) -> &[String] {
+        &self.stations
+    }
+
+    /// The stations for the dialog; none for no gateway.
+    pub fn stations_of(gateway: Option<&Self>) -> Vec<String> {
+        gateway.map(|g| g.stations.clone()).unwrap_or_default()
+    }
+
+    /// The last station as the ssh target, the others as its jumps.
     pub fn target(&self) -> Target {
-        match self {
-            Self::Session(alias) => Target::alias(alias),
-            Self::Host(target) => target.clone(),
-        }
+        chain::last_through(&self.stations).unwrap_or_default()
     }
 
-    /// For the user: the alias or `user@host:port`.
+    /// For the user: the stations in their order.
     pub fn label(&self) -> String {
-        match self {
-            Self::Session(alias) => alias.clone(),
-            Self::Host(target) => target.label(),
-        }
+        chain::arrows(&self.stations)
     }
 
-    /// From the values of the dialog. Empty means none; an error names the
-    /// value that is wrong.
-    pub fn from_values(
-        session: &str,
-        host: &str,
-        port: &str,
-        user: &str,
-    ) -> Result<Option<Self>, &'static str> {
-        let (session, host, port, user) = (session.trim(), host.trim(), port.trim(), user.trim());
-        if !session.is_empty() {
-            if !host.is_empty() || !port.is_empty() || !user.is_empty() {
-                return Err(HOST);
+    /// For people, when the login over the way ended before it stood: what
+    /// went wrong, and where. `levels` as for `chain::explain`.
+    pub fn login_message(&self, said: &str, desktop: &str, levels: &[Option<String>]) -> String {
+        let label = self.label();
+        if self.stations.len() > 1 {
+            if let Some(text) = chain::explain(&self.stations, said, Some(desktop), levels) {
+                return text;
             }
-            return if plain_word(session) && !session.contains('@') {
-                Ok(Some(Self::Session(session.to_owned())))
-            } else {
-                Err(SESSION)
-            };
+        } else if let Some(failure) = login_failure(said) {
+            return failure.message(&label, desktop);
         }
-        if host.is_empty() {
-            return if port.is_empty() && user.is_empty() {
-                Ok(None)
-            } else {
-                Err(HOST)
-            };
-        }
-        let host_ok = plain_word(host)
-            && host
-                .chars()
-                .all(|c| c.is_alphanumeric() || ".-_:%".contains(c));
-        if !host_ok {
-            return Err(HOST);
-        }
-        let port = match port {
-            "" => None,
-            text => Some(
-                text.parse::<u16>()
-                    .ok()
-                    .filter(|p| *p != 0 && text.bytes().all(|b| b.is_ascii_digit()))
-                    .ok_or(PORT)?,
-            ),
-        };
-        if !user.is_empty() && (!plain_word(user) || user.contains('@')) {
-            return Err(USER);
-        }
-        Ok(Some(Self::Host(Target {
-            user: Some(user.to_owned()).filter(|u| !u.is_empty()),
-            host: host.to_owned(),
-            port,
-        })))
+        gettext("The login to the SSH gateway {gateway} failed: {said}")
+            .replace("{gateway}", &label)
+            .replace(
+                "{said}",
+                crate::remote::display(said.trim().as_bytes()).as_str(),
+            )
     }
 
-    /// The values for the dialog: session, host, port, user.
-    pub fn values(gateway: Option<&Self>) -> [String; 4] {
-        match gateway {
-            None => Default::default(),
-            Some(Self::Session(alias)) => {
-                [alias.clone(), String::new(), String::new(), String::new()]
-            }
-            Some(Self::Host(target)) => [
-                String::new(),
-                target.host.clone(),
-                target.port.map(|p| p.to_string()).unwrap_or_default(),
-                target.user.clone().unwrap_or_default(),
-            ],
+    /// For people, when the last station could not reach the desktop.
+    pub fn target_message(&self, desktop: &str) -> String {
+        if self.stations.len() > 1 {
+            let broke = chain::Broken {
+                station: self.stations.len() - 1,
+                fault: chain::Fault::Onward(String::new()),
+            };
+            broke.message(&self.stations, Some(desktop))
+        } else {
+            Failure::Target.message(&self.label(), desktop)
         }
     }
 
     /// From a TOML table; none without its keys. An error names the key.
     pub fn from_table(table: &toml::Table) -> Result<Option<Self>, (&'static str, String)> {
-        let text = |key: &'static str| -> Result<String, (&'static str, String)> {
-            match table.get(key) {
-                None => Ok(String::new()),
-                Some(value) => value
-                    .as_str()
-                    .map(str::to_owned)
-                    .ok_or((key, format!("\"{key}\" is invalid"))),
+        let invalid = |key: &'static str| (key, format!("\"{key}\" is invalid"));
+        let old = [HOST, PORT, USER]
+            .iter()
+            .any(|key| table.contains_key(*key));
+        let stations = match table.get(SESSION) {
+            Some(_) if old => {
+                return Err((
+                    HOST,
+                    format!("\"{SESSION}\" and \"{HOST}\" exclude each other"),
+                ));
+            }
+            Some(toml::Value::Array(list)) => list
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| invalid(SESSION))
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            // The form before 1.3.0: the alias of an SSH session.
+            Some(toml::Value::String(alias)) if !alias.contains(['@', ':', '[']) => {
+                vec![alias.clone()]
+            }
+            Some(_) => return Err(invalid(SESSION)),
+            None if !old => return Ok(None),
+            // The form before 1.3.0: one host with port and user.
+            None => {
+                let text = |key: &'static str| match table.get(key) {
+                    None => Ok(String::new()),
+                    Some(value) => value
+                        .as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| invalid(key)),
+                };
+                let port = match table.get(PORT) {
+                    None => String::new(),
+                    Some(value) => value
+                        .as_integer()
+                        .map(|p| p.to_string())
+                        .ok_or_else(|| invalid(PORT))?,
+                };
+                let user = text(USER)?;
+                if !user.is_empty() && !chain::station_ok(&format!("{user}@a")) {
+                    return Err(invalid(USER));
+                }
+                if !port.is_empty() && !chain::station_ok(&format!("a:{port}")) {
+                    return Err(invalid(PORT));
+                }
+                match chain::from_parts(&text(HOST)?, &port, &user) {
+                    Ok(Some(station)) => vec![station],
+                    _ => return Err(invalid(HOST)),
+                }
             }
         };
-        let port = match table.get(PORT) {
-            None => String::new(),
-            Some(value) => value
-                .as_integer()
-                .map(|p| p.to_string())
-                .ok_or((PORT, format!("\"{PORT}\" is invalid")))?,
-        };
-        let (session, host, user) = (text(SESSION)?, text(HOST)?, text(USER)?);
-        Self::from_values(&session, &host, &port, &user).map_err(|key| {
-            let text = if key == HOST && !session.is_empty() {
-                format!("\"{SESSION}\" and \"{HOST}\" exclude each other")
-            } else {
-                format!("\"{key}\" is invalid")
-            };
-            (key, text)
-        })
+        if stations.is_empty() {
+            return Err(invalid(SESSION));
+        }
+        Self::new(stations).map_err(|_| invalid(SESSION))
     }
 
-    /// The keys of a TOML file, set or removed.
+    /// Into an existing table, in place of what it said before; the forms
+    /// before 1.3.0 go.
     pub fn write(gateway: Option<&Self>, table: &mut toml_edit::Table) {
         for key in KEYS {
-            table.remove(key);
-        }
-        match gateway {
-            None => {}
-            Some(Self::Session(alias)) => crate::document::set(table, SESSION, alias.as_str()),
-            Some(Self::Host(target)) => {
-                crate::document::set(table, HOST, target.host.as_str());
-                if let Some(port) = target.port {
-                    crate::document::set(table, PORT, i64::from(port));
-                }
-                if let Some(user) = &target.user {
-                    crate::document::set(table, USER, user.as_str());
-                }
+            if gateway.is_none() || key != SESSION {
+                table.remove(key);
             }
+        }
+        if let Some(gateway) = gateway {
+            let list: toml_edit::Array = gateway.stations.iter().map(String::as_str).collect();
+            crate::document::set(table, SESSION, list);
         }
     }
 
-    /// The lines of a new TOML file.
+    /// As the lines of a new file; empty for none.
     pub fn lines(gateway: Option<&Self>) -> String {
         let quote = crate::rdp::known::quote;
         match gateway {
             None => String::new(),
-            Some(Self::Session(alias)) => format!("{SESSION} = {}\n", quote(alias)),
-            Some(Self::Host(target)) => {
-                let mut text = format!("{HOST} = {}\n", quote(&target.host));
-                if let Some(port) = target.port {
-                    text += &format!("{PORT} = {port}\n");
-                }
-                if let Some(user) = &target.user {
-                    text += &format!("{USER} = {}\n", quote(user));
-                }
-                text
+            Some(gateway) => {
+                let list: Vec<String> = gateway.stations.iter().map(|s| quote(s)).collect();
+                format!("{SESSION} = [{}]\n", list.join(", "))
             }
         }
     }
@@ -289,73 +274,133 @@ mod tests {
         ));
     }
 
+    fn stations(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
     #[test]
     fn gateways_are_read_written_and_checked() {
-        let session = Gateway::from_values("bastion", "", "", "").expect("ok");
-        assert_eq!(session, Some(Gateway::Session("bastion".into())));
-        let host = Gateway::from_values("", "jump.example.org", "2222", "alice").expect("ok");
+        let one = Gateway::new(stations(&["bastion"]))
+            .expect("ok")
+            .expect("some");
+        let three = Gateway::new(stations(&[
+            "bastion",
+            "alice@jump.example.org:2222",
+            "[2001:db8::1]",
+        ]))
+        .expect("ok")
+        .expect("some");
+        assert_eq!(Gateway::new(Vec::new()), Ok(None));
+        assert_eq!(Gateway::new(stations(&["a", "b c"])), Err(1));
+        assert_eq!(Gateway::new(stations(&["-oProxyCommand=x"])), Err(0));
+        // The last station is the target, the others its jumps, in order.
+        let target = three.target();
+        assert_eq!((target.host.as_str(), target.port), ("2001:db8::1", None));
         assert_eq!(
-            host,
-            Some(Gateway::Host(Target {
-                user: Some("alice".into()),
-                host: "jump.example.org".into(),
-                port: Some(2222)
-            }))
+            target.jump.as_deref(),
+            Some("bastion,alice@jump.example.org:2222")
         );
-        assert_eq!(Gateway::from_values("", "", "", ""), Ok(None));
-        for (values, key) in [
-            (["bastion", "jump", "", ""], HOST),
-            (["-oProxyCommand=x", "", "", ""], SESSION),
-            (["a b", "", "", ""], SESSION),
-            (["", "", "22", ""], HOST),
-            (["", "", "", "alice"], HOST),
-            (["", "-jump", "", ""], HOST),
-            (["", "jump/x", "", ""], HOST),
-            (["", "jump", "0", ""], PORT),
-            (["", "jump", "+22", ""], PORT),
-            (["", "jump", "70000", ""], PORT),
-            (["", "jump", "", "-l"], USER),
-            (["", "jump", "", "a@b"], USER),
-        ] {
-            let [s, h, p, u] = values;
-            assert_eq!(Gateway::from_values(s, h, p, u), Err(key), "{values:?}");
-        }
-        for gateway in [session.as_ref(), host.as_ref(), None] {
+        assert_eq!(one.target(), Target::alias("bastion"));
+        assert_eq!(
+            three.label(),
+            "bastion → alice@jump.example.org:2222 → [2001:db8::1]"
+        );
+        for gateway in [Some(&one), Some(&three), None] {
             let text = Gateway::lines(gateway);
             let table: toml::Table = text.parse().expect("toml");
             assert_eq!(Gateway::from_table(&table).expect("read").as_ref(), gateway);
-            assert_eq!(
-                Gateway::from_values(
-                    &Gateway::values(gateway)[0],
-                    &Gateway::values(gateway)[1],
-                    &Gateway::values(gateway)[2],
-                    &Gateway::values(gateway)[3],
-                )
-                .expect("values")
-                .as_ref(),
-                gateway
-            );
         }
-        let both: toml::Table = "gateway = 'a'\ngateway-host = 'b'\n".parse().expect("toml");
-        let (key, text) = Gateway::from_table(&both).expect_err("both");
+        assert_eq!(Gateway::lines(Some(&one)), "gateway = [\"bastion\"]\n");
+        // The forms before 1.3.0 are read.
+        let read = |text: &str| Gateway::from_table(&text.parse::<toml::Table>().expect("toml"));
+        assert_eq!(
+            read("gateway = 'bastion'\n").expect("old alias"),
+            Some(one.clone())
+        );
+        let old = read(
+            "gateway-host = 'jump.example.org'\ngateway-port = 2222\ngateway-user = 'alice'\n",
+        )
+        .expect("old host")
+        .expect("some");
+        assert_eq!(old.stations(), ["alice@jump.example.org:2222"]);
+        let (key, text) = read("gateway = 'a'\ngateway-host = 'b'\n").expect_err("both");
         assert_eq!(key, HOST);
         assert!(text.contains("exclude each other"), "{text}");
-        let wrong: toml::Table = "gateway-host = 'b'\ngateway-port = 'x'\n"
-            .parse()
-            .expect("toml");
-        assert_eq!(Gateway::from_table(&wrong).expect_err("port").0, PORT);
-        // Set and removed in an existing file; the rest stays.
-        let mut document: toml_edit::DocumentMut = "host = 'h' # here\ngateway = 'old'\n"
-            .parse()
-            .expect("toml");
-        Gateway::write(host.as_ref(), document.as_table_mut());
+        assert_eq!(
+            read("gateway-host = 'b'\ngateway-port = 'x'\n")
+                .expect_err("port")
+                .0,
+            PORT
+        );
+        assert_eq!(
+            read("gateway-host = 'b'\ngateway-port = 0\n")
+                .expect_err("port")
+                .0,
+            PORT
+        );
+        assert_eq!(read("gateway-port = 22\n").expect_err("no host").0, HOST);
+        assert_eq!(
+            read("gateway-host = 'b'\ngateway-user = 'a@b'\n")
+                .expect_err("user")
+                .0,
+            USER
+        );
+        assert_eq!(read("gateway = []\n").expect_err("empty").0, SESSION);
+        assert_eq!(read("gateway = ['a', 1]\n").expect_err("number").0, SESSION);
+        assert_eq!(
+            read("gateway = ['a', 'b;c']\n").expect_err("wrong").0,
+            SESSION
+        );
+        // An old text with a user or port is no alias.
+        assert_eq!(read("gateway = 'me@b'\n").expect_err("old text").0, SESSION);
+        // Set and removed in an existing file; the rest stays, old keys go.
+        let mut document: toml_edit::DocumentMut =
+            "host = 'h' # here\ngateway-host = 'old'\ngateway-port = 22\n"
+                .parse()
+                .expect("toml");
+        Gateway::write(Some(&three), document.as_table_mut());
         let written = document.to_string();
         assert!(written.starts_with("host = 'h' # here\n"), "{written}");
-        assert!(!written.contains("old"), "{written}");
+        assert!(
+            !written.contains("old") && !written.contains("gateway-port"),
+            "{written}"
+        );
+        assert_eq!(read(&written).expect("again").as_ref(), Some(&three));
         Gateway::write(None, document.as_table_mut());
         assert_eq!(document.to_string(), "host = 'h' # here\n");
-        assert_eq!(session.expect("session").target(), Target::alias("bastion"));
-        assert_eq!(host.expect("host").label(), "alice@jump.example.org:2222");
+    }
+
+    #[test]
+    fn messages_name_the_gateway_or_the_station() {
+        let one = Gateway::new(stations(&["bastion"]))
+            .expect("ok")
+            .expect("some");
+        let three = Gateway::new(stations(&["j1", "j2", "t"]))
+            .expect("ok")
+            .expect("some");
+        let refused = "nobody@127.0.0.1: Permission denied (publickey).\nConnection closed by UNKNOWN port 65535\n";
+        let info = [Some("info".to_owned()), Some("info".to_owned())];
+        assert_eq!(
+            one.login_message(refused, "desk:3389", &[]),
+            "The SSH gateway bastion refused the login."
+        );
+        assert_eq!(
+            three.login_message(refused, "desk:3389", &info),
+            "The way through SSH broke at station 2 of 3 (j2): it refused the login."
+        );
+        assert!(
+            three
+                .login_message("odd", "desk:3389", &info)
+                .contains("failed: odd")
+        );
+        assert_eq!(
+            one.target_message("desk:3389"),
+            "The SSH gateway bastion cannot reach desk:3389."
+        );
+        assert_eq!(
+            three.target_message("desk:3389"),
+            "The way through SSH broke at station 3 of 3 (t): it cannot reach desk:3389."
+        );
     }
 
     #[test]
@@ -370,15 +415,16 @@ mod tests {
             "a>b",
             "a/b",
             "-oProxyCommand=x",
+            "a,b",
         ] {
-            assert!(Gateway::from_values(word, "", "", "").is_err(), "{word}");
-            assert!(Gateway::from_values("", word, "", "").is_err(), "{word}");
+            assert!(Gateway::new(stations(&[word])).is_err(), "{word}");
+            assert!(Gateway::new(stations(&["jump", word])).is_err(), "{word}");
             assert!(
-                Gateway::from_values("", "jump", "", word).is_err(),
+                Gateway::new(stations(&[&format!("{word}@jump")])).is_err(),
                 "{word}"
             );
         }
-        assert!(Gateway::from_values("jump-1.example_org", "", "", "").is_ok());
+        assert!(Gateway::new(stations(&["jump-1.example_org"])).is_ok());
     }
 
     #[test]

@@ -460,6 +460,7 @@ impl Plain {
                     user: Some(user.to_owned()).filter(|u| !u.is_empty()),
                     host: host.to_owned(),
                     port: port.and_then(|p| u16::try_from(p).ok()),
+                    jump: None,
                 })
             }
             "vnc" => {
@@ -748,6 +749,7 @@ mod tests {
                 user: Some("me".into()),
                 host: "files".into(),
                 port: Some(2222),
+                jump: None,
             }),
             ..telnet.clone()
         };

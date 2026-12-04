@@ -1,5 +1,39 @@
 # Status
 
+## Round 1.3.0 (steps 47 to 50)
+
+Step 47: decision 290. Several jump hosts as an ordered list in the tab
+"Network", the gateway of RDP and VNC the same list, the way shown in
+order, errors naming the station. A fault found on the way and mended:
+a way of jump hosts died with the first tab of its shared connection
+(SIGHUP to the proxy), for every SSH session with ProxyJump before 1.3.0;
+jump hosts that Lotse cannot take as stations (`ssh://` addresses) are
+still left to ssh and keep it.
+
+Checked on the Dev-VM: unit tests (stations, the old forms read, the
+ProxyCommand with doubled percent signs, which station broke from what
+OpenSSH 10.0 said); under Xvfb against four local sshd (3391, and
+3401 to 3403 that each forward only to the next): a desktop's forwarding
+through three and through two stations, SSH tabs over two and three
+stations with notice and status bar, a jump host from the configuration
+as a number, a second tab that goes on after the first ended, "Connect
+again" naming the station a second time, a login shell that cannot run a
+ProxyCommand (a stand-in that refuses -c), the order swapped, the middle station left out, a refused
+login at the last station, a desktop port that nothing listens on and a
+word that is no session (handed to ssh), each with the station in the
+message; the
+dialog adds, moves and removes stations. Mutation probes as in decision 290.
+
+Not checked: a station that asks for a password or a new host key (the
+test servers take keys only, and the known hosts are not asked): that the
+proxy can ask in the terminal is reasoned (it keeps its controlling
+terminal), not seen. Stations whose LogLevel is below INFO (Lotse then says
+it cannot tell; unit-tested only). The box "Lotse: way through SSH" in the
+login terminal of a gateway (unit test only; the terminal is gone once the
+master stands). The dialog only under Xvfb, not looked at in the session.
+csh and fish as login shells (not installed; a shell that refuses -c
+stands in).
+
 ## Publication (branch main, without history)
 
 Step 44: decision 287. The tree is searched and cleaned for publication;
@@ -353,11 +387,6 @@ after it.
   another control path, only the old one is known, and the new master
   could be ended when the other tabs let it go. Rare; should "Connect
   again" report the new path?
-- **Gateway in the tab "Network" for RDP and VNC** (decision 255): left out,
-  because `new_session_dialog_has_tiles_and_tabs` asserts the tabs of each
-  kind without "Network" for RDP and VNC. If you agree, that assertion
-  becomes `["Advanced", "Network", "Bookmark"]` for RDP and `["Network",
-  "Bookmark"]` for VNC, and the rows are shown; they exist already.
 - **Start page at the start** (decision 250): Lotse still opens with a local
   terminal, which the test `hosts_and_quick_connect_start_ssh` asserts (one
   page after the start). Should it open on the start page instead, without

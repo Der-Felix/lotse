@@ -161,7 +161,7 @@ fn read_own(home: &Path, config_dir: &Path, target: &Target) -> Result<NewSessio
                     comment: found.comment,
                     ..crate::extras::Extras::default()
                 },
-                gateway: Gateway::values(found.gateway.as_ref()),
+                gateway: Gateway::stations_of(found.gateway.as_ref()),
                 ..NewSession::default()
             })
         }
@@ -188,7 +188,7 @@ fn read_own(home: &Path, config_dir: &Path, target: &Target) -> Result<NewSessio
                     session.kind = Kind::Vnc;
                     session.host = host;
                     session.port = port.to_string();
-                    session.gateway = Gateway::values(gateway.as_ref());
+                    session.gateway = Gateway::stations_of(gateway.as_ref());
                 }
                 Link::Serial(serial) => {
                     session.kind = Kind::Serial;
@@ -1588,7 +1588,7 @@ mod tests {
     fn gateways_of_rdp_and_vnc_are_saved_changed_and_removed() {
         let home = Home::new("gateway");
         let config = home.config();
-        let values = |list: [&str; 4]| list.map(str::to_owned);
+        let values = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         for (kind, name, id, file) in [
             (
                 Kind::Rdp,
@@ -1607,30 +1607,34 @@ mod tests {
                 kind,
                 name: name.into(),
                 host: "desk.example.org".into(),
-                gateway: values(["bastion", "", "", ""]),
+                gateway: values(&["bastion"]),
                 ..NewSession::default()
             };
             store::save(&home.0, &config, &session, None).expect("save");
             let text = fs::read_to_string(&file).expect("file");
-            assert!(text.contains("gateway = \"bastion\"\n"), "{text}");
+            assert!(text.contains("gateway = [\"bastion\"]\n"), "{text}");
             let mut back = read(&home.0, &config, &id).expect("read");
             assert_eq!(back.gateway, session.gateway);
-            // A host with port and user instead; what is not set is not written.
-            back.gateway = values(["", "jump.example.org", "2222", "alice"]);
+            // Three stations instead, in their order.
+            back.gateway = values(&["bastion", "alice@jump.example.org:2222", "inner"]);
             update(&home.0, &config, &id, &back).expect("update");
             let text = fs::read_to_string(&file).expect("file");
-            assert!(!text.contains("gateway = "), "{text}");
-            assert!(text.contains("gateway-host = \"jump.example.org\"\ngateway-port = 2222\ngateway-user = \"alice\"\n"), "{text}");
+            assert!(
+                text.contains(
+                    "gateway = [\"bastion\", \"alice@jump.example.org:2222\", \"inner\"]\n"
+                ),
+                "{text}"
+            );
             assert_eq!(
                 read(&home.0, &config, &id).expect("read").gateway,
                 back.gateway
             );
-            // Both at once, or a port without a host, are refused unwritten.
+            // A wrong or empty station is refused unwritten.
             let mut wrong = back.clone();
-            wrong.gateway = values(["bastion", "jump", "", ""]);
+            wrong.gateway = values(&["bastion", "jump x"]);
             assert_eq!(wrong.problem(), Some(store::Field::Gateway));
             assert!(update(&home.0, &config, &id, &wrong).is_err());
-            wrong.gateway = values(["", "", "22", ""]);
+            wrong.gateway = values(&["bastion", ""]);
             assert!(update(&home.0, &config, &id, &wrong).is_err());
             assert_eq!(fs::read_to_string(&file).expect("file"), text);
             // Taken away.
@@ -1641,7 +1645,7 @@ mod tests {
         // Other kinds have none, whatever was typed.
         let ssh = NewSession {
             kind: Kind::Ssh,
-            gateway: values(["x y", "", "", ""]),
+            gateway: values(&["x y"]),
             ..NewSession::default()
         };
         assert_eq!(ssh.gateway(), Ok(None));

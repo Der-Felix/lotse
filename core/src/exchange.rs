@@ -557,15 +557,10 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
         session.decode = r.name("decode", Decode::from_name).unwrap_or_default();
     }
     if matches!(kind, Kind::Rdp | Kind::Vnc) {
-        let [alias, host, _, user] = crate::gateway::KEYS;
-        session.gateway = [
-            r.text(alias),
-            r.text(host),
-            r.number(crate::gateway::PORT)
-                .map(|n| n.to_string())
-                .unwrap_or_default(),
-            r.text(user),
-        ];
+        match Gateway::from_table(r.table) {
+            Ok(gateway) => session.gateway = Gateway::stations_of(gateway.as_ref()),
+            Err((key, _)) => r.fail(key),
+        }
         if let Ok(Some(gateway)) = session.gateway() {
             let text = gettext("Through the SSH gateway {gateway}");
             notes.push(text.replace("{gateway}", &gateway.label()));

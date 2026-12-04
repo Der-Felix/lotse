@@ -81,8 +81,9 @@ pub struct NewSession {
     pub serial: Serial,
     /// Symbol, terminal look, recording and following.
     pub extras: Extras,
-    /// RDP and VNC: an SSH gateway, as typed: session, host, port, user.
-    pub gateway: [String; 4],
+    /// RDP and VNC: the stations of an SSH gateway in order, each
+    /// `[user@]host[:port]` or the alias of an SSH session; empty for none.
+    pub gateway: Vec<String>,
 }
 
 /// What a session file may say beyond host, user and port. All of it is
@@ -160,6 +161,7 @@ impl NewSession {
                 user: Some(self.user.clone()).filter(|user| !user.is_empty()),
                 host: self.host.clone(),
                 port,
+                jump: None,
             }),
             Kind::Ftp | Kind::Ftps => Link::Ftp(Ftp {
                 host: self.host.clone(),
@@ -182,11 +184,10 @@ impl NewSession {
     /// The SSH gateway of an RDP or VNC session, or none; an error if what
     /// was typed is no gateway.
     pub fn gateway(&self) -> Result<Option<Gateway>, Field> {
-        let [session, host, port, user] = &self.gateway;
         if !matches!(self.kind, Kind::Rdp | Kind::Vnc) {
             return Ok(None);
         }
-        Gateway::from_values(session, host, port, user).map_err(|_| Field::Gateway)
+        Gateway::new(self.gateway.clone()).map_err(|_| Field::Gateway)
     }
 
     /// What is wrong in the symbol, look and recording, if anything.
@@ -286,8 +287,8 @@ impl SshOptions {
             && self.key_file.trim() == self.key_file;
         // ssh parses it when it reads the file, and refuses the file if it
         // cannot.
-        let jump_ok =
-            plain(&self.jump) && (self.jump.is_empty() || self.jump.split(',').all(valid_jump));
+        let jump_ok = plain(&self.jump)
+            && (self.jump.is_empty() || self.jump.split(',').all(crate::chain::station_ok));
         // ssh checks the quotes of every line, also of this one, and refuses the
         // whole file otherwise: for every host.
         let command_ok = plain(&self.command)
@@ -312,48 +313,6 @@ impl SshOptions {
             None
         }
     }
-}
-
-/// One host of a ProxyJump: `[user@]host[:port]`, an IPv6 address in brackets.
-fn valid_jump(part: &str) -> bool {
-    let word = |text: &str| {
-        !text.is_empty()
-            && !text.starts_with('-')
-            && text
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-    };
-    let (user, rest) = match part.rsplit_once('@') {
-        Some((user, rest)) => (Some(user), rest),
-        None => (None, part),
-    };
-    let (host, port) = match rest.strip_prefix('[') {
-        Some(inner) => {
-            let Some((address, after)) = inner.split_once(']') else {
-                return false;
-            };
-            let v6 = address.contains(':')
-                && address
-                    .chars()
-                    .all(|c| c.is_ascii_hexdigit() || ":.".contains(c));
-            let port = match after.strip_prefix(':') {
-                Some(port) => Some(port),
-                None if after.is_empty() => None,
-                None => return false,
-            };
-            (v6, port)
-        }
-        None => match rest.split_once(':') {
-            Some((host, port)) => (word(host), Some(port)),
-            None => (word(rest), None),
-        },
-    };
-    let port_ok = port.is_none_or(|port| {
-        let digits =
-            !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit());
-        digits && port.parse::<u16>().is_ok_and(|port| port != 0)
-    });
-    user.is_none_or(word) && host && port_ok
 }
 
 /// Whether ssh can split a line into arguments: every quote is closed. A

@@ -5,4 +5,6 @@
 pub struct Command {
     pub argv: Vec<String>,
     pub title: String,
+    /// Set in its environment besides what Lotse has.
+    pub env: Vec<(String, String)>,
 }

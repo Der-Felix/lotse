@@ -2,6 +2,7 @@
 //! message format. No GTK, and no functions of one system except
 //! in `files`.
 
+pub mod chain;
 pub mod command;
 pub mod directory;
 pub mod document;

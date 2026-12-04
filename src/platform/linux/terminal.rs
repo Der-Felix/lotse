@@ -24,6 +24,8 @@ struct VteTerminal {
     recording: RefCell<Option<Recording>>,
     /// The program itself is sending or pasting: none of it was typed.
     quiet: Rc<Cell<bool>>,
+    /// The row of the cursor when the last process was started.
+    started: Cell<c_long>,
 }
 
 /// Where the recording of the output stands. The terminal counts the rows of
@@ -253,6 +255,7 @@ pub fn create_terminal(look: &Look) -> (gtk::Widget, Rc<dyn Terminal>) {
         pattern: RefCell::default(),
         recording: RefCell::default(),
         quiet: Rc::default(),
+        started: Cell::default(),
     });
     this.set_look(look);
     (scroller.upcast(), this)
@@ -277,6 +280,7 @@ pub fn local_shell(title: String) -> Command {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/bin/sh".to_owned());
     Command {
+        env: Vec::new(),
         argv: vec![shell],
         title,
     }
@@ -304,13 +308,23 @@ fn directory(terminal: &vte4::Terminal) -> Option<Directory> {
 impl Terminal for VteTerminal {
     fn spawn(&self, command: &Command, on_result: Box<dyn FnOnce(Result<(), String>)>) {
         let argv: Vec<&str> = command.argv.iter().map(String::as_str).collect();
+        // Added to the environment of Lotse, not in its place.
+        let env: Vec<String> = command
+            .env
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        let env: Vec<&str> = env.iter().map(String::as_str).collect();
         let weak = self.widget.clone();
+        if let Some((_, row)) = self.with(|terminal| terminal.cursor_position()) {
+            self.started.set(row);
+        }
         self.with(|terminal| {
             terminal.spawn_async(
                 vte4::PtyFlags::DEFAULT,
                 LinuxPaths.home().to_str(),
                 &argv,
-                &[],
+                &env,
                 glib::SpawnFlags::SEARCH_PATH,
                 || {},
                 -1,
@@ -488,6 +502,16 @@ impl Terminal for VteTerminal {
         out.flatten()
     }
 
+    fn since_start(&self, rows: usize) -> String {
+        self.with(|terminal| {
+            let (_, row) = terminal.cursor_position();
+            let rows = c_long::try_from(rows).unwrap_or(c_long::MAX);
+            let from = self.started.get().max(row.saturating_sub(rows)).max(0);
+            rows_text(terminal, from, row)
+        })
+        .unwrap_or_default()
+    }
+
     fn grab_focus(&self) {
         self.with(|terminal| terminal.grab_focus());
     }
@@ -548,6 +572,7 @@ pub mod tests {
         let out = home.join("out");
         let script = "stty size > out.new; pwd >> out.new; mv out.new out; read -r line; echo \"$line\" > line; exit 3";
         let command = Command {
+            env: Vec::new(),
             argv: ["sh", "-c", script].map(str::to_owned).to_vec(),
             title: String::new(),
         };
@@ -614,6 +639,7 @@ pub mod tests {
         // A program that does not exist.
         let (widget, failing) = create_terminal(&look);
         let command = Command {
+            env: Vec::new(),
             argv: vec!["lotse-no-such-program".into()],
             title: String::new(),
         };

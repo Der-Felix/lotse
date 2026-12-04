@@ -449,28 +449,32 @@ fn save(
     Ok((saved.backup, None))
 }
 
-/// A desktop whose gateway is an SSH session of the same file: renamed with
-/// it, and a note where the session that existed is used instead.
+/// A desktop whose gateway passes SSH sessions of the same file: each
+/// station renamed with its session, and a note where the session that
+/// existed is used instead.
 fn follow_gateway(
     session: &mut NewSession,
     notes: &mut Vec<String>,
     written_as: &[(String, Option<String>)],
 ) {
-    let alias = session.gateway[0].clone();
-    if alias.is_empty() || !matches!(session.kind, Kind::Rdp | Kind::Vnc) {
+    if !matches!(session.kind, Kind::Rdp | Kind::Vnc) {
         return;
     }
-    match written_as.iter().find(|(name, _)| *name == alias) {
-        Some((_, Some(new))) if *new != alias => {
-            session.gateway[0] = new.clone();
-            let text = gettext("Its SSH gateway is now the session {name}.");
-            notes.push(text.replace("{name}", new));
+    for station in &mut session.gateway {
+        let alias = station.clone();
+        match written_as.iter().find(|(name, _)| *name == alias) {
+            Some((_, Some(new))) if *new != alias => {
+                *station = new.clone();
+                let text = gettext("Its SSH gateway now passes the session {name}.");
+                notes.push(text.replace("{name}", new));
+            }
+            Some((_, None)) => {
+                let text =
+                    gettext("Its SSH gateway passes {name}, the session that was there before.");
+                notes.push(text.replace("{name}", &alias));
+            }
+            _ => {}
         }
-        Some((_, None)) => {
-            let text = gettext("Its SSH gateway {name} is the session that was there before.");
-            notes.push(text.replace("{name}", &alias));
-        }
-        _ => {}
     }
 }
 
@@ -609,10 +613,7 @@ mod tests {
             (rds.domain.as_str(), rds.user.as_str()),
             (".", "Administrator")
         );
-        assert_eq!(
-            rds.gateway,
-            ["", "jump.example.org", "22", "alice"].map(str::to_owned)
-        );
+        assert_eq!(rds.gateway, ["alice@jump.example.org:22"]);
         assert_eq!(rds.extras.comment, "RDS Intern");
     }
 
@@ -730,7 +731,7 @@ mod tests {
             folder: "Prod".into(),
             clipboard: crate::rdp::proto::ClipMode::FromServer,
             decode: crate::rdp::proto::Decode::Cpu,
-            gateway: ["db1", "", "", ""].map(str::to_owned),
+            gateway: vec!["db1".into()],
             extras: Extras {
                 icon: Some(Icon::Windows),
                 comment: "Zimmer 4".into(),
@@ -746,7 +747,7 @@ mod tests {
         };
         let vnc = NewSession {
             port: "5901".into(),
-            gateway: ["", "jump.example.org", "2200", "bob"].map(str::to_owned),
+            gateway: vec!["bob@jump.example.org:2200".into()],
             ..plain(Kind::Vnc, "Screen")
         };
         let ftp = NewSession {
@@ -926,6 +927,34 @@ mod tests {
     }
 
     #[test]
+    fn gateways_of_exported_files_before_1_3_are_read() {
+        let desk = |keys: &str| {
+            format!(
+                "lotse-sessions = 1\n\n[[session]]\ntype = \"vnc\"\nname = \"d\"\nhost = \"d.example.org\"\n{keys}"
+            )
+        };
+        for (keys, stations) in [
+            (
+                "gateway-host = \"jump.example.org\"\ngateway-port = 2200\ngateway-user = \"bob\"\n",
+                vec!["bob@jump.example.org:2200"],
+            ),
+            ("gateway = \"bastion\"\n", vec!["bastion"]),
+            (
+                "gateway = [\"bastion\", \"inner:22\"]\n",
+                vec!["bastion", "inner:22"],
+            ),
+        ] {
+            let parsed = exchange::parse(&desk(keys)).expect("parse");
+            assert_eq!(parsed.sessions[0].session.gateway, stations, "{keys}");
+        }
+        // Both forms at once: the session is skipped with its line.
+        let parsed =
+            exchange::parse(&desk("gateway = \"a\"\ngateway-host = \"b\"\n")).expect("parse");
+        assert!(parsed.sessions.is_empty());
+        assert_eq!(parsed.skipped.len(), 1);
+    }
+
+    #[test]
     fn the_server_load_of_a_session_is_exchanged() {
         let text = |extra: &str| {
             format!(
@@ -1010,7 +1039,7 @@ mod tests {
             kind: Kind::Rdp,
             name: "Desk".into(),
             host: "d.example.org".into(),
-            gateway: ["bastion", "", "", ""].map(str::to_owned),
+            gateway: vec!["bastion".into()],
             ..NewSession::default()
         };
         // The desktop comes first in the file.

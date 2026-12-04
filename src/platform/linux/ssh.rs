@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use gtk::glib;
+use lotse_core::chain;
 use lotse_core::command::Command;
 use lotse_core::files;
 use lotse_core::platform::Paths;
@@ -41,7 +42,7 @@ impl Launcher for OpenSsh {
     }
 
     fn command(&self, target: &Target, control_dir: Option<&Path>) -> Command {
-        ssh::command(target, control_dir)
+        outliving(ssh::command(target, control_dir))
     }
 
     fn start_up(&self) {
@@ -76,6 +77,10 @@ impl Launcher for OpenSsh {
             control_path: path,
             endpoint: Endpoint::from_settings(&text),
             jumps: ssh::jumps_from_settings(&text),
+            log_level: text
+                .lines()
+                .find_map(|l| l.strip_prefix("loglevel "))
+                .map(|level| level.trim().to_ascii_lowercase()),
         }
     }
 
@@ -236,9 +241,17 @@ fn is_dead(path: &Path) -> bool {
 
 /// The settings that `ssh -G` gives for the command of a tab. Blocking.
 fn settings(target: &Target, control_dir: Option<&Path>) -> Option<String> {
-    let argv = ssh::command(target, control_dir).argv;
+    // The same options and environment as the command itself: the control
+    // path depends on the way (%C holds %j), and `Match exec` runs with
+    // $SHELL, which `outliving` sets.
+    let command = OpenSsh.command(target, control_dir);
+    let argv = command.argv;
     let mut process = Process::new(argv.first()?);
-    process.arg("-G").args(&argv[1..]).stdout(Stdio::piped());
+    process
+        .arg("-G")
+        .args(&argv[1..])
+        .envs(command.env)
+        .stdout(Stdio::piped());
     // As the tab itself.
     process.current_dir(LinuxPaths.home());
     let mut child = start(&mut process)?;
@@ -380,9 +393,132 @@ fn create_private_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The way of `ssh -J` as a ProxyCommand that ssh would make of it, but
+/// built here, station by station, for two reasons (decision 290).
+///
+/// - SIGHUP is ignored. ssh starts the proxy in the process group of the
+///   terminal; the master moves to the background (ControlPersist), its
+///   proxy does not, and would die with the first tab or with the login
+///   that only started the master. Ignored, the proxy keeps the terminal
+///   for the questions of a station (password, host key) and ends with the
+///   master, whose socket it holds.
+/// - What the stations say reaches the terminal: with ControlPersist ssh
+///   sends the output of its proxy to /dev/null, so it is sent to the
+///   terminal again, and the stations behind run without a control socket,
+///   which keeps theirs. lotse_core::chain tells the station from it.
+///
+/// Each station `S` after the first is `ssh -o ProxyCommand=<the one
+/// before> -W [%h]:%p S`; percent signs of an inner one are doubled for
+/// every ssh that reads it. ssh runs a ProxyCommand with `$SHELL -c`: the
+/// command is written for sh, so ssh gets `SHELL=/bin/sh` (a login shell
+/// such as csh or fish reads redirections and quotes otherwise). It needs
+/// a controlling terminal (/dev/tty): ssh runs it only for a master, and
+/// Lotse starts masters only in a terminal. A command without `-J`, or one
+/// whose stations are not all stations (`chain::station_ok`, which keeps
+/// any shell and token out), stays as it is.
+fn outliving(mut command: Command) -> Command {
+    let Some(at) = command.argv.iter().position(|arg| arg == "-J") else {
+        return command;
+    };
+    let Some(proxy) = command
+        .argv
+        .get(at + 1)
+        .and_then(|jump| proxy_command(jump))
+    else {
+        return command;
+    };
+    command.argv.splice(
+        at..at + 2,
+        ["-o".to_owned(), format!("ProxyCommand={proxy}")],
+    );
+    command.env.push(("SHELL".to_owned(), "/bin/sh".to_owned()));
+    command
+}
+
+fn proxy_command(jump: &str) -> Option<String> {
+    let stations = chain::split(jump);
+    if stations.is_empty() || chain::first_wrong(&stations).is_some() {
+        return None;
+    }
+    let mut proxy: Option<String> = None;
+    for station in &stations {
+        // A user or a port only as an address: "user@host:port" is no host.
+        let to = if station.contains(['@', ':', '[']) {
+            format!("ssh://{station}")
+        } else {
+            station.clone()
+        };
+        let mut line = "ssh -o ControlMaster=no -o ControlPath=none".to_owned();
+        if let Some(inner) = &proxy {
+            let inner = inner.replace('%', "%%");
+            line += &format!(" -o {}", shell_quote(&format!("ProxyCommand={inner}")));
+        }
+        line += &format!(" -W '[%h]:%p' {to}");
+        proxy = Some(line);
+    }
+    proxy.map(|line| format!("env --ignore-signal=HUP {line} 2>/dev/tty"))
+}
+
+/// One word for sh, in single quotes.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jump_hosts_become_a_proxy_that_outlives_the_terminal() {
+        let mut target = Target::alias("t");
+        target.jump = Some("j1".into());
+        let command = OpenSsh.command(&target, None);
+        let argv = command.argv;
+        assert_eq!(
+            argv[argv.len() - 4..],
+            [
+                "-o",
+                "ProxyCommand=env --ignore-signal=HUP ssh -o ControlMaster=no -o ControlPath=none -W '[%h]:%p' j1 2>/dev/tty",
+                "--",
+                "t"
+            ]
+        );
+        assert!(!argv.iter().any(|a| a == "-J"));
+        assert_eq!(command.env, [("SHELL".to_owned(), "/bin/sh".to_owned())]);
+        // The first station inside the second; its tokens are for the
+        // second, so they pass the outer ssh doubled.
+        target.jump = Some("j1,alice@j2:2222".into());
+        let argv = OpenSsh.command(&target, None).argv;
+        assert_eq!(
+            argv[argv.len() - 3],
+            "ProxyCommand=env --ignore-signal=HUP ssh -o ControlMaster=no -o ControlPath=none -o 'ProxyCommand=ssh -o ControlMaster=no -o ControlPath=none -W '\\''[%%h]:%%p'\\'' j1' -W '[%h]:%p' ssh://alice@j2:2222 2>/dev/tty"
+        );
+        // Three: the innermost twice doubled.
+        target.jump = Some("a,b,c".into());
+        let argv = OpenSsh.command(&target, None).argv;
+        let proxy = &argv[argv.len() - 3];
+        assert!(
+            proxy.contains("%%%%h") && proxy.ends_with(" -W '[%h]:%p' c 2>/dev/tty"),
+            "{proxy}"
+        );
+        assert_eq!(proxy.matches("ProxyCommand=").count(), 3, "{proxy}");
+        for (jump, end) in [
+            ("[2001:db8::1]", " ssh://[2001:db8::1] 2>/dev/tty"),
+            ("[192.0.2.5]", " ssh://[192.0.2.5] 2>/dev/tty"),
+            (
+                "me@[192.0.2.5]:2200",
+                " ssh://me@[192.0.2.5]:2200 2>/dev/tty",
+            ),
+        ] {
+            target.jump = Some(jump.into());
+            let argv = OpenSsh.command(&target, None).argv;
+            assert!(argv[argv.len() - 3].ends_with(end), "{argv:?}");
+        }
+        // Without jump hosts nothing changes, the environment neither.
+        let plain = OpenSsh.command(&Target::alias("t"), None);
+        assert_eq!(plain, ssh::command(&Target::alias("t"), None));
+        assert!(plain.env.is_empty());
+    }
 
     #[test]
     fn control_dir_is_private() {
