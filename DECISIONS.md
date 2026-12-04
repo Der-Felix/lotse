@@ -2586,7 +2586,7 @@ Each entry: decision, alternatives, reason.
       run that check. The commits of `main` are made with the same name and
       address (git `-c user.name -c user.email`), not with the address of
       the git configuration of the work machine; once the address is set,
-      the maintainer gives the commits his address before the first push
+      the maintainer gives the commits their address before the first push
       (docs/RELEASING.md of step 46).
     - `scripts/check-public.sh` searches for what must not be published.
       The list of internal names is not in the repository (it would publish
@@ -2644,3 +2644,65 @@ Each entry: decision, alternatives, reason.
       release. A single package is checked with the signature of
       SHA256SUMS (gpgv needs the key dearmored: it does not read an armored
       keyring) and then with sha256sum.
+
+289. **Step 46: releases through Gitea Actions, published on GitHub.**
+    - One way for both: `.gitea/workflows/release.yml` (on a tag `v*`) runs
+      `scripts/release.sh`, which also runs by hand on the Dev-VM. The
+      workflow runs it twice: `-B` builds and tests without the key, then
+      `-d ... -T -P` signs and publishes with it, so that the key is loaded
+      for that one step only, into a folder on tmpfs that a trap deletes.
+      That step runs as a user of its own with a clone of its own: what the
+      build ran (build.rs of the crates, the tests) runs as another user and
+      cannot read the key or the token, not even from a process left
+      behind. The variable with the key is removed before release.sh
+      starts; gpg imports it quietly and without the token in its
+      environment; release.sh takes the token out of its environment at
+      once and hands it only to git push and github-release.py.
+    - No action from another server in either workflow: the source is
+      fetched with git and the token of the run, put into the environment of
+      git (GIT_CONFIG_*), not onto a command line. The same for the GitHub
+      token when pushing; the Release goes through the REST API
+      (`scripts/github-release.py`, Python's standard library, draft first,
+      published when all files are up, a published release never changed).
+    - The APT repository is made with apt-ftparchive instead of reprepro
+      (not installed, and it keeps state in db/ that would have to be
+      published or kept somewhere). It is made anew from the whole pool
+      each time, so the older packages stay; a package in the pool is never
+      replaced. Release lists SHA256 only. The -dbgsym package is in the
+      GitHub Release, not in the repository. The key file for users lives in
+      /etc/apt/keyrings/ (.asc), the source names it with Signed-By.
+    - Before anything is signed, the repository published on gh-pages is
+      checked (`scripts/check-pool.py`, the maintainer's demand): no
+      symbolic link in gh-pages and nothing in apt/ but dists/trixie,
+      pool/ and the two files; the signature of InRelease (and Release.gpg)
+      must verify with `packaging/lotse-archive-keyring.asc` alone, gpgv
+      failing on any signature it cannot check, and every signature must
+      be GOODSIG with VALIDSIG of a primary key of that file: gpgv exits
+      with 0 for a signature of an expired or revoked key (EXPKEYSIG,
+      REVKEYSIG), which would let an exposed subkey through; every file in dists/ must be listed in the
+      signed Release with size and SHA256; every package of the pool must be
+      in the signed Packages with size and SHA256, nothing unlisted may be
+      there, and nothing listed may be missing. Only the first release (no
+      gh-pages and no earlier tag v*, in the clone of Gitea, which an attacker
+      on GitHub cannot change, nor on GitHub) may find an empty
+      repository; an empty one after earlier releases stops the run, unless
+      `-E DIR` starts it anew with trusted copies of the earlier packages
+      (after an exposed key). The package of every earlier tag must be in
+      the pool, so that rolling gh-pages back to an older signed state is
+      found too. main and the tag are pushed with --atomic, and the commit
+      must be on main. `check_tree()` is that check without
+      the signature, for the test; the command has no way around the
+      signature.
+    - The key: the maintainer's, never made by a script; KEY_ID is its
+      fingerprint and must be the key of
+      `packaging/lotse-archive-keyring.asc` (a placeholder until the
+      maintainer puts the key there). A signing subkey without passphrase
+      for the workflow, the primary key offline. `-K OLD_KEY_FILE` checks
+      the published repository with the earlier key once, after a planned
+      change of key. docs/RELEASING.md has the steps, the secrets, making,
+      extending and replacing the key, and what users must do then.
+    - gpgv does not read an armored keyring; the scripts dearmor the key
+      first (Python in check-pool.py, `gpg --dearmor` in release.sh).
+    - The check of internal names (`scripts/check-public.sh`) runs in the CI
+      workflow on every push with the secret `INTERNAL_PATTERNS` and in
+      every release; a hit, or a missing list, makes the run red.

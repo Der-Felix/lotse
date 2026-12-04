@@ -3,16 +3,14 @@
 All notable changes to Lotse are documented in this file. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-No version has been published yet. Version 1.0.0 is built as a package from
-the branch m4-complete, version 1.1.0 from the branch m5-design and versions
-1.2.0 and 1.2.1 from the branch m6-layout; none has been tagged or uploaded.
+The versions up to 1.2.1 were built as packages before the source was
+published; none of them was uploaded.
 
 ## [Unreleased]
 
 ## [1.2.1] - 2026-12-03
 
-Correction round on the branch m6-layout, after a test under KDE Plasma with
-Breeze.
+Correction round after a test under KDE Plasma with Breeze.
 
 ### Fixed
 
@@ -35,7 +33,7 @@ Breeze.
 
 ## [1.2.0] - 2026-12-02
 
-Layout round on the branch m6-layout: the window is laid out after the model
+Layout round: the window is laid out after the model
 of MobaXterm, with Lotse's own colors, fonts and symbols.
 
 ### Changed
@@ -88,7 +86,7 @@ of MobaXterm, with Lotse's own colors, fonts and symbols.
 
 ## [1.1.0] - 2026-12-02
 
-Design round on the branch m5-design: no new protocols, only the surface.
+Design round: no new protocols, only the surface.
 
 ### Changed
 

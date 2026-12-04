@@ -1,0 +1,106 @@
+# Every push to the private Gitea: build, tests, lintian, the site, and the
+# search for what must not be published. A hit of that search makes the run
+# red. Runs in debian:trixie with the Rust of Debian; no action from another
+# server is used (the source is fetched with git).
+#
+# Secrets: INTERNAL_PATTERNS, the list of internal names for
+# scripts/check-public.sh (one extended regular expression per line). Without
+# it the search fails, and so does the run. See docs/RELEASING.md.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+
+jobs:
+  linux:
+    name: Debian trixie
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            appstream cargo debhelper desktop-file-utils freerdp3-dev gettext \
+            libadwaita-1-dev libgtk-4-dev libsecret-1-dev libvncserver-dev libvte-2.91-gtk4-dev \
+            libwinpr3-dev libgio-2.0-dev-bin meson ninja-build pkgconf rustc \
+            rustfmt rust-clippy libstd-rust-dev-wasm32 \
+            build-essential dpkg-dev fakeroot lintian python3 python3-markdown \
+            git ca-certificates apt-utils gnupg gpgv xz-utils debian-archive-keyring \
+            xvfb xauth dbus dbus-daemon gnome-keyring openssh-client openssh-server \
+            openssh-sftp-server openssl iproute2 procps winpr3-utils \
+            freerdp3-shadow-x11 x11-xserver-utils adwaita-icon-theme breeze-icon-theme \
+            librsvg2-common fonts-dejavu-core libgl1-mesa-dri
+          rustc --version | grep -F 'rustc 1.85.'
+
+      # The UI tests start an sshd for the calling user and are written for
+      # an ordinary user, so everything below runs as one ("as-ci").
+      - name: Create the build user
+        run: |
+          useradd --create-home --shell /bin/sh ci
+          printf '%s\n' '#!/bin/sh' 'exec runuser -u ci -- env HOME=/home/ci "$@"' > /usr/local/bin/as-ci
+          chmod 755 /usr/local/bin/as-ci
+
+      # The token of the run in the environment of git, not on its command
+      # line.
+      - name: Fetch the source
+        env:
+          SERVER: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Exported here, so that runuser passes it on and it is on no
+          # command line.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER/.extraheader"
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w 0)"
+          export GIT_CONFIG_VALUE_0
+          unset TOKEN
+          as-ci git clone --quiet "$SERVER/$REPOSITORY.git" /home/ci/lotse
+          as-ci git -C /home/ci/lotse checkout --quiet --detach "$SHA"
+
+      - name: Search for internal names
+        env:
+          LOTSE_INTERNAL_PATTERNS: ${{ secrets.INTERNAL_PATTERNS }}
+        run: cd /home/ci/lotse && as-ci scripts/check-public.sh
+
+      - name: cargo fmt
+        run: cd /home/ci/lotse && as-ci cargo fmt --all --check
+
+      - name: cargo clippy
+        run: cd /home/ci/lotse && as-ci cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: cargo build
+        run: cd /home/ci/lotse && as-ci cargo build --locked
+
+      - name: cargo test
+        run: cd /home/ci/lotse && as-ci cargo test --locked --workspace
+
+      - name: UI tests
+        run: cd /home/ci/lotse && as-ci scripts/ui-test.sh
+
+      - name: Core check for wasm32
+        run: cd /home/ci/lotse && as-ci cargo check --locked -p lotse-core --target wasm32-unknown-unknown
+
+      - name: Repository tests
+        run: cd /home/ci/lotse && as-ci python3 scripts/check-pool-test.py
+
+      - name: Documentation site
+        run: cd /home/ci/lotse && as-ci python3 scripts/build-site.py /home/ci/site
+
+      # vendor/ is not in git. The script also regenerates debian/copyright,
+      # which has to be the committed one.
+      - name: Vendor the crates
+        run: |
+          cd /home/ci/lotse
+          as-ci scripts/vendor.sh
+          as-ci git diff --exit-code -- debian/copyright
+
+      - name: Build the package
+        run: cd /home/ci/lotse && as-ci dpkg-buildpackage -us -uc -b
+
+      - name: lintian
+        run: cd /home/ci/lotse && as-ci sh -c 'lintian --fail-on error,warning --info ../lotse_*.changes'

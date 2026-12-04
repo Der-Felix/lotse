@@ -92,7 +92,7 @@ if [ -s "$work/err" ]; then
     exit 2
 fi
 home=$(printf '%s\n' "$home" |
-    grep -vE '(/home/|/Users/|[Cc]:\\+Users\\+)(me|admin|demo|ci|user|meier|Public)$' |
+    grep -vE '(/home/|/Users/|[Cc]:\\+Users\\+)(me|admin|demo|ci|signer|user|meier|Public)$' |
     sed '/^$/d' || true)
 if [ -n "$home" ]; then
     printf '%s\n' "$home" | sed 's/^/home: /'

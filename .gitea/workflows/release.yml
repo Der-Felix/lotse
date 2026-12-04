@@ -1,0 +1,128 @@
+# A tag v* in the private Gitea makes the release: scripts/release.sh builds
+# and tests the package in debian:trixie, checks the APT repository that is
+# published on the branch gh-pages of GitHub, adds the new package to it,
+# signs it, builds the documentation site and publishes all of it on GitHub
+# (main and the tag, gh-pages, the GitHub Release). docs/RELEASING.md has
+# the details. No action from another server is used.
+#
+# Secrets:
+#   APT_SIGNING_KEY    the secret signing key, armored (gpg --armor
+#                      --export-secret-subkeys), without passphrase; loaded
+#                      for the one step that signs, as a user of its own,
+#                      into a folder on tmpfs that is deleted after the step,
+#                      never written to a log
+#   GH_PUBLISH_TOKEN   a GitHub token that may write the contents and the
+#                      workflows of Der-Felix/lotse
+#   INTERNAL_PATTERNS  the list of internal names for scripts/check-public.sh
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            appstream cargo debhelper desktop-file-utils freerdp3-dev gettext \
+            libadwaita-1-dev libgtk-4-dev libsecret-1-dev libvncserver-dev libvte-2.91-gtk4-dev \
+            libwinpr3-dev libgio-2.0-dev-bin meson ninja-build pkgconf rustc \
+            build-essential dpkg-dev fakeroot lintian python3 python3-markdown \
+            git ca-certificates apt-utils gnupg gpgv xz-utils debian-archive-keyring \
+            xvfb xauth dbus dbus-daemon gnome-keyring openssh-client openssh-server \
+            openssh-sftp-server openssl iproute2 procps winpr3-utils \
+            freerdp3-shadow-x11 x11-xserver-utils adwaita-icon-theme breeze-icon-theme \
+            librsvg2-common fonts-dejavu-core libgl1-mesa-dri
+          rustc --version | grep -F 'rustc 1.85.'
+
+      - name: Create the build user
+        run: |
+          useradd --create-home --shell /bin/sh ci
+          printf '%s\n' '#!/bin/sh' 'exec runuser -u ci -- env HOME=/home/ci "$@"' > /usr/local/bin/as-ci
+          chmod 755 /usr/local/bin/as-ci
+
+      - name: Fetch the source
+        env:
+          SERVER: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Exported here, so that runuser passes it on and it is on no
+          # command line.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER/.extraheader"
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w 0)"
+          export GIT_CONFIG_VALUE_0
+          unset TOKEN
+          as-ci git clone --quiet "$SERVER/$REPOSITORY.git" /home/ci/lotse
+          as-ci git -C /home/ci/lotse checkout --quiet --detach "$SHA"
+
+      # No key in this step: package, lintian, all tests (the window under
+      # Xvfb, no display needed).
+      - name: Build and test
+        env:
+          LOTSE_INTERNAL_PATTERNS: ${{ secrets.INTERNAL_PATTERNS }}
+        run: cd /home/ci/lotse && as-ci scripts/release.sh -B - /home/ci/run-build
+
+      # Signing and publishing run as another user than the build, from a
+      # clone of their own: what the build ran (build.rs of the crates, the
+      # tests) cannot read the key or the token, not even from a process
+      # left behind. The key lives in this step only, in a folder on tmpfs
+      # that is deleted on every way out of the step; nothing here prints
+      # it, and the variables are removed before release.sh starts.
+      - name: Sign and publish
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
+          LOTSE_INTERNAL_PATTERNS: ${{ secrets.INTERNAL_PATTERNS }}
+          SERVER: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          # The secrets into variables of this shell, not of its children.
+          signing_key=$APT_SIGNING_KEY publish_token=$GH_PUBLISH_TOKEN run_token=$TOKEN
+          unset APT_SIGNING_KEY GH_PUBLISH_TOKEN TOKEN
+          useradd --create-home --shell /bin/sh signer
+          chmod 700 /home/signer
+          as_signer() { runuser -u signer -- env HOME=/home/signer "$@"; }
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER/.extraheader"
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$run_token" | base64 -w 0)"
+          export GIT_CONFIG_VALUE_0
+          as_signer git clone --quiet "$SERVER/$REPOSITORY.git" /home/signer/lotse
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+          as_signer git -C /home/signer/lotse checkout --quiet --detach "$SHA"
+          as_signer git -C /home/signer/lotse branch --quiet --force main origin/main
+          # Plain files only from what the build user could write.
+          mkdir /home/signer/build
+          find /home/ci/run-build/build -maxdepth 1 -type f -exec cp -- {} /home/signer/build/ \;
+          chown -R signer: /home/signer/build
+          home=$(as_signer mktemp -d /dev/shm/gnupg.XXXXXXXX)
+          cleanup() {
+            as_signer env GNUPGHOME="$home" gpgconf --kill all >/dev/null 2>&1 || true
+            rm -rf "$home"
+          }
+          trap cleanup EXIT
+          [ -n "$signing_key" ] || { echo "the secret APT_SIGNING_KEY is empty"; exit 1; }
+          printf '%s\n' "$signing_key" |
+            as_signer env -u LOTSE_INTERNAL_PATTERNS \
+              GNUPGHOME="$home" gpg --batch --quiet --import >/dev/null 2>&1 ||
+            { echo "APT_SIGNING_KEY could not be imported"; exit 1; }
+          signing_key=
+          key=$(as_signer env GNUPGHOME="$home" gpg --batch --with-colons --list-secret-keys |
+            awk -F: '$1 == "sec" { primary = 1; next } $1 == "fpr" && primary { print $10; exit }')
+          [ -n "$key" ] || { echo "APT_SIGNING_KEY holds no secret key"; exit 1; }
+          cd /home/signer/lotse
+          # Exported for this one command, so that it is on no command line;
+          # release.sh takes it out of its environment at once.
+          export GH_PUBLISH_TOKEN="$publish_token" GNUPGHOME="$home"
+          as_signer scripts/release.sh -d /home/signer/build -T -P "$key" /home/signer/run

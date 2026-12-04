@@ -123,54 +123,54 @@ versions in sid.
 
 ## Release
 
-    scripts/release.sh KEY_ID OUT_DIR             # builds the package
-    scripts/release.sh -d ../lotse_1.2.1-1_amd64.deb KEY_ID OUT_DIR
-    scripts/release.sh -n -d FILE.deb KEY_ID OUT_DIR   # dry run, signs nothing
+A release is made by the workflow `.gitea/workflows/release.yml` when a tag
+`v*` is pushed to the private Gitea, or by hand with `scripts/release.sh`;
+both do the same. docs/RELEASING.md has the steps, the secrets and the
+signing key. In short:
 
-The script reads the version from `debian/changelog` and stops if `Cargo.toml`,
-`meson.build` or the newest `<release>` in the metainfo disagree, or if the changelog
-says UNRELEASED. It writes the .deb, `SHA256SUMS` and the detached armored signature
-`SHA256SUMS.asc` (`gpg --local-user KEY_ID --armor --detach-sign`) into OUT_DIR and
-verifies both. To check a download:
+    scripts/release.sh -u - WORK_DIR          # dry run, signs and publishes nothing
+    scripts/release.sh KEY_FPR WORK_DIR       # signed, stops before publishing
+    scripts/release.sh -P KEY_FPR WORK_DIR    # signed and published on GitHub
 
-    gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum -c SHA256SUMS
+It builds the package from the commit of the tag, runs lintian and the
+tests, checks the APT repository published on gh-pages
+(`scripts/check-pool.py`), adds the package to it and signs it
+(`scripts/apt-repo.sh`), builds the site (`scripts/build-site.py`) and
+prepares the GitHub Release: the .deb, the -dbgsym package, `SHA256SUMS`
+and `SHA256SUMS.asc`. To check a download:
 
-The signing key is the user's. No script creates a key, and no private key belongs
-in the repository; both scripts stop if KEY_ID has no secret key in the gpg keyring.
+    gpg --dearmor < lotse-archive-keyring.asc > lotse-key.gpg
+    gpgv --keyring ./lotse-key.gpg SHA256SUMS.asc SHA256SUMS
+    sha256sum -c --ignore-missing SHA256SUMS
 
-Tested on 2026-12-01: argument checks, the stop without a key, version check, and
-the dry run with an existing .deb. Not tested: the signature and its verification
-(no key exists here), and the path that builds the package from the script.
+The signing key is the maintainer's. No script creates a key, and no private
+key belongs in the repository; the public key is
+`packaging/lotse-archive-keyring.asc`, and every signing step stops if the
+secret key at hand is not that key.
 
 ## APT repository
 
-    scripts/apt-repo.sh [-c trixie] [-u https://example.org/apt] REPO_DIR KEY_ID FILE...
+    scripts/apt-repo.sh [-c trixie] [-u] REPO_DIR KEY_FILE KEY_FPR [DEB...]
 
-FILE is a .deb or a .changes. The script creates `REPO_DIR/conf/distributions` on
-first use (`SignWith:` the full fingerprint of KEY_ID), adds the files with reprepro,
-exports the public key as `lotse-archive-keyring.gpg` and `.asc`, and writes
-`lotse.sources` in DEB822 format:
+The repository is made with apt-ftparchive (apt-utils) and holds no state
+of its own: `dists/trixie/` is made anew each time from every package in
+`pool/`, so the packages of earlier releases stay as long as they stay in
+the pool, and a package that is there already is never replaced. Release
+lists SHA256 only; InRelease and Release.gpg are signed with the key of
+KEY_FILE and checked with it alone (`scripts/check-pool.py`). REPO_DIR also
+gets `lotse-archive-keyring.asc` and `lotse.sources`:
 
     Types: deb
-    URIs: <-u, default file://REPO_DIR>
+    URIs: https://der-felix.github.io/lotse/apt
     Suites: trixie
     Components: main
-    Signed-By: /usr/share/keyrings/lotse-archive-keyring.gpg
+    Architectures: amd64
+    Signed-By: /etc/apt/keyrings/lotse-archive-keyring.asc
 
-The key is referred to by path and not embedded; the reasons are at the head of the
-script. On a client: copy the keyring to `/usr/share/keyrings/`, `lotse.sources` to
-`/etc/apt/sources.list.d/`, then `apt update`. Publish `dists/`, `pool/`, the two
-keyring files and `lotse.sources`; `conf/` and `db/` are only needed for updates.
-An existing repository is never switched to another key silently: if `SignWith`
-differs from KEY_ID, the script stops.
-
-**This script has never run to the end.** reprepro is not installed on the
-development host (package `reprepro`). Tested were only `sh -n`, checkbashisms, the
-argument checks, the message about the missing package and, with a stand-in for
-reprepro, the stop when the key is missing. To check on first real use: that
-`reprepro include` accepts the unsigned .changes of a `-us -uc -b` build together
-with its .buildinfo and the -dbgsym package (trixie has reprepro 5.3.2), and that
-`apt update` accepts the result.
+On GitHub Pages the repository is below `/apt/`, next to the site.
+`scripts/check-pool-test.py` builds a repository from two test packages
+with `-u`, lets apt read it (as a simulation, without root), and checks that
+changes are found, a swapped package first.
 
 ## Documentation site
 
@@ -214,6 +214,7 @@ build yet: `core/src/files/` has no implementation there and stops with a
    `initial-upload-closes-no-bugs` for 0.1.0-1; since 1.0.0-1 sits on top it
    no longer does, but the upload to Debian would still be the first one, so
    the changelog will have to be collapsed into one entry with the Closes.
-4. Signing key: which key signs releases and the repository, and under which
-   address the repository is published (`-u`).
+4. Signing key: the maintainer makes it and puts its public part into
+   `packaging/lotse-archive-keyring.asc` (docs/RELEASING.md). The repository
+   is published at https://der-felix.github.io/lotse/apt.
 5. forky/sid: which of the ways in "Building against system crates" is wanted.

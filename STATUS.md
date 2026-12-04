@@ -19,6 +19,49 @@ repository and the releases as step 46 builds them (older versions kept,
 the key in /etc/apt/keyrings/, debug symbols and a signed SHA256SUMS in
 each release); until the first release neither exists, and the pages say so.
 
+Step 46: decision 289, docs/RELEASING.md. Release by `.gitea/workflows/release.yml`
+on a tag v*, or by hand with `scripts/release.sh`; CI on every push by
+`.gitea/workflows/ci.yml` with the search for internal names.
+
+Checked on the Dev-VM:
+- `scripts/check-pool-test.py`: a repository from two test packages made by
+  `scripts/apt-repo.sh -u` (the older version stays), apt reading it
+  (update, both versions seen, install simulated, without root), a
+  published package never replaced, and found: a swapped package, a
+  package and another file in the pool that no Packages lists, a missing
+  package, a package that grew, a changed Packages, a file in dists/ that
+  Release does not list, a symbolic link, Packages changed with its
+  compressed forms removed; an empty repository passes, a pool without a
+  signed index does not. Signatures with Debian's own InRelease and
+  keyring: good; refused with another key, with one of its three keys
+  missing, and with the signed text changed; an armored key works.
+- `scripts/release.sh -u -T` against a local repository standing in for
+  GitHub: package built from the commit (with the package's own tests),
+  lintian without findings, the first release with no gh-pages, the site,
+  the unsigned repository, the release files (both packages, SHA256SUMS,
+  notes), the commit for gh-pages; nothing pushed. A second run against
+  that unsigned gh-pages stopped at the check, as it must. Further stops,
+  each against a local repository: gh-pages there but apt/ empty; no
+  gh-pages but an earlier tag v1.0.0 on the stand-in for GitHub; the same
+  with the tag only in the local clone (as the clone of Gitea would have
+  it); a symbolic link in gh-pages. Not tried: `-E` itself, and an earlier
+  tag whose package is missing from a signed pool (that needs a key).
+- The judgement of gpgv's status lines: a signature of an expired or
+  revoked key, an expired signature, a primary key that is not the one, a
+  second signature that cannot be checked, a bad one, none at all: each
+  refused (made-up status lines, as no key could be made for them). The
+  fingerprints read from a key file agree with gpg for Debian's keyrings.
+- The folder of the repository: another file beside dists/ and pool/,
+  another distribution, pool/ as a symbolic link: each found.
+- The workflows parse as YAML.
+
+Not tested (cannot be from here): a signature with the real key (no key
+was made, not even a throwaway one), signing in apt-repo.sh and
+release.sh, the workflows in the Gitea runner (the fetch with the token of
+the run, `runuser`, the secrets), the pushes to GitHub, the GitHub Release
+through the API (`scripts/github-release.py` never ran), GitHub Pages, and
+`apt update` against the published repository.
+
 ## Correction round 1.2.1 (branch m6-layout)
 
 Findings of the user's window test under KDE Plasma (Wayland, Breeze);
