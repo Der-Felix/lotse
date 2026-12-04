@@ -21,6 +21,14 @@ published; none of them was uploaded.
 - Tunnels may listen on all addresses (`bind-all`), have a name, and start
   with Lotse (`on-start`); notes for ports below 1024 and ports in use, with
   the program that holds them.
+- Help in the program: "Documentation" (F1) first in the menu "Help"; every
+  dialog has a sentence about what it is for and a "?" for its page of the
+  documentation; settings such as jump hosts, the agent, X11, the gateway,
+  the shared connection, following the terminal folder, listening on all
+  addresses and recording have an "i" with a short explanation; empty
+  lists say what to do next.
+- The package installs the documentation pages in
+  `/usr/share/doc/lotse/html`; building it needs `python3-markdown`.
 
 ### Changed
 - Forwardings in the ssh file of a session are shown in the tab "Network"

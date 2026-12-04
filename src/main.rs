@@ -9,6 +9,7 @@ mod forwards;
 mod ftp;
 mod ftp_tab;
 mod gateway_link;
+mod help;
 mod helpers;
 mod home;
 mod i18n;

@@ -128,6 +128,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `main.rs` | Entry: worker, telnet or serial line, askpass helper, or application. |
 | `window.rs` | Main window: quick connect, tabs, status bar, actions. |
 | `toolbar.rs` | Title bar, toolbar (large or compact), its menus, the table of keyboard shortcuts, the dialogs of "Help". |
+| `help.rs` | The documentation in the browser (installed pages, else the website), the "?" of the dialogs, the "i" of settings and the sentence at the top of a dialog. |
 | `sidebar.rs` | Session tree widget. |
 | `stations.rs` | The ordered list of SSH stations in the session dialog: jump hosts, the gateway of RDP and VNC (decision 290). |
 | `rail.rs` | Rail of vertical tabs (Sessions, Tools, Sftp) with the double arrow, a widget that turns its child by a quarter, the list of the tab Tools. |

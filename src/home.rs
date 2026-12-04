@@ -79,7 +79,9 @@ impl Home {
             .build();
         let empty = widgets::empty_state(
             crate::icons::RECENT,
-            &gettext("Sessions that you open appear here."),
+            &gettext(
+                "Sessions that you open appear here. Open one from the session tree, or connect above.",
+            ),
         );
         let recent = gtk::Stack::new();
         recent.set_vhomogeneous(false);

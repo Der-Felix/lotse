@@ -45,6 +45,10 @@ pub const GO_DOWN: &str = own!("go-down-symbolic");
 pub const GO_NEXT: &str = own!("go-next-symbolic");
 pub const GO_PREVIOUS: &str = own!("go-previous-symbolic");
 pub const HOME: &str = own!("go-home-symbolic");
+/// A note that explains: a ring with an i.
+pub const INFO: &str = own!("help-about-symbolic");
+/// The documentation: a ring with a question mark.
+pub const HELP: &str = own!("help-browser-symbolic");
 pub const KEYBOARD: &str = own!("input-keyboard-symbolic");
 pub const ADD: &str = own!("list-add-symbolic");
 pub const REMOVE: &str = own!("list-remove-symbolic");
@@ -133,6 +137,8 @@ pub const ALL: &[&str] = &[
     GO_NEXT,
     GO_PREVIOUS,
     HOME,
+    INFO,
+    HELP,
     KEYBOARD,
     ADD,
     REMOVE,

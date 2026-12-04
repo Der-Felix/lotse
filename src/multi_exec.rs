@@ -100,6 +100,7 @@ impl Chooser {
             list.append(&check);
             checks.push(check);
         }
+        list.append(&crate::help::link(crate::help::MULTIEXEC));
         dialog.set_extra_child(Some(&list));
         dialog.add_response("cancel", &gettext("_Cancel"));
         dialog.add_response("start", &gettext("_Start MultiExec"));

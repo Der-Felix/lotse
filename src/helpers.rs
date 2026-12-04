@@ -532,6 +532,7 @@ impl KeyDialog {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&list);
         content.append(&problem);
+        content.append(&crate::help::link(crate::help::TOOLS));
         let dialog = adw::AlertDialog::builder()
             .heading(gettext("Generate SSH Key"))
             .body(gettext(

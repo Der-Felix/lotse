@@ -36,6 +36,7 @@ pub enum Trust {
 pub fn certificate(
     question: &Certificate,
     known: &Known,
+    help: crate::help::Topic,
     answer: impl FnOnce(Trust) + 'static,
 ) -> adw::AlertDialog {
     let host = question.host.replace(char::is_control, " ");
@@ -75,6 +76,7 @@ pub fn certificate(
     let dialog = adw::AlertDialog::builder()
         .heading(heading)
         .body(body)
+        .extra_child(&crate::help::link(help))
         .build();
     dialog.add_response("no", &gettext("_Cancel"));
     dialog.add_response("once", &gettext("Connect _Once"));
@@ -124,6 +126,7 @@ pub fn login(
     domain: Option<&str>,
     failed: bool,
     can_save: bool,
+    help: crate::help::Topic,
     answer: impl FnOnce(Option<Login>) + 'static,
 ) -> adw::AlertDialog {
     let needs_user = user.is_some();
@@ -154,6 +157,9 @@ pub fn login(
     list.append(&domain_row);
     list.append(&password_row);
     list.append(&save_row);
+    let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    extra.append(&list);
+    extra.append(&crate::help::link(help));
     let body = if failed {
         gettext("The server refused the last login. Password for {place}:")
     } else {
@@ -162,7 +168,7 @@ pub fn login(
     let dialog = adw::AlertDialog::builder()
         .heading(gettext("Log In"))
         .body(body.replace("{place}", place))
-        .extra_child(&list)
+        .extra_child(&extra)
         .build();
     dialog.add_response("cancel", &gettext("_Cancel"));
     dialog.add_response("login", &gettext("_Log In"));

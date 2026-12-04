@@ -18,9 +18,8 @@ Where things are:
 
 On the Dev-VM, besides the build dependencies of the package (debian/control):
 `lintian`, `apt-utils` (apt-ftparchive), `gnupg`, `gpgv`, `xz-utils`,
-`git`, and `python3-markdown` of trixie for the site. python3-markdown is a
-tool of the release only, not a dependency of the package, and not in
-debian/control. The tests need what docs/site/contributing.md names (xvfb,
+`git`. `python3-markdown` of trixie builds the site and, since 1.4.0, the
+pages in the package; it is a build dependency in debian/control. The tests need what docs/site/contributing.md names (xvfb,
 openssh-server, breeze-icon-theme, ...). The workflow installs all of them
 in its container.
 

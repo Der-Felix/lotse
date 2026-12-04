@@ -166,6 +166,31 @@ fn beside(field: &impl IsA<gtk::Widget>, after: &impl IsA<gtk::Widget>, joined: 
     line
 }
 
+/// A field with its "i" after it, shown and hidden with the field.
+fn with_info(field: &impl IsA<gtk::Widget>, name: &str, text: &str) -> gtk::Box {
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    line.append(field);
+    let info = crate::help::info(name, text);
+    info.set_valign(gtk::Align::Start);
+    line.append(&info);
+    field
+        .bind_property("visible", &line, "visible")
+        .sync_create()
+        .build();
+    line
+}
+
+/// A field with its "i" after it and its note below, which the screen
+/// reader reads with the field.
+fn noted(field: &impl IsA<gtk::Widget>, name: &str, info: &str, text: &str) -> gtk::Box {
+    let note = note(text);
+    let line = beside(&with_info(field, name, info), &note, false);
+    field
+        .as_ref()
+        .update_relation(&[gtk::accessible::Relation::DescribedBy(&[note.upcast_ref()])]);
+    line
+}
+
 /// A forwarding could not become a tunnel of Lotse: why, and where it is.
 fn say_not_kept(parent: Option<gtk::Window>, tunnel: &Tunnel, reason: &str, removed: bool) {
     let text = match removed {
@@ -650,6 +675,7 @@ impl NewSessionDialog {
 
     /// Puts the parts together: tiles, basic settings, tabs, buttons.
     fn lay_out(this: Rc<Self>, header: &adw::HeaderBar) -> Rc<Self> {
+        header.pack_end(&crate::help::button(crate::help::SESSION));
         let tiles = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(6)
@@ -790,17 +816,31 @@ impl NewSessionDialog {
             gettext("Command at login"),
             this.command.upcast_ref(),
         );
-        add(&advanced, gettext("Forward X11"), this.x11.upcast_ref());
+        add_beside(
+            &advanced,
+            gettext("Forward X11"),
+            this.x11.upcast_ref(),
+            with_info(
+                &this.x11,
+                &gettext("Forward X11"),
+                &gettext(
+                    "Programs that run on the server show their windows on this computer (ssh -X). That needs XWayland or an X server here.",
+                ),
+            ),
+        );
         // What a switch means stays in sight, the warning about the agent
         // above all.
         add_beside(
             &advanced,
             gettext("Forward the agent"),
             this.agent.upcast_ref(),
-            beside(
+            noted(
                 &this.agent,
-                &note(&gettext("Only for servers that you trust")),
-                false,
+                &gettext("Forward the agent"),
+                &gettext(
+                    "The server may use the keys of your SSH agent to log in further (ssh -A); the keys do not leave this computer. Whoever controls the server can use them while you are connected.",
+                ),
+                &gettext("Only for servers that you trust"),
             ),
         );
         add_beside(
@@ -817,20 +857,26 @@ impl NewSessionDialog {
             &advanced,
             gettext("Follow terminal folder"),
             this.follow_folder.upcast_ref(),
-            beside(
+            noted(
                 &this.follow_folder,
-                &note(&gettext("Needs the shell integration of the server")),
-                false,
+                &gettext("Follow terminal folder"),
+                &gettext(
+                    "The file browser goes along to the folder that the shell of the terminal is in. The shell on the server has to report it (OSC 7); the file browser says how to turn that on.",
+                ),
+                &gettext("Needs the shell integration of the server"),
             ),
         );
         add_beside(
             &advanced,
             gettext("Server load"),
             this.server_load.upcast_ref(),
-            beside(
+            noted(
                 &this.server_load,
-                &note(&gettext("Reads /proc and df over the shared connection")),
-                false,
+                &gettext("Server load"),
+                &gettext(
+                    "Lotse logs in to a server once and uses that connection for all tabs, the file browser, tunnels and the server load (ssh ControlMaster). It ends when nothing uses it any more.",
+                ),
+                &gettext("Reads /proc and df over the shared connection"),
             ),
         );
         add(&advanced, gettext("Clipboard"), this.clipboard.upcast_ref());
@@ -853,7 +899,13 @@ impl NewSessionDialog {
             &terminal,
             gettext("Record into folder"),
             this.record_to.upcast_ref(),
-            beside(&this.record_to, &this.record_choose, true),
+            with_info(
+                &beside(&this.record_to, &this.record_choose, true),
+                &gettext("Record into folder"),
+                &gettext(
+                    "What the terminals of this session show is written into a new plain text file in this folder, from the start of each tab. Keep the folder where only you can read it.",
+                ),
+            ),
         );
         terminal.add_wide(None, &this.recording_note);
 
@@ -878,8 +930,22 @@ impl NewSessionDialog {
             this.tunnels.widget().append(&later);
         }
         let network = Form::new(&labels, &fields);
-        network.add_wide(Some(&gettext("SSH gateway, in order")), &this.gateway.root);
-        network.add_wide(Some(&gettext("Jump hosts, in order")), &this.jumps.root);
+        network.add_wide(
+            Some(&gettext("SSH gateway, in order")),
+            &with_info(
+                &this.gateway.root,
+                &gettext("SSH gateway, in order"),
+                &gettext("For RDP and VNC: the desktop is reached through these SSH stations, one after the other; Lotse leads a port of this computer through them to it."),
+            ),
+        );
+        network.add_wide(
+            Some(&gettext("Jump hosts, in order")),
+            &with_info(
+                &this.jumps.root,
+                &gettext("Jump hosts, in order"),
+                &gettext("ssh reaches the server through these hosts, one after the other (ProxyJump, ssh -J). You log in to each of them; the last one connects to the server."),
+            ),
+        );
         network.add_wide(Some(&gettext("ProxyCommand, set by hand")), &this.proxy);
         network.add_wide(Some(&gettext("Tunnels")), this.tunnels.widget());
         network.add_wide(Some(&gettext("ssh forwardings")), &this.forwarding);
@@ -949,6 +1015,9 @@ impl NewSessionDialog {
             .spacing(12)
             .css_classes(["session-dialog"])
             .build();
+        content.append(&crate::help::intro(&gettext(
+            "A session keeps how to reach a computer and how to show it. A new SSH session becomes a host of ssh in ~/.ssh/lotse_config.d/, so that ssh in any terminal knows it too.",
+        )));
         content.append(&tiles);
         content.append(&this.config_note);
         content.append(&basic);
@@ -2104,7 +2173,10 @@ pub fn config_question(
         .heading(gettext("Change the SSH Configuration?"))
         .body(printable(&body.join("\n\n")))
         .build();
-    dialog.set_extra_child(Some(&lines_view(&text)));
+    let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    extra.append(&lines_view(&text));
+    extra.append(&crate::help::link(crate::help::SSH_CONFIG));
+    dialog.set_extra_child(Some(&extra));
     dialog.add_response("cancel", &gettext("_Cancel"));
     dialog.add_response("write", &gettext("_Write"));
     dialog.set_response_appearance("write", adw::ResponseAppearance::Suggested);
@@ -2139,6 +2211,7 @@ pub fn include_question(include: &Include) -> adw::AlertDialog {
         let dialog = adw::AlertDialog::builder()
             .heading(gettext("Change the SSH Configuration?"))
             .body(body)
+            .extra_child(&crate::help::link(crate::help::INCLUDE))
             .build();
         dialog.add_response("cancel", &gettext("_Cancel"));
         dialog.add_response("add", &gettext("_Add Line"));

@@ -26,7 +26,17 @@ folders and 127.0.0.1; the dialogs show example values (web1.example.com,
 - Lists (session tree, files, transfers, suggestions) share one row: 26 px,
   padding 0 6 px, radius 4 px, hover #262a32, selection #2b3340. Whatever
   has the keyboard shows a 2 px accent frame (`:focus-visible`).
-- An empty list shows a symbol and one sentence, never a blank area.
+- An empty list shows a symbol and one sentence, never a blank area; the
+  sentence says what the next step is, and where there is one, its button
+  is there (the empty session tree: "New session", "Import from
+  MobaXterm...", "Show hosts from ~/.ssh/config").
+- A dialog begins with one sentence about what it is for (`dialog-intro`,
+  text color) and has a "?" as the last flat button of its header, which
+  opens its page of the documentation; a question (AlertDialog) has no
+  header and shows the word "Documentation" as a flat button below its
+  content instead. A setting whose meaning is not plain has an "i" after it
+  (`info-button`): a flat button with a popover of one or two sentences,
+  which the keyboard reaches as well, unlike a tooltip.
 - Use the system UI font and the system monospace font. Do not bundle fonts.
 - All styling in one GtkCssProvider stylesheet (data/style.css), no inline colors in Rust.
 

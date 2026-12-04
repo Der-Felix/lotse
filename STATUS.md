@@ -48,6 +48,18 @@ failed), the tests of gateways and ways of jump hosts, no process of a
 login left after its tab closed. Not checked: a password asked while the
 tab closes; macOS and Windows, where the command stays as it is.
 
+Step 52: decision 297. "Documentation" (F1) first in "Help"; a sentence and
+a "?" in every dialog (the word "Documentation" in a question), which opens
+the page from /usr/share/doc/lotse/html or else the website; an "i" with a
+short explanation after X11, agent, folder following, server load (the
+shared connection), recording, gateway, jump hosts and listening on all
+addresses; empty lists with the next step. The package builds and installs
+the pages (python3-markdown). Checked: unit and UI tests as in decision 297,
+meson install of the pages. Not checked: a real browser, that a terminal
+keeps F1 (VTE takes the key; not sent in the tests), the package build (at
+the end of the round). Open for step 53: the page "Tunnels" still describes
+the tunnels before step 51 (the "?" of the tunnel dialogs leads there).
+
 ## Round 1.3.0 (steps 47 to 50)
 
 Step 47: decision 290. Several jump hosts as an ordered list in the tab

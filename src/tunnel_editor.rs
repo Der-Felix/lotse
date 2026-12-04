@@ -412,7 +412,17 @@ impl TunnelEditor {
         );
         let name_label = label(&gettext("Name"));
         put(Some(&name_label), self.name.upcast_ref(), None);
-        put(None, self.bind_all.upcast_ref(), Some(&self.bind_note));
+        let bind_info = crate::help::info(
+            &self.bind_all.label().unwrap_or_default(),
+            &gettext(
+                "Off: only programs on the computer where the port is open reach it. On: other computers of the network reach it as well; for a port on the server, its sshd has to allow that (GatewayPorts).",
+            ),
+        );
+        put(
+            None,
+            line(&[self.bind_all.upcast_ref(), bind_info.upcast_ref()]).upcast_ref(),
+            Some(&self.bind_note),
+        );
         put(None, self.on_start.upcast_ref(), None);
         put(None, self.auto.upcast_ref(), None);
         let option_label = label(&gettext("ssh option"));
@@ -459,8 +469,10 @@ impl TunnelEditor {
             .propagate_natural_height(true)
             .child(&column)
             .build();
+        let header = adw::HeaderBar::new();
+        header.pack_end(&crate::help::button(crate::help::TUNNELS));
         let view = adw::ToolbarView::new();
-        view.add_top_bar(&adw::HeaderBar::new());
+        view.add_top_bar(&header);
         view.add_bottom_bar(&buttons);
         view.set_content(Some(&scroller));
         self.dialog.set_child(Some(&view));

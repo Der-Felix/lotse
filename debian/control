@@ -19,6 +19,8 @@ Build-Depends:
  meson (>= 1.0),
  ninja-build,
  pkgconf,
+ python3:any,
+ python3-markdown,
  rustc (>= 1.85),
 Standards-Version: 4.7.2
 Rules-Requires-Root: no

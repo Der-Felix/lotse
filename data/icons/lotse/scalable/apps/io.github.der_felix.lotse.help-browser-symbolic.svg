@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lotse, GPL-3.0-or-later. Drawn for Lotse: a ring with a question mark. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 3.75a2.5 2.5 0 0 0-2.5 2.5H7a1 1 0 1 1 1.6.8c-.85.62-1.35 1.1-1.35 2.2v.5h1.5v-.4c0-.5.2-.75.75-1.15A2.5 2.5 0 0 0 8 3.75zM8 10.75a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z" fill="#222222" fill-rule="evenodd"/>
+</svg>

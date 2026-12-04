@@ -3632,3 +3632,97 @@ Each entry: decision, alternatives, reason.
       data_without_a_tab` failed 3 times in 23 runs (decision 295). Its
       connection is started without a terminal, so no hangup reaches it.
 
+297. **Step 52: explanations in the program.**
+    - "Help" stays a menu (the answer to the plan); its first entry is
+      "Documentation" with F1, in the table of shortcuts as well. F1 is not
+      a shortcut of the application (GTK would take it before a terminal
+      sees it, against decision 12) but one of the window in the bubble
+      phase: a terminal, the image of RDP and VNC keep it for their
+      programs; elsewhere it opens the documentation. src/help.rs
+      opens a page: from the pages installed with the package if their
+      index.html is there (asked off the main thread), else from the
+      website, through `gtk::UriLauncher`; if no program opens it, a
+      question shows the address to copy. Where the pages are installed is
+      `Paths::docs`: LOTSE_DOCDIR, given by meson at build time, else
+      `/usr/share/doc/lotse/html`. In the tests no browser is started; the
+      address is kept and compared.
+    - A "?" at the end of the header of every dialog opens its page and
+      heading: session (session-types#the-new-session-dialog), tunnel
+      overview and tunnel editor (tunnels#tunnels), import (import), export
+      (import#import-and-export), terminal (first-steps#settings), keyboard
+      shortcuts (shortcuts). A question has no header: "Generate SSH Key"
+      (first-steps#tools), MultiExec (multiexec), the question before a
+      host of ~/.ssh/config is changed (session-types#editing-hosts-of-sshconfig),
+      the one before the Include line (session-types#the-one-change-to-sshconfig),
+      the certificate (session-types#certificates for RDP, #ftp-and-ftps for
+      FTP) and the login (session-types#passwords for RDP, #vnc, #ftp-and-ftps)
+      show the word "Documentation" as a flat button below their content.
+      The other questions (delete, open all, not turned into a tunnel, ...)
+      have no link: their text is the whole explanation. Neither has the
+      question of ssh for a tunnel, whose content the tests read as it is.
+      If the browser's choice of a program is closed, no error is shown.
+    - A sentence at the top: new for the session dialog, import, terminal
+      and the question of ssh for a tunnel ("A tunnel logs in without a
+      terminal, so Lotse asks here what ssh asks. The answer goes to ssh
+      only."); the note of the export became its intro; the tunnel
+      overview and editor have theirs from step 51. The key, MultiExec and
+      ~/.ssh/config questions said what they are for already.
+    - An "i" (a flat button with a popover, which the keyboard reaches; a
+      tooltip it would not; the screen reader calls it "About" and the name
+      of the setting) after: Forward X11, Forward the agent, Follow
+      terminal folder, Server load (it says what the shared connection is,
+      which has no setting of its own), Record into folder, SSH gateway,
+      Jump hosts, and "Listen on all addresses" of the tunnel editor.
+    - Empty states: the empty session tree offers "New session" and
+      "Import from MobaXterm..." besides "Show hosts from ~/.ssh/config"
+      (not for "No matches."); the start page and the export say the next
+      step. The empty tunnel list had it from step 51.
+    - Two symbols drawn for Lotse: a ring with an i (`help-about`) and one
+      with a question mark (`help-browser`).
+    - Package: the meson target `html` runs scripts/build-site.py into
+      share/doc/lotse/html (install tag `doc`) and leaves out `.nojekyll`.
+      New build dependencies, named in the plan: `python3-markdown` (trixie
+      main, 3.7) and `python3:any`; no crate. The CI installs
+      python3-markdown; README, installation, RELEASING, PORTING (`docs()`)
+      and the manpage (LOTSE_DOCDIR) say so.
+    - Tests, no assertion changed: unit tests in src/help.rs (the ids of
+      Python-Markdown's toc; every topic is a page of docs/site/pages.txt
+      with that heading, mutation probe: a wrong anchor fails; the
+      addresses); new UI test `dialogs_explain_themselves` (each dialog:
+      its topic, its sentence, its "?" opens the page with the anchor; the
+      seven "i" of the session dialog and the one of the editor with their
+      words; mutation probe: the export without its "?" fails); new
+      assertions in `toolbar_large_and_compact_and_window_buttons`
+      ("Documentation" first, F1, opens index.html), in
+      `tree_shows_sections_and_opens_hosts` (the first steps shown when
+      empty, hidden for "No matches.") and in
+      `sshd_tunnels_ask_one_question_at_a_time` (the sentence above session
+      and station) and in `ssh_config_hosts_are_edited_and_deleted` (the
+      question has the link of SSH_CONFIG). `dialogs_explain_themselves`
+      also checks the links of the certificate, the login and the Include
+      question, and that "New session" of the empty tree opens the dialog.
+      In `toolbar_large_and_compact_and_window_buttons` the first version
+      of this step asserted the accelerator F1 of the application; it now
+      asserts that there is none and that the window has the shortcut F1
+      in the bubble phase. Not tested: that VTE really keeps F1 (a key
+      press cannot be sent through GTK in the tests; VTE sends function
+      keys to the program and stops the event).
+    - The symbol tests (`sshd_symbols_*`) failed with the first version of
+      this step: in the first tab of the session dialog, the symbols of the
+      session tree behind it "drew nothing". Measured: after opening the
+      dialog, the tree had no picture yet at 300 ms (5 symbols in one run),
+      and all of them at 500 ms; the test checked after a fixed 300 ms. The
+      new sentence at the top of the session dialog made that likely
+      (without it 6 of 6 passed; with it most runs failed). The pause of
+      that test now waits for a painted frame after the 300 ms (at most two
+      seconds); then 9 of 9 runs of the three tests passed. Two guesses on
+      the way were wrong: first the buttons of the empty tree bound with
+      `action-name` (one passing run without them was chance; a later run
+      without them failed), then a text that does not wrap. Kept from that:
+      the buttons of the empty state wrap their text like the one that was
+      there. Not found: why opening the dialog redraws the tree at all.
+    - Checked by hand: meson builds and installs the pages into a DESTDIR
+      (12 pages, 4 pictures, no `.nojekyll`); they load nothing from other
+      servers. Not checked: a real browser opening a page, the question
+      when none does, the package build (with the closing of the round).
+

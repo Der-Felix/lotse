@@ -1138,12 +1138,17 @@ impl RdpTab {
                 Ok(known) => {
                     let weak = Rc::downgrade(&this);
                     let asked = question.clone();
-                    let dialog = dialogs::certificate(&question, &known, move |trust| {
-                        if let Some(this) = weak.upgrade().filter(|t| t.current(attempt)) {
-                            this.dialog.take();
-                            this.on_trust(&asked, trust);
-                        }
-                    });
+                    let dialog = dialogs::certificate(
+                        &question,
+                        &known,
+                        crate::help::CERTIFICATES,
+                        move |trust| {
+                            if let Some(this) = weak.upgrade().filter(|t| t.current(attempt)) {
+                                this.dialog.take();
+                                this.on_trust(&asked, trust);
+                            }
+                        },
+                    );
                     this.show_dialog(dialog);
                 }
                 // Without the list, a changed certificate would look new.
@@ -1262,12 +1267,18 @@ impl RdpTab {
                 (Some(user.as_str()), Some(domain.as_str()))
             };
             let can_save = this.through.get().is_none();
+            let help = if this.vnc.get() {
+                crate::help::VNC
+            } else {
+                crate::help::PASSWORDS
+            };
             let dialog = dialogs::login(
                 &place,
                 user_row,
                 domain_row,
                 failed,
                 can_save,
+                help,
                 move |login| {
                     if let Some(this) = weak.upgrade().filter(|t| t.current(attempt)) {
                         this.dialog.take();

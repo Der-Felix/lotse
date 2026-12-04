@@ -77,7 +77,7 @@ Build dependencies (Debian 13):
     sudo apt install rustc cargo meson ninja-build pkgconf gettext \
         libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev \
         libsecret-1-dev freerdp3-dev libwinpr3-dev libvncserver-dev \
-        libgio-2.0-dev-bin desktop-file-utils appstream
+        libgio-2.0-dev-bin desktop-file-utils appstream python3-markdown
 
 Lotse builds with the Rust of Debian 13 (rustc 1.85); rustup is not needed.
 To see Lotse's colored symbols, also when run from the tree, GTK needs the

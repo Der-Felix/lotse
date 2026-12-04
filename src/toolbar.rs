@@ -12,10 +12,14 @@ use crate::settings::{Scheme, Toolbar as Size, WindowButtons};
 const LARGE: i32 = 32;
 const COMPACT: i32 = 16;
 
+/// The key for the documentation; it is not a shortcut of the application.
+pub const HELP_KEY: &str = "F1";
+
 /// The keyboard shortcuts of the window: action, keys, and what they do.
 /// The same table sets them and lists them under "Help".
 pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
     vec![
+        ("win.documentation", HELP_KEY, gettext("Documentation")),
         (
             "win.new-tab",
             "<Ctrl><Shift>t",
@@ -427,6 +431,7 @@ fn settings_menu() -> gio::Menu {
 
 fn help_menu() -> gio::Menu {
     let menu = gio::Menu::new();
+    menu.append(Some(&gettext("Documentation")), Some("win.documentation"));
     menu.append(Some(&gettext("Keyboard Shortcuts")), Some("win.shortcuts"));
     menu.append(Some(&gettext("About Lotse")), Some("win.about"));
     menu
@@ -500,8 +505,10 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     content.set_margin_start(18);
     content.set_margin_end(18);
     content.append(&list);
+    let header = adw::HeaderBar::new();
+    header.pack_end(&crate::help::button(crate::help::SHORTCUTS));
     let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
+    view.add_top_bar(&header);
     view.set_content(Some(
         &gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)

@@ -45,6 +45,16 @@ impl Paths for LinuxPaths {
             .into()
     }
 
+    fn docs(&self) -> PathBuf {
+        std::env::var("LOTSE_DOCDIR")
+            .unwrap_or_else(|_| {
+                option_env!("LOTSE_DOCDIR")
+                    .unwrap_or("/usr/share/doc/lotse/html")
+                    .to_owned()
+            })
+            .into()
+    }
+
     fn own_program(&self) -> PathBuf {
         "/proc/self/exe".into()
     }

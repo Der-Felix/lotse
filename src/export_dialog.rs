@@ -165,11 +165,9 @@ impl ExportDialog {
                 session_checks.push((entry.clone(), check));
             }
         }
-        let note = gtk::Label::builder()
-            .label(gettext("One file with the chosen sessions and folders, their tunnels and settings. No passwords and no keys."))
-            .xalign(0.0)
-            .wrap(true)
-            .build();
+        let note = crate::help::intro(&gettext(
+            "One file with the chosen sessions and folders, their tunnels and settings. No passwords and no keys.",
+        ));
         let labels: Vec<String> = Format::ALL.iter().map(|f| f.label()).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let format = gtk::DropDown::from_strings(&labels);
@@ -209,7 +207,7 @@ impl ExportDialog {
         if session_checks.is_empty() && folder_checks.is_empty() {
             content.append(&crate::widgets::empty_state(
                 crate::icons::SAVE,
-                &gettext("There are no sessions to export."),
+                &gettext("There are no sessions to export. Create one with “New session” first."),
             ));
         } else {
             content.append(&list);
@@ -233,6 +231,7 @@ impl ExportDialog {
             .build();
         header.pack_start(&cancel);
         header.pack_end(&export);
+        header.pack_end(&crate::help::button(crate::help::EXPORT));
         let view = adw::ToolbarView::new();
         view.add_top_bar(&header);
         view.set_content(Some(&scrolled));

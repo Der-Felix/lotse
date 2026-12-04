@@ -432,12 +432,9 @@ pub struct TunnelDialog {
 impl TunnelDialog {
     pub fn new(sessions: Vec<String>) -> Rc<Self> {
         let list = TunnelList::new(sessions, None);
-        let intro = gtk::Label::builder()
-            .label(gettext("Tunnels lead ports through SSH sessions. They run without a terminal tab, over the shared connection of their session, and end with Lotse."))
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["dialog-intro"])
-            .build();
+        let intro = crate::help::intro(&gettext(
+            "Tunnels lead ports through SSH sessions. They run without a terminal tab, over the shared connection of their session, and end with Lotse.",
+        ));
         let column = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
@@ -453,8 +450,10 @@ impl TunnelDialog {
             .propagate_natural_height(true)
             .child(&column)
             .build();
+        let header = adw::HeaderBar::new();
+        header.pack_end(&crate::help::button(crate::help::TUNNELS));
         let view = adw::ToolbarView::new();
-        view.add_top_bar(&adw::HeaderBar::new());
+        view.add_top_bar(&header);
         view.set_content(Some(&scroller));
         let dialog = adw::Dialog::builder()
             .title(gettext("Tunnels"))

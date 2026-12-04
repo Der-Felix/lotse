@@ -113,6 +113,8 @@ struct Inner {
     problems: gtk::Label,
     empty_text: gtk::Label,
     empty_button: gtk::Button,
+    /// "New session" and the import, in the empty state of an empty tree.
+    first_steps: gtk::Box,
     tree: RefCell<Tree>,
     filter: RefCell<String>,
     show_ssh_hosts: Cell<bool>,
@@ -150,16 +152,35 @@ impl SessionList {
             .wrap(true)
             .justify(gtk::Justification::Center)
             .build();
-        let empty_label = gtk::Label::builder()
-            .label(gettext("Show hosts from ~/.ssh/config"))
-            .wrap(true)
-            .justify(gtk::Justification::Center)
-            .build();
-        let empty_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        empty_content.append(&gtk::Image::from_icon_name(crate::icons::SERVER));
-        empty_content.append(&empty_label);
-        let empty_button = gtk::Button::builder().child(&empty_content).build();
+        // The buttons of the empty state: symbol and a text that wraps, so
+        // that they ask for no more width than the narrowest sidebar.
+        let empty_button_with = |icon: &str, text: &str| {
+            let label = gtk::Label::builder()
+                .label(text)
+                .wrap(true)
+                .justify(gtk::Justification::Center)
+                .build();
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            content.append(&gtk::Image::from_icon_name(icon));
+            content.append(&label);
+            gtk::Button::builder().child(&content).build()
+        };
+        let empty_button = empty_button_with(
+            crate::icons::SERVER,
+            &gettext("Show hosts from ~/.ssh/config"),
+        );
         empty_button.connect_clicked(move |_| on_show_hosts());
+        // The first steps, while there is nothing at all.
+        let first_steps = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let new = empty_button_with(crate::icons::ADD, &gettext("New session"));
+        new.set_action_name(Some("win.new-session"));
+        let import = empty_button_with(
+            crate::icons::FOLDER_OPEN,
+            &gettext("Import from MobaXterm…"),
+        );
+        import.set_action_name(Some("win.import-mobaxterm"));
+        first_steps.append(&new);
+        first_steps.append(&import);
         let empty = gtk::Box::new(gtk::Orientation::Vertical, 8);
         empty.add_css_class("empty-state");
         empty.append(
@@ -169,6 +190,7 @@ impl SessionList {
                 .build(),
         );
         empty.append(&empty_text);
+        empty.append(&first_steps);
         empty.append(&empty_button);
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -198,6 +220,7 @@ impl SessionList {
             problems,
             empty_text,
             empty_button,
+            first_steps,
             tree: RefCell::default(),
             filter: RefCell::default(),
             show_ssh_hosts: Cell::new(false),
@@ -581,10 +604,11 @@ impl Inner {
         let nothing = tree.is_empty() && (!show_hosts || tree.ssh_hosts.is_empty());
         if nothing {
             self.empty_text.set_label(&if show_hosts {
-                gettext("No hosts were found in ~/.ssh/config.")
+                gettext("No sessions yet, and no hosts in ~/.ssh/config. Create a session, or take yours over from MobaXterm.")
             } else {
-                gettext("No favorites or folders yet.")
+                gettext("No sessions yet. Create one, take yours over from MobaXterm, or show the hosts of ~/.ssh/config.")
             });
+            self.first_steps.set_visible(true);
             self.empty_button.set_visible(!show_hosts);
             self.stack.set_visible_child_name("empty");
             return;
@@ -592,6 +616,7 @@ impl Inner {
         let tree = tree.filtered(&filter);
         if tree.is_empty() && (!show_hosts || tree.ssh_hosts.is_empty()) {
             self.empty_text.set_label(&gettext("No matches."));
+            self.first_steps.set_visible(false);
             self.empty_button.set_visible(false);
             self.stack.set_visible_child_name("empty");
             return;
@@ -791,6 +816,23 @@ impl SessionList {
 
     pub fn is_empty_state(&self) -> bool {
         self.0.stack.visible_child_name().as_deref() == Some("empty")
+    }
+
+    /// Shows an empty tree, as without sessions and folders.
+    pub fn show_nothing(&self) {
+        self.0.show(Tree::default());
+    }
+
+    /// Presses "New session" (0) or the import (1) of the empty tree.
+    pub fn press_first_step(&self, index: usize) {
+        let mut child = self.0.first_steps.first_child();
+        for _ in 0..index {
+            child = child.and_then(|c| c.next_sibling());
+        }
+        child
+            .and_downcast::<gtk::Button>()
+            .expect("button")
+            .emit_clicked();
     }
 
     pub fn press_empty_button(&self) {
@@ -1153,6 +1195,7 @@ mod tests {
         assert_eq!(list.texts(), ["[User sessions]", "Databases 1", "db1"]);
         list.set_filter("zzz");
         assert!(list.is_empty_state());
+        assert!(!list.0.first_steps.get_visible());
         list.set_filter("");
 
         // A collapsed folder stays collapsed across a reload and a filter.
@@ -1168,9 +1211,11 @@ mod tests {
         assert_eq!(list.texts().len(), 18);
         assert_eq!(list.texts()[12], "[SSH configuration]");
 
-        // Empty state, with its button only while the switch is off.
+        // Empty state, with its button only while the switch is off; the
+        // first steps always.
         list.0.show(Tree::default());
         assert!(list.is_empty_state());
+        assert!(list.0.first_steps.get_visible());
         assert!(!list.0.empty_button.get_visible());
         list.set_show_ssh_hosts(false);
         assert!(list.0.empty_button.get_visible());

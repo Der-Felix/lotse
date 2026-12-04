@@ -28,6 +28,7 @@ src/forwards.rs
 src/ftp.rs
 src/ftp_tab.rs
 src/gateway_link.rs
+src/help.rs
 src/helpers.rs
 src/home.rs
 src/import_dialog.rs

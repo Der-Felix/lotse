@@ -12,6 +12,7 @@ prefix = get_option('prefix')
 bindir = prefix / get_option('bindir')
 datadir = prefix / get_option('datadir')
 localedir = prefix / get_option('localedir')
+docdir = datadir / 'doc' / 'lotse' / 'html'
 
 dependency('gtk4', version: '>= 4.18')
 dependency('libadwaita-1', version: '>= 1.7')
@@ -44,10 +45,28 @@ custom_target('lotse',
   install: true,
   install_dir: bindir,
   command: [
-    'env', 'LOTSE_LOCALEDIR=' + localedir,
+    'env', 'LOTSE_LOCALEDIR=' + localedir, 'LOTSE_DOCDIR=' + docdir,
     'sh', '-c', '"$@" && cp "$0" ' + '"@OUTPUT@"',
     meson.project_build_root() / 'cargo' / (release ? 'release' : 'debug') / 'lotse',
     cargo, cargo_args,
+  ],
+)
+
+# The pages of the documentation, as on the website; Lotse opens them from
+# here (F1, the "?" of its dialogs). build-site.py needs python3-markdown
+# and an empty folder.
+python = find_program('python3')
+custom_target('html',
+  output: 'html',
+  build_by_default: true,
+  build_always_stale: true,
+  install: true,
+  install_dir: datadir / 'doc' / 'lotse',
+  install_tag: 'doc',
+  # Without the marker for GitHub Pages, which has no use here.
+  command: [
+    'sh', '-c', 'rm -rf "$1" && "$0" "$2" "$1" && rm "$1/.nojekyll"',
+    python, '@OUTPUT@', meson.project_source_root() / 'scripts' / 'build-site.py',
   ],
 )
 

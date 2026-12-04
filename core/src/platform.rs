@@ -25,6 +25,10 @@ pub trait Paths {
     /// Translations.
     fn locale(&self) -> PathBuf;
 
+    /// The pages of the documentation as installed (index.html in it), if
+    /// they are.
+    fn docs(&self) -> PathBuf;
+
     /// This very program, even if its file was replaced in the meantime.
     fn own_program(&self) -> PathBuf;
 }

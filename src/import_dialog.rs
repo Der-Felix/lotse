@@ -124,6 +124,9 @@ impl ImportDialog {
         }
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.add_css_class("import");
+        content.append(&crate::help::intro(&gettext(
+            "Choose the sessions to take over into the session tree. The file is only read, never changed.",
+        )));
         let summary = gtk::Label::builder()
             .label(summary(&parsed))
             .xalign(0.0)
@@ -172,6 +175,7 @@ impl ImportDialog {
             .build();
         header.pack_start(&cancel);
         header.pack_end(&import);
+        header.pack_end(&crate::help::button(crate::help::IMPORT));
         let view = adw::ToolbarView::new();
         view.add_top_bar(&header);
         view.set_content(Some(&scrolled));

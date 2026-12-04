@@ -99,7 +99,8 @@ On Debian 13, with the Rust of Debian (rustc 1.85, no rustup):
     sudo apt install rustc cargo meson ninja-build pkgconf gettext \
         libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev \
         libsecret-1-dev freerdp3-dev libwinpr3-dev libvncserver-dev \
-        libgio-2.0-dev-bin desktop-file-utils appstream librsvg2-common
+        libgio-2.0-dev-bin desktop-file-utils appstream librsvg2-common \
+        python3-markdown
     git clone https://github.com/Der-Felix/lotse.git
     cd lotse
     cargo run

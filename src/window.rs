@@ -125,7 +125,10 @@ pub fn startup(app: &adw::Application) {
         }
     });
     for (action, keys, _) in toolbar::shortcuts() {
-        app.set_accels_for_action(action, &[keys]);
+        // F1 is a shortcut of each window, see `setup_actions`.
+        if keys != toolbar::HELP_KEY {
+            app.set_accels_for_action(action, &[keys]);
+        }
     }
 }
 
@@ -984,6 +987,20 @@ impl MainWindow {
             }
         });
         self.window.add_action(&size);
+        self.add_action("documentation", |this| {
+            crate::help::open(Some(this.window.clone().upcast()), crate::help::START);
+        });
+        // F1 only where nothing else wants it: in the bubble phase, after a
+        // terminal or the image of RDP and VNC, which keep every key for
+        // their programs (decision 12), not as a shortcut of the application,
+        // which GTK would take before them.
+        let help = gtk::ShortcutController::new();
+        help.set_propagation_phase(gtk::PropagationPhase::Bubble);
+        help.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(toolbar::HELP_KEY),
+            Some(gtk::NamedAction::new("win.documentation")),
+        ));
+        self.window.add_controller(help);
         self.add_action("shortcuts", |this| {
             toolbar::shortcuts_dialog().present(Some(&this.window));
         });
@@ -4509,6 +4526,218 @@ mod tests {
         }
     }
 
+    /// Every dialog says what it is for and has its "?" (a question has the
+    /// word instead), which opens the page about it; no browser in the
+    /// tests. The settings that need it have an "i" with their sentence.
+    #[test]
+    #[ignore = "needs a display and a stand-in ssh"]
+    fn dialogs_explain_themselves() {
+        use crate::help::{self, Topic};
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(500);
+        let shown = |what: &str| -> adw::Dialog {
+            settle(400);
+            window
+                .window
+                .visible_dialog()
+                .unwrap_or_else(|| panic!("no dialog: {what}"))
+        };
+        fn below(widget: &gtk::Widget, found: &mut Vec<gtk::Widget>) {
+            let mut child = widget.first_child();
+            while let Some(inner) = child {
+                found.push(inner.clone());
+                below(&inner, found);
+                child = inner.next_sibling();
+            }
+        }
+        let with_class = |dialog: &adw::Dialog, class: &str| {
+            let mut all = Vec::new();
+            below(dialog.upcast_ref(), &mut all);
+            all.into_iter()
+                .filter(|w| w.has_css_class(class))
+                .collect::<Vec<_>>()
+        };
+        // Its intro, its "?", and the page that the "?" opens.
+        let check = |dialog: &adw::Dialog, topic: Topic, intro: Option<&str>| {
+            let title = dialog.title();
+            assert_eq!(help::tests::topic_in(dialog), Some(topic), "{title}");
+            if let Some(intro) = intro {
+                let intros: Vec<String> = with_class(dialog, "dialog-intro")
+                    .iter()
+                    .filter_map(|w| w.downcast_ref::<gtk::Label>().map(|l| l.label().into()))
+                    .collect();
+                assert!(
+                    intros.iter().any(|t: &String| t.starts_with(intro)),
+                    "{title}: {intros:?}"
+                );
+            }
+            help::tests::opened();
+            help::tests::button_in(dialog).expect("?").emit_clicked();
+            settle(300);
+            let opened = help::tests::opened();
+            let page = format!("{}.html", topic.page);
+            let anchor = topic.anchor.map(|a| format!("#{a}")).unwrap_or_default();
+            assert_eq!(opened.len(), 1, "{title}: {opened:?}");
+            assert!(
+                opened[0].ends_with(&format!("{page}{anchor}")),
+                "{opened:?}"
+            );
+        };
+        // The "i" buttons: as many as expected, each with its sentence.
+        let infos = |dialog: &adw::Dialog| {
+            with_class(dialog, "info-button")
+                .into_iter()
+                .map(|w| {
+                    let button = w.downcast::<gtk::MenuButton>().expect("menu button");
+                    let popover = button.popover().expect("popover");
+                    let label = popover.child().and_downcast::<gtk::Label>().expect("label");
+                    label.label().to_string()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        gio::prelude::ActionGroupExt::activate_action(&window.window, "new-session", None);
+        let dialog = shown("session");
+        check(&dialog, help::SESSION, Some("A session keeps how to reach"));
+        let texts = infos(&dialog);
+        assert_eq!(texts.len(), 7, "{texts:?}");
+        for word in [
+            "ssh -X",
+            "ssh -A",
+            "OSC 7",
+            "ControlMaster",
+            "plain text",
+            "RDP and VNC",
+            "ProxyJump",
+        ] {
+            assert!(texts.iter().any(|t| t.contains(word)), "{word}: {texts:?}");
+        }
+        dialog.force_close();
+
+        let tunnels = window.show_tunnels().expect("tunnels");
+        let overview = shown("tunnels");
+        check(&overview, help::TUNNELS, Some("Tunnels lead ports"));
+        tunnels.list().edit(None);
+        let editor = shown("editor");
+        check(&editor, help::TUNNELS, None);
+        let texts = infos(&editor);
+        assert!(
+            texts.len() == 1 && texts[0].contains("GatewayPorts"),
+            "{texts:?}"
+        );
+        editor.force_close();
+        overview.force_close();
+
+        window.show_terminal_settings();
+        let dialog = shown("terminal");
+        check(
+            &dialog,
+            help::SETTINGS,
+            Some("Colors and font of the terminal"),
+        );
+        dialog.force_close();
+
+        gio::prelude::ActionGroupExt::activate_action(&window.window, "shortcuts", None);
+        let dialog = shown("shortcuts");
+        check(&dialog, help::SHORTCUTS, None);
+        let texts = format!("{:?}", texts_below(dialog.upcast_ref()));
+        assert!(
+            texts.contains("Documentation") && texts.contains("F1"),
+            "{texts}"
+        );
+        dialog.force_close();
+
+        window.export_sessions();
+        let dialog = shown("export");
+        check(
+            &dialog,
+            help::EXPORT,
+            Some("One file with the chosen sessions"),
+        );
+        dialog.force_close();
+
+        let file = glib::home_dir().join("sample.mxtsessions");
+        let source = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/mobaxterm/sample.mxtsessions"
+        );
+        std::fs::copy(source, &file).expect("copy");
+        window.import_file(file, ImportSource::MobaXterm);
+        let dialog = shown("import");
+        check(
+            &dialog,
+            help::IMPORT,
+            Some("Choose the sessions to take over"),
+        );
+        dialog.force_close();
+
+        // The questions of RDP, VNC and FTP: their section each.
+        let question = crate::rdp::session::Certificate {
+            host: "desk".into(),
+            port: 3389,
+            fingerprint: "ab".into(),
+            subject: String::new(),
+            issuer: String::new(),
+        };
+        let known = lotse_core::rdp::known::Known::New;
+        for topic in [help::CERTIFICATES, help::FTP] {
+            let dialog = crate::rdp::dialogs::certificate(&question, &known, topic, |_| {});
+            dialog.present(Some(&window.window));
+            settle(200);
+            assert_eq!(help::tests::topic_in(&dialog), Some(topic));
+            dialog.force_close();
+        }
+        for topic in [help::PASSWORDS, help::VNC, help::FTP] {
+            let dialog =
+                crate::rdp::dialogs::login("desk:3389", None, None, false, true, topic, |_| {});
+            dialog.present(Some(&window.window));
+            settle(200);
+            assert_eq!(help::tests::topic_in(&dialog), Some(topic));
+            dialog.force_close();
+        }
+        // The one line in ~/.ssh/config: its own section.
+        let include = lotse_core::store::include_needed(&glib::home_dir())
+            .expect("include")
+            .expect("not there yet");
+        let dialog = crate::new_session::include_question(&include);
+        dialog.present(Some(&window.window));
+        settle(200);
+        assert_eq!(help::tests::topic_in(&dialog), Some(help::INCLUDE));
+        dialog.force_close();
+
+        // The empty session tree: the first steps work.
+        window.sessions.show_nothing();
+        assert!(window.sessions.is_empty_state());
+        window.sessions.press_first_step(0);
+        let dialog = shown("first step");
+        assert_eq!(help::tests::topic_in(&dialog), Some(help::SESSION));
+        dialog.force_close();
+
+        // Questions: the word instead of a "?".
+        gio::prelude::ActionGroupExt::activate_action(&window.window, "ssh-keygen", None);
+        let dialog = shown("key");
+        check(&dialog, help::TOOLS, None);
+        dialog.force_close();
+        window.open_local_terminal();
+        window.open_local_terminal();
+        settle(300);
+        gio::prelude::ActionGroupExt::activate_action(&window.window, "multi-exec", None);
+        let dialog = shown("multiexec");
+        check(&dialog, help::MULTIEXEC, None);
+        dialog.force_close();
+
+        window.window.close();
+        settle(200);
+    }
+
     /// Tabs, status bar, suggestions, empty state and settings.
     #[test]
     #[ignore = "needs a display and a stand-in ssh"]
@@ -4842,7 +5071,41 @@ mod tests {
         window.sidebar.set_visible(true);
         assert_eq!(state(), Some(true));
 
-        // Help.
+        // Help: the documentation first, with F1; no browser in the tests.
+        let help = toolbar::menus().pop().expect("help menu");
+        let first = help.item_attribute_value(0, "action", Some(glib::VariantTy::STRING));
+        assert_eq!(
+            first.and_then(|v| v.get::<String>()).as_deref(),
+            Some("win.documentation")
+        );
+        // F1 is no shortcut of the application, which GTK would take
+        // before a terminal or the image of RDP sees it, but one of the
+        // window after them.
+        let app = window.window.application().expect("app");
+        assert!(app.accels_for_action("win.documentation").is_empty());
+        let controllers = window.window.observe_controllers();
+        let help: Vec<String> = (0..controllers.n_items())
+            .filter_map(|i| {
+                controllers
+                    .item(i)
+                    .and_downcast::<gtk::ShortcutController>()
+            })
+            .filter(|c| c.propagation_phase() == gtk::PropagationPhase::Bubble)
+            .flat_map(|c| {
+                (0..c.n_items())
+                    .filter_map(|i| c.item(i).and_downcast::<gtk::Shortcut>())
+                    .filter_map(|s| Some(format!("{} {}", s.trigger()?, s.action()?)))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let f1: Vec<&String> = help.iter().filter(|s| s.starts_with("F1 ")).collect();
+        assert_eq!(f1, ["F1 action(win.documentation)"]);
+        crate::help::tests::opened();
+        activate("documentation", None);
+        settle(300);
+        let opened = crate::help::tests::opened();
+        assert_eq!(opened.len(), 1, "{opened:?}");
+        assert!(opened[0].ends_with("/index.html"), "{opened:?}");
         for (action, title) in [("shortcuts", "Keyboard Shortcuts"), ("about", "About")] {
             activate(action, None);
             settle(300);
@@ -6696,6 +6959,22 @@ mod tests {
         bad
     }
 
+    /// Waits until the window has painted a frame, at most two seconds.
+    async fn painted(window: &gtk::Window) {
+        let Some(clock) = window.frame_clock() else {
+            return;
+        };
+        let done = Rc::new(Cell::new(false));
+        let mark = done.clone();
+        let handler = clock.connect_after_paint(move |_| mark.set(true));
+        clock.request_phase(gtk::gdk::FrameClockPhase::AFTER_PAINT);
+        let end = Instant::now() + Duration::from_secs(2);
+        while !done.get() && Instant::now() < end {
+            glib::timeout_future(Duration::from_millis(10)).await;
+        }
+        clock.disconnect(handler);
+    }
+
     /// Opens the views and dialogs of Lotse one after the other and checks
     /// their symbols (see `bad_symbols`) with this icon theme.
     fn symbols_in_every_view(set: IconSet) {
@@ -6705,7 +6984,17 @@ mod tests {
             let flag = flag.clone();
             glib::spawn_future_local(async move {
                 use std::collections::BTreeSet;
-                let pause = || glib::timeout_future(Duration::from_millis(300));
+                // A while, and then a frame painted: the pixels that are
+                // checked are those of the screen. Opening the session
+                // dialog may take longer than the while (decision 297).
+                let shown: gtk::Window = window.window.clone().upcast();
+                let pause = move || {
+                    let shown = shown.clone();
+                    async move {
+                        glib::timeout_future(Duration::from_millis(300)).await;
+                        painted(&shown).await;
+                    }
+                };
                 use_icon_set(set);
                 pause().await;
                 let mut bad: Vec<String> = Vec::new();
@@ -8329,6 +8618,16 @@ mod tests {
                 assert!(text.starts_with("Enter passphrase for key"), "{text}");
                 assert_eq!(fingerprint, None);
                 assert_eq!(asked::defaults(), Some(("ok".into(), "cancel".into())));
+                // What the question is for, before session and station.
+                let body = asked::body().expect("body");
+                assert!(
+                    body.starts_with("A tunnel logs in without a terminal"),
+                    "{body}"
+                );
+                assert!(
+                    body.contains("Session: locked\nStation: the server locked"),
+                    "{body}"
+                );
                 // The other one, started meanwhile, waits behind it.
                 let dialog = window.show_tunnels().expect("dialog");
                 let list = dialog.list().clone();
@@ -9748,6 +10047,11 @@ mod tests {
             wait_until("question", || dialog.question().is_some());
             let question = dialog.question().expect("question");
             let shown = (question.body().to_string(), question_lines(&question));
+            // Below the lines: the word that leads to the page about it.
+            assert_eq!(
+                crate::help::tests::topic_in(&question),
+                Some(crate::help::SSH_CONFIG)
+            );
             question.emit_by_name::<()>("response", &[&response]);
             question.force_close();
             settle(50);

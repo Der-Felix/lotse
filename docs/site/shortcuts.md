@@ -1,11 +1,12 @@
 # Keyboard shortcuts
 
-All shortcuts use Ctrl+Shift, so that the other keys stay with the programs in
-the terminal. "Help", "Keyboard Shortcuts" lists those of the window in the
+All shortcuts but F1 use Ctrl+Shift, so that the other keys stay with the
+programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the window in the
 program; the keys of the tab strip and of the terminal below are only here.
 
 | Keys | Action |
 |---|---|
+| F1 | Open the documentation (in a terminal, RDP or VNC tab the key goes to the program there) |
 | Ctrl+Shift+T | New local terminal tab |
 | Ctrl+Shift+W | Close the tab |
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste in a terminal tab |

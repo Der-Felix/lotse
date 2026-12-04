@@ -180,8 +180,11 @@ the page of the configuration files is `docs/FORMATS.md`):
 
     scripts/build-site.py OUT_DIR
 
-Build tool: `python3-markdown` of Debian trixie (3.7), nothing else; it is
-not a dependency of the package and not in `debian/control`. The script
+Build tool: `python3-markdown` of Debian trixie (3.7), nothing else. Since
+1.4.0 it is a build dependency (`debian/control`): the meson target `html`
+builds the same pages into `/usr/share/doc/lotse/html` of the package
+(without the `.nojekyll` of GitHub Pages), which Lotse opens with F1 and the
+"?" of its dialogs; without them it opens the website. The script
 stops on raw HTML in a page, on a link to a page, heading or file that does
 not exist, and on a picture that is not a file of the repository. The site
 loads no fonts, scripts or files from other servers.

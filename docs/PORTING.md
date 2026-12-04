@@ -288,7 +288,7 @@ The interfaces, as they are [in the tree]:
 
 | Interface | Defined in | Members |
 |---|---|---|
-| trait `Paths` | core/src/platform.rs | `home`, `config`, `cache`, `runtime`, `locale`, `own_program` |
+| trait `Paths` | core/src/platform.rs | `home`, `config`, `cache`, `runtime`, `locale`, `docs`, `own_program` |
 | trait `Passwords`, struct `Account` | core/src/platform.rs | `lookup`, `store` |
 | trait `Launcher` | core/src/ssh.rs | `sharing`, `prepare`, `command`, `start_up`, `control_path`, `end`, `shut_down`, `check_command`, `sftp_command`, `tunnel_command` |
 | trait `Terminal` | src/terminal.rs | `spawn`, `feed`, `size`, `title`, `directory`, `copy`, `paste`, `grab_focus`, `connect_title_changed`, `connect_directory_changed`, `connect_ended` |
@@ -333,7 +333,7 @@ until it has been compiled there.
 
 | Interface | `platform/macos` | `platform/windows` |
 |---|---|---|
-| `Paths` | Home, `~/Library/Application Support` or the XDG directories of glib (to decide), cache likewise. `runtime()`: there is no `XDG_RUNTIME_DIR`; a short private directory is needed because of the socket path limit (section 3). `own_program()`: `std::env::current_exe()` (section 4). `locale()`: relative to the bundle (section 7). | Known folders through glib. `runtime()`: `None` as long as connections are not shared. `own_program()`: `std::env::current_exe()`. `locale()`: relative to the executable. |
+| `Paths` | Home, `~/Library/Application Support` or the XDG directories of glib (to decide), cache likewise. `runtime()`: there is no `XDG_RUNTIME_DIR`; a short private directory is needed because of the socket path limit (section 3). `own_program()`: `std::env::current_exe()` (section 4). `locale()` and `docs()`: relative to the bundle (section 7). | Known folders through glib. `runtime()`: `None` as long as connections are not shared. `own_program()`: `std::env::current_exe()`. `locale()` and `docs()`: relative to the executable. |
 | `Passwords` | Keychain through security-framework (section 5). Same rules: wipe buffers, ASCII case for hosts, ignore passwords longer than `MAX_SHORT`. | Credential Manager through windows-sys, generic credentials; blob limit 2560 bytes (section 5). |
 | `Launcher` | As Linux: OpenSSH with ControlMaster (section 3, multiplexing probably works). The control directory comes from `Paths::runtime`. The lock uses `F_OFD_SETLK`, which is Linux-only: macOS needs another lock that keeps the old one if changing fails, for example `flock` on two files. [CONJECTURE] | **Open.** Windows OpenSSH has no ControlMaster (section 3). `sharing()` returns an error, `prepare` is never called, and `command` ignores the directory; the trait was written for that. [in the tree: core/src/ssh.rs] Then `control_path`, `check_command`, `sftp_command` and `tunnel_command` return `None`, and with the code as it is, the dot shows the process, and SFTP and tunnels are not available. See 11.4. |
 | `Terminal`, `create_terminal`, `local_shell` | As Linux: VTE with GTK4 from Homebrew or MacPorts (section 1). Runtime quality is unproven. | An own GTK widget on a terminal emulation crate with ConPTY (section 2; candidate alacritty_terminal). It has to deliver OSC 7 for `directory()` and the title. `local_shell`: `%COMSPEC%` or PowerShell instead of `$SHELL`. The largest single piece of work. |

@@ -466,9 +466,11 @@ fn present(ask: Ask) -> Rc<Shown> {
     };
     // What is asked where, never what is answered.
     glib::g_debug!("lotse", "ssh asks for {session} at {station}");
-    let body = gettext("Session: {session}\nStation: {station}")
-        .replace("{session}", &session)
-        .replace("{station}", &station);
+    let body = gettext(
+        "A tunnel logs in without a terminal, so Lotse asks here what ssh asks. The answer goes to ssh only.\n\nSession: {session}\nStation: {station}",
+    )
+    .replace("{session}", &session)
+    .replace("{station}", &station);
     let dialog = adw::AlertDialog::builder()
         .heading(heading)
         .body(body)
@@ -688,6 +690,11 @@ pub mod tests {
         shown.entry.set_text(answer);
         shown.dialog.emit_by_name::<()>("response", &[&response]);
         shown.dialog.force_close();
+    }
+
+    /// The text above the question.
+    pub fn body() -> Option<String> {
+        SHOWN.with_borrow(|s| s.as_ref().map(|s| s.dialog.body().to_string()))
     }
 
     /// How many questions wait behind the one that is shown.

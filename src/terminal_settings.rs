@@ -75,9 +75,20 @@ impl TerminalSettings {
             .build();
         list.append(&colors);
         list.append(&font_row);
+        let intro = crate::help::intro(&gettext(
+            "Colors and font of the terminal tabs. A change applies at once and is kept; a session can have its own in its dialog.",
+        ));
+        intro.set_margin_top(12);
+        intro.set_margin_start(12);
+        intro.set_margin_end(12);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&intro);
+        content.append(&list);
+        let header = adw::HeaderBar::new();
+        header.pack_end(&crate::help::button(crate::help::SETTINGS));
         let view = adw::ToolbarView::new();
-        view.add_top_bar(&adw::HeaderBar::new());
-        view.set_content(Some(&list));
+        view.add_top_bar(&header);
+        view.set_content(Some(&content));
         let dialog = adw::Dialog::builder()
             .title(gettext("Terminal"))
             .content_width(460)

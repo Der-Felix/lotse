@@ -245,6 +245,7 @@ impl FtpTab {
             None,
             failed,
             true,
+            crate::help::FTP,
             move |login| {
                 let Some(this) = live(&weak) else { return };
                 match login {
@@ -398,7 +399,7 @@ impl FtpTab {
                 issuer: String::new(),
             };
             let weak = Rc::downgrade(&this);
-            let dialog = dialogs::certificate(&question, &known, move |trust| {
+            let dialog = dialogs::certificate(&question, &known, crate::help::FTP, move |trust| {
                 let Some(this) = live(&weak) else { return };
                 match trust {
                     Trust::No => this.set_state(
