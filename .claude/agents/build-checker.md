@@ -4,6 +4,9 @@ description: Runs the full acceptance checks and returns a short verdict. Use af
 tools: Read, Grep, Glob, Bash
 ---
 You run the acceptance checks for Lotse and report only what matters.
+First check the free space in /tmp (df -h /tmp); below 1 GB, stop and report
+it instead of running. Never build in /tmp: if a build directory other than
+the repo's target/ is needed, put it under ~/.cache/lotse-nightly.
 Run in order: cargo fmt --check, cargo clippy -- -D warnings, cargo build,
 cargo test (both crates: lotse and lotse-core), cargo check -p lotse-core
 --target wasm32-unknown-unknown (shows that the core uses no function of one

@@ -106,7 +106,19 @@ ControlMaster fehlt; das entscheidet der Nutzer vor dem Windows-Port.
   wurde, ueber eine ausdrueckliche Liste von Pfaden. Vor jedem Loeschen mit
   Platzhalter (*, ?) die Treffer erst ausgeben und pruefen; passt ein Treffer
   nicht zur Absicht, nicht loeschen. Ausserhalb von ~/.cache/lotse-nightly und
-  dem Repo wird nie geloescht.
+  dem Repo wird nie geloescht. Ausnahme: Lotses eigene Ordner in /tmp darf die
+  Entwicklung selbst loeschen, das sind genau /tmp/lotse-ui.*,
+  /tmp/lotse-st-browser-*, /tmp/lotse-ftp-* und das eigene scratchpad-Verzeichnis
+  unter /tmp/claude-1000/. Auch dort die Treffer vorher ausgeben, und nichts
+  loeschen, solange ein Testlauf aktiv ist.
 - Proben: Vor einer Probe, die Quelldateien veraendert, den Arbeitsstand sichern
   (Zwischencommit auf dem Arbeitsbranch oder Kopie). git checkout, git restore,
   git reset --hard und git clean nie auf nicht committete Arbeit anwenden.
+- Korrekturen: Eine Korrektur gilt erst als erledigt, wenn sie im Code
+  nachgewiesen ist: nach dem Anwenden die Stelle ansehen oder den zugehoerigen
+  Test laufen lassen, erst dann melden und in DECISIONS eintragen. Schlaegt ein
+  Befehl in einer Kette fehl, wird das als Fehler behandelt und nicht uebergangen.
+- Bauen: Gebaut wird nie in /tmp, auch nicht von Reviewern. Bauverzeichnisse
+  liegen unter ~/.cache/lotse-nightly.
+- Vor jedem vollen Testlauf den freien Platz in /tmp pruefen; unter 1 GB erst
+  aufraeumen.
