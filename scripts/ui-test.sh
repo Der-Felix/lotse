@@ -46,6 +46,7 @@ cd "$(dirname "$0")/.."
 # breeze-icon-theme is needed for the tests only, not by Lotse.
 [ -f /usr/share/icons/breeze/index.theme ] ||
     { echo "FAIL: breeze-icon-theme is missing (needed by the tests)"; exit 1; }
+command -v pgrep >/dev/null || { echo "FAIL: procps is missing (pgrep)"; exit 1; }
 cargo build
 cargo test -p lotse --no-run
 bin=$(cargo test -p lotse --no-run --message-format=json 2>/dev/null |
@@ -89,6 +90,11 @@ stop_masters() {
     done
 }
 trap cleanup EXIT
+# As many files as a program of a desktop session may open, whatever the
+# shell that starts the tests allows: a test that leaks file descriptors
+# fails the same everywhere (decision 309). Only the soft limit, as there.
+# prlimit is of util-linux.
+limit="prlimit --nofile=1024: --"
 # dash runs the EXIT trap after a signal only if the signal has a trap. The
 # test runs in the background and is waited for: a trap waits for a command
 # in the foreground to end, not for `wait`.
@@ -400,11 +406,24 @@ for name in $tests; do
     env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME LOTSE_TEST_WORKER="$PWD/target/debug/lotse" LC_ALL="$lang" LANGUAGE= LOTSE_LOCALEDIR="$work/locale" PATH="$work/bin:$PATH" LOTSE_TEST_SSH_LOG="$work/ssh.log" SHELL=$login_shell \
         HOME="$work/home" XDG_RUNTIME_DIR="$work/run" TMPDIR="$tmp" \
         GTK_A11Y=none ADW_DISABLE_PORTAL=1 \
-        GDK_DEBUG=no-portals timeout -k 10 60 $display dbus-run-session -- \
+        GDK_DEBUG=no-portals timeout -k 10 60 $limit $display dbus-run-session -- \
         env LOTSE_TEST_KEYRING="$work" sh -c "$keyring"'; exec "$0" "$@"' \
         "$bin" --ignored --exact "$name" --nocapture >"$work/out" 2>&1 &
     running=$!
     wait "$running" || rc=$?
+    # timeout ends when xvfb-run does, without its KILL: a test that took
+    # TERM into its main loop and hangs there would stay behind. Only the
+    # test is killed; the daemons of its bus end on their own (a killed
+    # gvfsd-fuse would leave its mount behind).
+    for pid in $(pgrep -g "$running" || true); do
+        # A binary built anew meanwhile is named as deleted.
+        case $(readlink "/proc/$pid/exe" 2>/dev/null) in
+            "$bin" | "$bin (deleted)") ;;
+            *) continue ;;
+        esac
+        echo "# process $pid of $name did not end with its time; it is killed"
+        kill -s KILL "$pid" 2>/dev/null || true
+    done
     running=
     if [ "$rc" -ne 0 ] || ! grep -q '1 passed' "$work/out" ||
         grep -E '(CRITICAL|WARNING) \*\*' "$work/out"; then

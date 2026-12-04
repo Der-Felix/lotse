@@ -4218,3 +4218,67 @@ Each entry: decision, alternatives, reason.
     ran one UI test of the dialog, not this one. After the change the
     test passed, with the three other `new_session_dialog_*` UI tests
     (4 of 4), and the unit tests (81 and 231) passed.
+
+309. **The symbol tests read their pixels through Cairo; the UI tests run
+    with 1024 files.** (found by the first release run by hand)
+    - `sshd_symbols_with_adwaita` hung in the dry run of RELEASING step 7
+      (status 124, no message). Its process was still there 40 minutes
+      later, blocked in `drawn_pixels`, in `gdk_texture_download` of a
+      `GdkDmabufTexture`, inside the Vulkan driver lavapipe: one of its
+      threads waited in `ppoll` on the file descriptor -1 without a time
+      limit, which never returns. The process had 1015 of 1024 file
+      descriptors open, 981 of them dmabufs.
+    - Cause: `drawn_pixels` rendered each symbol with the renderer of the
+      window (GL). GTK 4.18 gives that picture as a dmabuf, downloads it
+      through a renderer of Vulkan (lavapipe under Xvfb), and the file
+      descriptor stays open after the texture is dropped (in GTK or the
+      driver; who keeps it was not found), about one per
+      symbol checked: 41 after the start page, 958 at the second kind of
+      the session dialog, 2269 at the end of a run. When the limit is
+      reached, lavapipe gets -1 instead of a descriptor and waits on it
+      for ever (the time of the ppoll is 2^64 ns, about 584 years).
+      The limit decides it: with 1024 (the usual soft limit of a desktop
+      session, and the one of the release run) the test hung in 7 of 7
+      runs, the last trace before the hang at 909 to 957 dmabufs; with the limit of the agents'
+      shell (524288) it passed 50 of 50 in 19 to 29 s, far from the 60 s,
+      and the earlier acceptance runs passed for that reason.
+      `sshd_symbols_with_breeze` and `sshd_symbols_without_icon_theme`
+      hung the same way (1 of 1 each at 1024).
+    - Excluded: waiting for a symbol, for gvfs, for the local sshd, for a
+      painted frame or for the end (the trace of each step showed none of
+      them slow, the stack showed none of them); a time limit too short
+      (50 runs of 19 to 29 s); the number of downloads as such (a probe
+      with 36000 downloads in 40 s passed, at the high limit).
+    - Change: `drawn_pixels` renders with a renderer of Cairo, as
+      `icons::drawn_in_colors` of the program does: a picture in memory,
+      no dmabuf, no driver. The node is the same as before; only who
+      paints it changed. Then the test keeps at most 38 descriptors open
+      and one dmabuf (of the window). No assertion changed; no time limit,
+      repetition or test was changed or taken out.
+    - scripts/ui-test.sh runs each test with `prlimit --nofile=1024:` (the
+      soft limit, as in a desktop session; the hard one stays), so a leak
+      of descriptors fails in every shell alike, not only in a desktop
+      terminal. prlimit is of util-linux (essential); pgrep of procps,
+      which docs/site/contributing.md now names and the script checks.
+    - scripts/ui-test.sh kills a test that is still there after its time:
+      timeout ends with xvfb-run and sends no KILL, and the test takes TERM
+      into its main loop (the handler of Lotse), which hung; so the test
+      stayed behind. Only the test binary of the group of timeout is
+      killed (also when it was built anew meanwhile and shows as deleted):
+      a first version killed the whole group and with it
+      gvfsd-fuse of the bus of the test, whose mount was left behind
+      (unmounted by hand with fusermount3).
+    - The tests of the pictures (`sshd_screenshots_*`) take the same way
+      through the renderer of the window and keep their pictures as they
+      are: at most 18 dmabufs at 1024, far below the limit. The program
+      itself renders no picture of the window (checked: render_texture only
+      in icons.rs with Cairo and in the tests).
+    - Checked after the change, with the limit of the script: the test
+      alone 100 of 100 (18 to 21 s; the first 52 s with the build), and
+      the full UI run 5 times in a row, 140 of 140 each (530 to 550 s).
+      With the old helper and the new script the test hung again and was
+      killed, no process and no mount left. Not done: the 20 runs of the
+      test inside a full run that the order asked for to find the place;
+      the place was found by the stack and the hang reproduced in 7 of 7
+      runs at 1024 before. Not checked: a machine with a GPU or Wayland,
+      where GTK may not give dmabufs at all.

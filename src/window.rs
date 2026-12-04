@@ -7076,19 +7076,27 @@ mod tests {
     }
 
     /// The pixels of a widget as it is drawn, not premultiplied: RGBA.
+    ///
+    /// What the widget draws is rendered by a renderer of Cairo, as in
+    /// `icons::drawn_in_colors`, not by the one of the window (decision
+    /// 309): with GL, each picture is a dmabuf whose file descriptor stays
+    /// open, about one per symbol; at the usual limit of 1024 the symbol
+    /// tests ran out of them and hung in the Vulkan driver.
     fn drawn_pixels(widget: &gtk::Widget) -> Vec<[u8; 4]> {
         let (width, height) = (widget.width(), widget.height());
         let paintable = gtk::WidgetPaintable::new(Some(widget)).current_image();
         let snapshot = gtk::Snapshot::new();
         paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
-        let (Some(node), Some(renderer)) = (
-            snapshot.to_node(),
-            widget.native().and_then(|n| n.renderer()),
-        ) else {
+        let Some(node) = snapshot.to_node() else {
             return Vec::new();
         };
+        let renderer = gtk::gsk::CairoRenderer::new();
+        renderer
+            .realize_for_display(&WidgetExt::display(widget))
+            .expect("renderer of Cairo");
         let area = gtk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
         let texture = renderer.render_texture(&node, Some(&area));
+        renderer.unrealize();
         let stride = texture.width() as usize * 4;
         let mut data = vec![0; stride * texture.height() as usize];
         texture.download(&mut data, stride);

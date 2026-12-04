@@ -44,9 +44,10 @@ with throwaway keys; they never touch `~/.ssh` or connect to another host:
     scripts/smoke-test.sh
     scripts/ui-test.sh
 
-They need `xvfb`, `dbus`, `openssh-server`, `openssh-sftp-server` and
-`breeze-icon-theme` (the symbols are checked with Adwaita, Breeze and
-without any icon theme). Each test gets a folder of its own in `/tmp`
+They need `xvfb`, `dbus`, `openssh-server`, `openssh-sftp-server`,
+`procps` and `breeze-icon-theme` (the symbols are checked with Adwaita,
+Breeze and without any icon theme). Each test may open 1024 files, as a
+program of a desktop session. Each test gets a folder of its own in `/tmp`
 (`/tmp/lotse-ui.*`) as `TMPDIR`; the script removes it when the test
 passed, and everything else when it ends, also after Ctrl+C. After a
 failure only the folder of the failed test stays, with its HOME and its
