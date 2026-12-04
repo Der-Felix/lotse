@@ -44,7 +44,11 @@ with throwaway keys; they never touch `~/.ssh` or connect to another host:
 
 They need `xvfb`, `dbus`, `openssh-server`, `openssh-sftp-server` and
 `breeze-icon-theme` (the symbols are checked with Adwaita, Breeze and
-without any icon theme).
+without any icon theme). Each test gets a folder of its own in `/tmp`
+(`/tmp/lotse-ui.*`) as `TMPDIR`; the script removes it when the test
+passed, and everything else when it ends, also after Ctrl+C. After a
+failure only the folder of the failed test stays, with its HOME and its
+output, and the message names it.
 
 The pictures of these pages are taken the same way, with example names:
 `scripts/screenshots.sh guides` writes those of the guides and the

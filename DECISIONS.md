@@ -3788,3 +3788,72 @@ Each entry: decision, alternatives, reason.
       build-site.py (links and anchors are checked there); the guides were
       not followed by hand against a real server.
 
+299. **The UI tests clean up after themselves in /tmp** (closing of round
+    1.4.0, asked for by the user).
+    - scripts/ui-test.sh gives each test a folder of its own,
+      `mktemp -d /tmp/lotse-ui.XXXXXX`, as TMPDIR: all that a test makes
+      with `std::env::temp_dir()` (and xvfb-run its own files) lands there,
+      without a change to the tests. As short as the folder of the run,
+      because sockets may be made below it.
+    - Passed: the folder is removed. Failed: the servers and masters are
+      stopped, the HOME of the test and its output (output.txt) are moved
+      into its folder, which stays (a warning if that fails); the message
+      names it between lines of "#"; the rest of the run is removed by the
+      EXIT trap. Aborted: dash runs the EXIT trap after a signal only if
+      the signal has a trap of its own, so INT, TERM and HUP exit. A trap
+      waits for a command in the foreground, and GNU timeout puts the test
+      into a process group of its own that a Ctrl+C in the terminal does
+      not reach: the test therefore runs in the background and the script
+      waits for it with `wait`, which a signal interrupts. The cleanup
+      ignores further signals, sends TERM to the group of the running test
+      (`kill -s TERM -- -PID`: dash refuses `kill -TERM --`), and removes
+      the folder of the run and that of the test. `timeout -k 10 60` kills
+      what has not ended 10 s after its TERM, so that the wait in the
+      cleanup has an end.
+    - Checked by hand: two passing tests left no new folder in /tmp (before,
+      `empty_folders_say_so` left /tmp/lotse-st-browser-empty-PID); a
+      failure made on purpose in that test left exactly its folder, with
+      the scratch folder of the test, home and output.txt (probe reverted);
+      SIGINT to the process group of the script in the middle of the
+      seventh test of a run ended it after 6 s, with no new folder in /tmp,
+      no test server and no Xvfb left. The first version waited for the
+      running test to end (up to its 60 s), which the review found; a first
+      try of that probe had a run end after 3 s only because its test was
+      nearly done, and an earlier one sent the signal to a process that
+      setsid had left. The second review found that the kill of the group
+      failed in dash every time and only the kill of timeout worked (GNU
+      timeout passes TERM on to its group); after the correction the probe
+      was made again: `kill -s TERM -- -PID` checked in dash against a
+      group of its own (status 0, the group ended), then SIGINT in the
+      seventh test of a run: ended after 6 s, no new folder in /tmp, no
+      server, Xvfb or timeout left (exp51/clean6.out).
+    - Not covered: the unit tests of `cargo test` (not UI tests) still use
+      /tmp directly; folders of failed unit tests from earlier rounds
+      (lotse-edit-nocopy-*, lotse-keygen-*, ...) are outside the patterns
+      that may be removed and were left.
+      Xvfb and the Xvnc of a VNC test make /tmp/.X<n>-lock and
+      /tmp/.X11-unix/X<n> where X wants them; they remove them when they
+      end normally.
+
+300. **The symbol tests check again before a symbol "draws nothing".**
+    - With the cleanup of decision 299, a full run failed in
+      `sshd_symbols_with_breeze`, 2 of 4 runs: in the view "VNC tab", the
+      symbols of the session tree drew nothing, as in the session dialog
+      before (decision 297). The wait for a painted frame was not enough
+      for every view. No Rust code had changed; that the scripts change has
+      nothing to do with it is likely but was not shown on 6bb5a61.
+    - `settled_symbols` takes the place of every call of `bad_symbols` in
+      `symbols_in_every_view`: when a symbol draws nothing, it waits for
+      another painted frame and 100 ms and checks again, at most five times;
+      only then it counts. A symbol that never draws still fails, after
+      about half a second (five frames and 100 ms each), at most about ten
+      if no frame comes. Only the result of the last check counts, so a
+      symbol that draws nothing and goes away meanwhile is not counted. No
+      assertion changed; no mutation probe of a symbol that never draws was
+      made.
+    - Checked: the three symbol tests 5 times each by hand and once in a
+      full run (140 of 140, accept-20261204-133544/ui.log; and again in
+      accept-20261204-134820/ui-full.log after the last change of the
+      script), 18 of 18 passed in the first five and the first full run. Not
+      known: why the tree is drawn late after a new tab or dialog.
+

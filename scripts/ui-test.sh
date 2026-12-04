@@ -2,6 +2,12 @@
 # Runs the ignored UI tests under Xvfb with a throwaway HOME and runtime
 # directory. They run one after the other, each in its own process.
 #
+# Each test gets a folder of its own in /tmp as TMPDIR, for what it makes
+# there. It is removed when the test passed, and everything else of the run
+# when the run ends, also after a failure or Ctrl+C. After a failure only
+# the folder of the failed test stays, with its HOME and its output; the
+# message names it.
+#
 # With LOTSE_UI_DISPLAY=session the test of the pictures runs in the
 # Wayland session of the desktop instead, in a window of its own
 # (scripts/screenshots.sh); HOME, keyring and servers stay the throwaway
@@ -47,11 +53,31 @@ bin=$(cargo test -p lotse --no-run --message-format=json 2>/dev/null |
 work=$(mktemp -d /tmp/lotse-ui.XXXXXX)
 # The test servers that run, one or two.
 server=
+# The folder of the test that runs, and the one of a failed test, which stays.
+tmp=
+kept=
+# The test that runs: timeout and all below it, in a process group of its own.
+running=
+remove() {
+    # Daemons of the private session bus may still be writing there.
+    rm -rf "$1" 2>/dev/null || { sleep 1; rm -rf "$1"; } || true
+}
 cleanup() {
+    # Once begun, a second Ctrl+C does not stop the cleanup.
+    trap '' INT TERM HUP
+    # timeout runs the test in a group of its own, which a Ctrl+C in the
+    # terminal does not reach.
+    if [ -n "$running" ]; then
+        # dash takes the signal with -s; a negative number is the group.
+        kill -s TERM -- "-$running" 2>/dev/null || kill -s TERM "$running" 2>/dev/null || true
+        wait "$running" 2>/dev/null || true
+    fi
     stop_masters
     stop_server
-    # Daemons of the private session bus may still be writing there.
-    rm -rf "$work" 2>/dev/null || { sleep 1; rm -rf "$work"; } || true
+    if [ -n "$tmp" ] && [ "$tmp" != "$kept" ]; then
+        remove "$tmp"
+    fi
+    remove "$work"
 }
 # Masters that a failed test left behind.
 stop_masters() {
@@ -62,6 +88,12 @@ stop_masters() {
     done
 }
 trap cleanup EXIT
+# dash runs the EXIT trap after a signal only if the signal has a trap. The
+# test runs in the background and is waited for: a trap waits for a command
+# in the foreground to end, not for `wait`.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 stop_server() {
     [ -n "$server" ] || return 0
     kill $server 2>/dev/null || true
@@ -348,6 +380,8 @@ for name in $tests; do
     rc=0
     rm -rf "$work/ssh.log" "$work/home"
     cp -r tests/fixtures/basic "$work/home"
+    # Short, like the folder of the run: sockets may be made below it.
+    tmp=$(mktemp -d /tmp/lotse-ui.XXXXXX)
     if [ "${LOTSE_UI_DISPLAY:-xvfb}" = session ]; then
         # The settings of the desktop, as a key file in the throwaway HOME.
         settings=$work/home/.config/glib-2.0/settings
@@ -363,19 +397,35 @@ for name in $tests; do
         display="env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET GDK_BACKEND=x11 GSETTINGS_BACKEND=memory xvfb-run -a"
     fi
     env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME LOTSE_TEST_WORKER="$PWD/target/debug/lotse" LC_ALL="$lang" LANGUAGE= LOTSE_LOCALEDIR="$work/locale" PATH="$work/bin:$PATH" LOTSE_TEST_SSH_LOG="$work/ssh.log" SHELL=$login_shell \
-        HOME="$work/home" XDG_RUNTIME_DIR="$work/run" \
+        HOME="$work/home" XDG_RUNTIME_DIR="$work/run" TMPDIR="$tmp" \
         GTK_A11Y=none ADW_DISABLE_PORTAL=1 \
-        GDK_DEBUG=no-portals timeout 60 $display dbus-run-session -- \
+        GDK_DEBUG=no-portals timeout -k 10 60 $display dbus-run-session -- \
         env LOTSE_TEST_KEYRING="$work" sh -c "$keyring"'; exec "$0" "$@"' \
-        "$bin" --ignored --exact "$name" --nocapture >"$work/out" 2>&1 || rc=$?
+        "$bin" --ignored --exact "$name" --nocapture >"$work/out" 2>&1 &
+    running=$!
+    wait "$running" || rc=$?
+    running=
     if [ "$rc" -ne 0 ] || ! grep -q '1 passed' "$work/out" ||
         grep -E '(CRITICAL|WARNING) \*\*' "$work/out"; then
         echo "FAIL: $name (status $rc)"
         cat "$work/out"
+        # What the test left: its folder, its HOME and its output.
+        stop_masters
+        stop_server
+        mv "$work/home" "$tmp/home" ||
+            echo "WARNING: the HOME of the test could not be kept"
+        cp "$work/out" "$tmp/output.txt" ||
+            echo "WARNING: the output of the test could not be kept"
+        kept=$tmp
+        echo "######"
+        echo "# The folder of $name stays: $tmp"
+        echo "######"
         exit 1
     fi
     stop_masters
     stop_server
+    remove "$tmp"
+    tmp=
     unset LOTSE_TEST_SSHD LOTSE_TEST_SSHD_PID LOTSE_TEST_SSHD_PASSPHRASE LOTSE_TEST_PASSWORD_LOG
     echo "PASS: $name"
 done

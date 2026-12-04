@@ -7235,6 +7235,26 @@ mod tests {
         bad
     }
 
+    /// `bad_symbols`, but a symbol that draws nothing counts only if it still
+    /// does after five more frames: the tree behind a dialog or a new tab
+    /// may be drawn a frame later (decision 300).
+    async fn settled_symbols(
+        view: &str,
+        seen: &mut std::collections::BTreeSet<String>,
+        window: &gtk::Window,
+    ) -> Vec<String> {
+        let mut tries = 0;
+        loop {
+            let found = bad_symbols(view, seen);
+            tries += 1;
+            if tries == 6 || !found.iter().any(|b| b.contains(" draws nothing at ")) {
+                return found;
+            }
+            painted(window).await;
+            glib::timeout_future(Duration::from_millis(100)).await;
+        }
+    }
+
     /// Waits until the window has painted a frame, at most two seconds.
     async fn painted(window: &gtk::Window) {
         let Some(clock) = window.frame_clock() else {
@@ -7268,6 +7288,7 @@ mod tests {
                 // checked are those of the screen. Opening the session
                 // dialog may take longer than the while (decision 297).
                 let shown: gtk::Window = window.window.clone().upcast();
+                let drawn = shown.clone();
                 let pause = move || {
                     let shown = shown.clone();
                     async move {
@@ -7292,18 +7313,18 @@ mod tests {
 
                 window.strip.show_home(true);
                 pause().await;
-                bad.extend(bad_symbols("start page", &mut seen));
+                bad.extend(settled_symbols("start page", &mut seen, &drawn).await);
                 activate("toolbar", Some("compact".to_variant()));
                 pause().await;
-                bad.extend(bad_symbols("compact toolbar", &mut seen));
+                bad.extend(settled_symbols("compact toolbar", &mut seen, &drawn).await);
                 activate("toolbar", Some("large".to_variant()));
                 window.side.rail.tools.set_active(true);
                 pause().await;
-                bad.extend(bad_symbols("tools", &mut seen));
+                bad.extend(settled_symbols("tools", &mut seen, &drawn).await);
                 window.side.rail.sessions.set_active(true);
                 into_the_tree(&window, &["shell", "waiting"]).await;
                 pause().await;
-                bad.extend(bad_symbols("session tree", &mut seen));
+                bad.extend(settled_symbols("session tree", &mut seen, &drawn).await);
 
                 // Files of several types, and a link, on the server.
                 let files = glib::home_dir().parent().expect("work").join("sshd/files");
@@ -7321,20 +7342,22 @@ mod tests {
                 until("listing", || browser.names().len() == 7).await;
                 browser.select(&["one.txt"]);
                 pause().await;
-                bad.extend(bad_symbols("file browser", &mut seen));
+                bad.extend(settled_symbols("file browser", &mut seen, &drawn).await);
                 for button in browser.menu_buttons() {
                     button.popup();
                     pause().await;
-                    bad.extend(bad_symbols("popover of the file browser", &mut seen));
+                    bad.extend(
+                        settled_symbols("popover of the file browser", &mut seen, &drawn).await,
+                    );
                     button.popdown();
                 }
                 activate("find", None);
                 pause().await;
-                bad.extend(bad_symbols("search in the terminal", &mut seen));
+                bad.extend(settled_symbols("search in the terminal", &mut seen, &drawn).await);
                 activate("find", None);
                 activate("multi-exec", None);
                 pause().await;
-                bad.extend(bad_symbols("MultiExec", &mut seen));
+                bad.extend(settled_symbols("MultiExec", &mut seen, &drawn).await);
                 close_dialogs();
 
                 let count = window.tabs.n_pages();
@@ -7345,13 +7368,13 @@ mod tests {
                 let tab = session.browser.borrow().clone().expect("browser");
                 until("files", || tab.names().len() == 7).await;
                 pause().await;
-                bad.extend(bad_symbols("SFTP tab", &mut seen));
+                bad.extend(settled_symbols("SFTP tab", &mut seen, &drawn).await);
 
                 // A desktop tab, whose gateway never answers: no connection.
                 let gateway = way(&["waiting"]);
                 window.open_vnc("127.0.0.1", 5900, Some(&gateway), "desk", None);
                 pause().await;
-                bad.extend(bad_symbols("VNC tab", &mut seen));
+                bad.extend(settled_symbols("VNC tab", &mut seen, &drawn).await);
                 let page = window.tabs.selected_page().expect("page");
                 window.tabs.close_page(&page);
 
@@ -7362,7 +7385,7 @@ mod tests {
                         dialog.open_tab(&name);
                         pause().await;
                         let view = format!("session dialog, kind {index}, tab {name}");
-                        bad.extend(bad_symbols(&view, &mut seen));
+                        bad.extend(settled_symbols(&view, &mut seen, &drawn).await);
                     }
                     dialog.close();
                 }
@@ -7376,7 +7399,9 @@ mod tests {
                 ] {
                     activate(action, None);
                     pause().await;
-                    bad.extend(bad_symbols(&format!("dialog {action}"), &mut seen));
+                    bad.extend(
+                        settled_symbols(&format!("dialog {action}"), &mut seen, &drawn).await,
+                    );
                     close_dialogs();
                     pause().await;
                 }
@@ -7392,7 +7417,7 @@ mod tests {
                 })
                 .await;
                 pause().await;
-                bad.extend(bad_symbols("import", &mut seen));
+                bad.extend(settled_symbols("import", &mut seen, &drawn).await);
                 close_dialogs();
 
                 assert!(bad.is_empty(), "{set:?}:\n{}", bad.join("\n"));

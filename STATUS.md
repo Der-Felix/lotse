@@ -68,6 +68,13 @@ against the texts of the program. Checked: the site builds with every link
 and anchor, the pictures were looked at, the unit test with a mutation.
 Not checked: the guides followed by hand against real servers.
 
+Closing, part 1: decision 299. Each UI test has its own folder in /tmp as
+TMPDIR, removed when it passed; after a failure only that folder stays and
+is named; an abort removes all, at once. Checked by hand: pass, failure
+and Ctrl+C (see decision 299). Not covered: the unit tests. The symbol
+tests check a symbol that draws nothing again for a few frames (decision
+300).
+
 ## Round 1.3.0 (steps 47 to 50)
 
 Step 47: decision 290. Several jump hosts as an ordered list in the tab
