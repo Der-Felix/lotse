@@ -54,6 +54,18 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.4.0" date="2026-12-04">
+      <description>
+        <p>Tunnels and help in the program:</p>
+        <ul>
+          <li>Tunneling lists all saved tunnels with their state, to start, stop, edit and delete; a new tunnel is made in a dialog that draws its way</li>
+          <li>Tunnels run without a terminal tab, can start with Lotse, and Lotse asks for their passwords and host keys in a dialog</li>
+          <li>Documentation with F1, a "?" in every dialog, an "i" next to settings, and first steps in the empty session tree</li>
+          <li>The documentation pages are installed with the package, with ten guides, troubleshooting and security</li>
+          <li>A login to an SSH gateway is no longer reported as failed when the computer is busy</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-03">
       <description>
         <p>Jump hosts, ~/.ssh/config and MobaXterm:</p>

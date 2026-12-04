@@ -75,6 +75,15 @@ and Ctrl+C (see decision 299). Not covered: the unit tests. The symbol
 tests check a symbol that draws nothing again for a few frames (decision
 300).
 
+Closing of round 1.4.0: version 1.4.0 in Cargo.toml, meson, metainfo,
+debian/changelog and CHANGELOG; the man page (tunnels, VNC through an SSH
+gateway, F1), ARCHITECTURE and the site brought up to the round, among them
+the part about VNC on the page of the session types, which still described
+the tunnel dialog of 1.3; the pictures of docs/design/after taken anew
+under Xvfb (scripts/screenshots.sh xvfb after) and those of the guides
+(scripts/screenshots.sh guides, unchanged), looked at for example data
+only; scripts/check-public.sh found nothing.
+
 ## Round 1.3.0 (steps 47 to 50)
 
 Step 47: decision 290. Several jump hosts as an ordered list in the tab

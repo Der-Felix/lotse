@@ -1,3 +1,25 @@
+lotse (1.4.0-1) trixie; urgency=medium
+
+  * New upstream version 1.4.0.
+    - Tunnel management: "Tunneling" lists all saved tunnels with their
+      state, to start, stop, edit and delete; a new tunnel is made in a
+      dialog with a drawing of its way.
+    - Tunnels run without a terminal tab over the shared connection of
+      their session, may start with Lotse, and Lotse asks for their
+      passwords, passphrases and host keys in a dialog.
+    - Help in the program: F1, a "?" in every dialog, an "i" next to
+      settings, first steps in the empty session tree.
+    - The documentation pages are built and installed in
+      /usr/share/doc/lotse/html, with guides, troubleshooting and
+      security.
+    - A login to an SSH gateway is no longer reported as failed when the
+      computer is busy.
+    - A tunnel started right after its port was typed no longer fails with
+      "Port ... is in use already.".
+  * Build-Depends: python3:any, python3-markdown (the documentation pages).
+
+ -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Fri, 04 Dec 2026 14:10:00 +0100
+
 lotse (1.3.0-1) trixie; urgency=medium
 
   * New upstream version 1.3.0.

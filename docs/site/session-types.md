@@ -253,25 +253,20 @@ the image scaled to the tab, fullscreen, and the bar above the image.
 
 - **Not encrypted.** VNC sends the image and every key in the clear; the
   status bar says so. Use it on a network you trust; otherwise, **until VNC
-  over TLS comes (planned), lead it through an SSH tunnel** (see
-  "Tunnels"):
-  1. Open an SSH tab to the VNC server and press "Tunneling". Choose the type
-     "Local port to a host behind the server", put a free local port, for
-     example 5901, into "Port to listen on" and `127.0.0.1:5901` into "Leads
-     to (host:port)" (the port of the VNC server on that machine; display
-     `:1` is port 5901), then press "Start tunnel".
-  2. Open `vnc://127.0.0.1:5901` in Lotse. The way over the network now runs
-     inside SSH; the status bar still says "not encrypted", as it sees only
-     the part from Lotse to the tunnel on this computer.
-  3. Keep the SSH tab open: the tunnel ends with the last tab of that
-     connection, and the VNC tab loses its server. To have the tunnel each
-     time, switch on "Keep for this session" and "Start with every connection
-     of this session" for it.
-  4. Best let the VNC server listen on `127.0.0.1` only (TigerVNC:
-     `-localhost`), so that it cannot be reached without the tunnel.
+  over TLS comes (planned), lead it through an SSH gateway**: in the tab
+  **Network** of the session dialog, add the SSH server under **SSH
+  gateway, in order**, and give as **Host** the address of the VNC server
+  as that server reaches it (`127.0.0.1` for a VNC server on the gateway
+  itself). The way over the network then runs inside SSH; the status bar
+  still says "not encrypted", as it sees only the part from Lotse to the
+  forwarded port on this computer. See [desktops behind an SSH
+  gateway](tunnels.md#desktops-behind-an-ssh-gateway).
+  Best let the VNC server listen on `127.0.0.1` only (TigerVNC:
+  `-localhost`), so that it cannot be reached without SSH.
 - **Password only.** Lotse asks for the password of the server (classic VNC
   authentication) and keeps it in the password store of the system if you
-  switch on "Save in the keyring". The password itself does not cross the
+  switch on "Save in the keyring" (not through an SSH gateway: there it is
+  asked each time). The password itself does not cross the
   network; the server sends a challenge. Servers that offer only TLS
   ("VeNCrypt") or logins with a user name are refused with a message.
   TigerVNC in its default setting offers TLS and the VNC password; Lotse

@@ -6,7 +6,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
-## [Unreleased]
+## [1.4.0] - 2026-12-04
+
+Tunnels without a terminal tab, help in the program, and guides.
 
 ### Added
 - Tunnel management: "Tunneling" lists all saved tunnels with their state,
@@ -44,6 +46,8 @@ published; none of them was uploaded.
 - The tunnel dialog of an SSH tab is replaced by the overview.
 
 ### Fixed
+- A tunnel started right after its port was typed in the editor could fail
+  with "Port … is in use already.": the two checks of the port met.
 - A login to an SSH gateway that worked could be reported as failed, with
   an empty reason, when the computer was busy: the hangup of its terminal
   ended the connection that ssh had just put into the background.
