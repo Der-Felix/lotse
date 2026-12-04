@@ -4647,7 +4647,7 @@ mod tests {
 
         gio::prelude::ActionGroupExt::activate_action(&window.window, "shortcuts", None);
         let dialog = shown("shortcuts");
-        check(&dialog, help::SHORTCUTS, None);
+        check(&dialog, help::SHORTCUTS, Some("The keys of the window"));
         let texts = format!("{:?}", texts_below(dialog.upcast_ref()));
         assert!(
             texts.contains("Documentation") && texts.contains("F1"),
@@ -6973,6 +6973,10 @@ mod tests {
             glib::timeout_future(Duration::from_millis(10)).await;
         }
         clock.disconnect(handler);
+        // Without a frame, a symbol that "draws nothing" may only be late.
+        if !done.get() {
+            eprintln!("no frame painted within 2 s; the next check may fail for that");
+        }
     }
 
     /// Opens the views and dialogs of Lotse one after the other and checks
@@ -7125,6 +7129,8 @@ mod tests {
                     crate::icons::FILES_FOLLOW_NOW,
                     crate::icons::LINK,
                     crate::icons::SERVER,
+                    crate::icons::HELP,
+                    crate::icons::INFO,
                     crate::tabstrip::kind_icon(crate::tabstrip::Kind::Ssh),
                 ] {
                     assert!(seen.contains(name), "{set:?}: {name} not seen in {seen:?}");

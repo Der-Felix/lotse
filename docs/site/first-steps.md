@@ -24,11 +24,12 @@ sidebar next to the tabs, and a status bar.
 The toolbar has one button per function, each with a colored symbol and its
 text: **Session** (the dialog for a new session), **Tools**, **View**,
 **Split**, **MultiExec**, **Tunneling**, **Settings** and, at the right,
-**Help** (this documentation with F1, keyboard shortcuts, about Lotse). Split and MultiExec stay pressed
-while two tabs are shown or while input goes to several terminals; pressed
-again, they end it. "View" sets the sidebar, the size of the toolbar (large
-symbols above the text, or compact beside it; `toolbar` in settings.toml),
-how the view is split and the color scheme.
+**Help** (this documentation with F1, keyboard shortcuts, about Lotse).
+Split and MultiExec stay pressed while two tabs are shown or while input
+goes to several terminals; pressed again, they end it. "View" sets the
+sidebar, the size of the toolbar (large symbols above the text, or compact
+beside it; `toolbar` in settings.toml), how the view is split and the color
+scheme.
 
 Every dialog begins with a sentence about what it is for and has a **?** in
 its header that opens its page of this documentation; a question has the

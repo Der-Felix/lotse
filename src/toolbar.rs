@@ -504,6 +504,11 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     content.set_margin_bottom(18);
     content.set_margin_start(18);
     content.set_margin_end(18);
+    let intro = crate::help::intro(&gettext(
+        "The keys of the window, all with Ctrl+Shift but F1. In a terminal, RDP or VNC tab, F1 goes to the program there.",
+    ));
+    intro.set_margin_bottom(12);
+    content.append(&intro);
     content.append(&list);
     let header = adw::HeaderBar::new();
     header.pack_end(&crate::help::button(crate::help::SHORTCUTS));

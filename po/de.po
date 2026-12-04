@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.2.1\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-04 11:47+0100\n"
+"POT-Creation-Date: 2026-12-04 12:27+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -1377,8 +1377,8 @@ msgstr "Dokumentation"
 msgid "What is this?"
 msgstr "Was ist das?"
 
-#: src/help.rs:192
 #
+#: src/help.rs:192
 msgid "About “{name}”"
 msgstr "Über „{name}“"
 
@@ -1555,7 +1555,7 @@ msgstr "Schnellverbindung: benutzer@host:port oder rdp://host"
 msgid "Connect"
 msgstr "Verbinden"
 
-#: src/home.rs:62 src/sidebar.rs:171 src/toolbar.rs:145
+#: src/home.rs:62 src/sidebar.rs:175 src/toolbar.rs:145
 msgid "New session"
 msgstr "Neue Sitzung"
 
@@ -1571,7 +1571,7 @@ msgstr ""
 "Sitzungen, die Sie öffnen, erscheinen hier. Öffnen Sie eine aus dem "
 "Sitzungsbaum, oder verbinden Sie sich oben."
 
-#: src/home.rs:95 src/rail.rs:222 src/sidebar.rs:177 src/toolbar.rs:330
+#: src/home.rs:95 src/rail.rs:222 src/sidebar.rs:179 src/toolbar.rs:330
 msgid "Import from MobaXterm…"
 msgstr "Aus MobaXterm importieren …"
 
@@ -1749,7 +1749,7 @@ msgstr "Seriell"
 msgid "A serial line of this computer"
 msgstr "Eine serielle Leitung dieses Rechners"
 
-#: src/new_session.rs:93 src/sidebar.rs:914
+#: src/new_session.rs:93 src/sidebar.rs:919
 msgid "No symbol"
 msgstr "Kein Symbol"
 
@@ -2107,7 +2107,7 @@ msgstr "Erweitert"
 msgid "Terminal"
 msgstr "Terminal"
 
-#: src/new_session.rs:988 src/sidebar.rs:938
+#: src/new_session.rs:988 src/sidebar.rs:943
 msgid "Network"
 msgstr "Netzwerk"
 
@@ -3112,7 +3112,7 @@ msgstr "Alle Sitzungen öffnen"
 msgid "Filter …"
 msgstr "Filtern …"
 
-#: src/sidebar.rs:156 src/toolbar.rs:398
+#: src/sidebar.rs:170 src/toolbar.rs:398
 msgid "Show hosts from ~/.ssh/config"
 msgstr "Hosts aus ~/.ssh/config anzeigen"
 
@@ -3152,35 +3152,35 @@ msgstr "Eigene Sitzungen"
 msgid "SSH configuration"
 msgstr "SSH-Konfiguration"
 
-#: src/sidebar.rs:934
+#: src/sidebar.rs:939
 msgid "Linux"
 msgstr "Linux"
 
-#: src/sidebar.rs:935
+#: src/sidebar.rs:940
 msgid "Windows"
 msgstr "Windows"
 
-#: src/sidebar.rs:936
+#: src/sidebar.rs:941
 msgid "Database"
 msgstr "Datenbank"
 
-#: src/sidebar.rs:937
+#: src/sidebar.rs:942
 msgid "Web"
 msgstr "Web"
 
-#: src/sidebar.rs:939
+#: src/sidebar.rs:944
 msgid "Container"
 msgstr "Container"
 
-#: src/sidebar.rs:940
+#: src/sidebar.rs:945
 msgid "Star"
 msgstr "Stern"
 
-#: src/sidebar.rs:965 src/tunnel_dialog.rs:194
+#: src/sidebar.rs:970 src/tunnel_dialog.rs:194
 msgid "Running"
 msgstr "Läuft"
 
-#: src/sidebar.rs:1060
+#: src/sidebar.rs:1065
 msgid "Configured: {target}"
 msgstr "Konfiguriert: {target}"
 
@@ -3438,7 +3438,7 @@ msgstr "Aktualisieren"
 msgid "Window buttons"
 msgstr "Fensterknöpfe"
 
-#: src/toolbar.rs:435 src/toolbar.rs:520
+#: src/toolbar.rs:435 src/toolbar.rs:525
 msgid "Keyboard Shortcuts"
 msgstr "Tastenkürzel"
 
@@ -3446,7 +3446,13 @@ msgstr "Tastenkürzel"
 msgid "About Lotse"
 msgstr "Über Lotse"
 
-#: src/toolbar.rs:532
+#: src/toolbar.rs:508
+msgid ""
+"The keys of the window, all with Ctrl+Shift but F1. In a terminal, RDP or "
+"VNC tab, F1 goes to the program there."
+msgstr "Die Tasten des Fensters, alle mit Strg+Umschalt außer F1. In einem Terminal-, RDP- oder VNC-Tab geht F1 an das Programm dort."
+
+#: src/toolbar.rs:537
 msgid ""
 "Remote client for SSH with a file browser, SFTP, FTP, RDP, VNC, telnet and "
 "serial lines"

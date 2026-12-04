@@ -1,8 +1,9 @@
 # Keyboard shortcuts
 
 All shortcuts but F1 use Ctrl+Shift, so that the other keys stay with the
-programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the window in the
-program; the keys of the tab strip and of the terminal below are only here.
+programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
+window in the program; the keys of the tab strip and of the terminal below
+are only here.
 
 | Keys | Action |
 |---|---|

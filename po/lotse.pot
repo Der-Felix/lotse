@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-04 11:47+0100\n"
+"POT-Creation-Date: 2026-12-04 12:27+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1414,7 +1414,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/home.rs:62 src/sidebar.rs:171 src/toolbar.rs:145
+#: src/home.rs:62 src/sidebar.rs:175 src/toolbar.rs:145
 msgid "New session"
 msgstr ""
 
@@ -1428,7 +1428,7 @@ msgid ""
 "connect above."
 msgstr ""
 
-#: src/home.rs:95 src/rail.rs:222 src/sidebar.rs:177 src/toolbar.rs:330
+#: src/home.rs:95 src/rail.rs:222 src/sidebar.rs:179 src/toolbar.rs:330
 msgid "Import from MobaXterm…"
 msgstr ""
 
@@ -1597,7 +1597,7 @@ msgstr ""
 msgid "A serial line of this computer"
 msgstr ""
 
-#: src/new_session.rs:93 src/sidebar.rs:914
+#: src/new_session.rs:93 src/sidebar.rs:919
 msgid "No symbol"
 msgstr ""
 
@@ -1922,7 +1922,7 @@ msgstr ""
 msgid "Terminal"
 msgstr ""
 
-#: src/new_session.rs:988 src/sidebar.rs:938
+#: src/new_session.rs:988 src/sidebar.rs:943
 msgid "Network"
 msgstr ""
 
@@ -2863,7 +2863,7 @@ msgstr ""
 msgid "Filter …"
 msgstr ""
 
-#: src/sidebar.rs:156 src/toolbar.rs:398
+#: src/sidebar.rs:170 src/toolbar.rs:398
 msgid "Show hosts from ~/.ssh/config"
 msgstr ""
 
@@ -2899,35 +2899,35 @@ msgstr ""
 msgid "SSH configuration"
 msgstr ""
 
-#: src/sidebar.rs:934
+#: src/sidebar.rs:939
 msgid "Linux"
 msgstr ""
 
-#: src/sidebar.rs:935
+#: src/sidebar.rs:940
 msgid "Windows"
 msgstr ""
 
-#: src/sidebar.rs:936
+#: src/sidebar.rs:941
 msgid "Database"
 msgstr ""
 
-#: src/sidebar.rs:937
+#: src/sidebar.rs:942
 msgid "Web"
 msgstr ""
 
-#: src/sidebar.rs:939
+#: src/sidebar.rs:944
 msgid "Container"
 msgstr ""
 
-#: src/sidebar.rs:940
+#: src/sidebar.rs:945
 msgid "Star"
 msgstr ""
 
-#: src/sidebar.rs:965 src/tunnel_dialog.rs:194
+#: src/sidebar.rs:970 src/tunnel_dialog.rs:194
 msgid "Running"
 msgstr ""
 
-#: src/sidebar.rs:1060
+#: src/sidebar.rs:1065
 msgid "Configured: {target}"
 msgstr ""
 
@@ -3181,7 +3181,7 @@ msgstr ""
 msgid "Window buttons"
 msgstr ""
 
-#: src/toolbar.rs:435 src/toolbar.rs:520
+#: src/toolbar.rs:435 src/toolbar.rs:525
 msgid "Keyboard Shortcuts"
 msgstr ""
 
@@ -3189,7 +3189,13 @@ msgstr ""
 msgid "About Lotse"
 msgstr ""
 
-#: src/toolbar.rs:532
+#: src/toolbar.rs:508
+msgid ""
+"The keys of the window, all with Ctrl+Shift but F1. In a terminal, RDP or "
+"VNC tab, F1 goes to the program there."
+msgstr ""
+
+#: src/toolbar.rs:537
 msgid ""
 "Remote client for SSH with a file browser, SFTP, FTP, RDP, VNC, telnet and "
 "serial lines"

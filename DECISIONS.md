@@ -3659,14 +3659,20 @@ Each entry: decision, alternatives, reason.
       show the word "Documentation" as a flat button below their content.
       The other questions (delete, open all, not turned into a tunnel, ...)
       have no link: their text is the whole explanation. Neither has the
-      question of ssh for a tunnel, whose content the tests read as it is.
+      question of ssh for a tunnel, on purpose: its first sentence says what
+      it is for, and the answer it waits for comes first.
       If the browser's choice of a program is closed, no error is shown.
     - A sentence at the top: new for the session dialog, import, terminal
       and the question of ssh for a tunnel ("A tunnel logs in without a
       terminal, so Lotse asks here what ssh asks. The answer goes to ssh
       only."); the note of the export became its intro; the tunnel
       overview and editor have theirs from step 51. The key, MultiExec and
-      ~/.ssh/config questions said what they are for already.
+      ~/.ssh/config questions said what they are for already. After the
+      commit of the step, from the second review: the keyboard shortcuts
+      got one too ("The keys of the window, all with Ctrl+Shift but F1.
+      ..."), the symbols "?" and "i" must be seen in the symbol tests, and
+      the wait for a painted frame says so when none came within 2 s.
+      About Lotse (the dialog of libadwaita) has none.
     - An "i" (a flat button with a popover, which the keyboard reaches; a
       tooltip it would not; the screen reader calls it "About" and the name
       of the setting) after: Forward X11, Forward the agent, Follow
