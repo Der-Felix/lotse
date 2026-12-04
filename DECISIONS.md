@@ -3978,3 +3978,51 @@ Each entry: decision, alternatives, reason.
       (check-public.sh, apt-repo.sh, release.sh) moved one line down with
       the new line. po/update-po.sh now skips the comment of po/LINGUAS
       (meson does that already); xgettext skips the one of POTFILES.in.
+
+303. **release.sh shows what it would push.** (point 3 of the release
+    preparation)
+    - The probe was there already: release.sh without -P does everything
+      up to the push (with -u without signatures). What it showed was two
+      folder names. Now every run shows, before any push and with -P too:
+      main (the commit, how many commits after main on GitHub or that
+      GitHub has none, whether the push would be refused, the tag) and
+      every file of the commit with its size; gh-pages with every file,
+      its size and new/changed/same/deleted against the commit on GitHub,
+      and the counts; the files of the Release with sizes and the lines of
+      its text; the primary key and the subkeys of
+      packaging/lotse-archive-keyring.asc with fingerprint, use and expiry,
+      and the key that signed. The lists stay in WORK_DIR. A file over
+      100 MB in any commit that goes up (all of history when GitHub has
+      no main) stops the run before the push, as GitHub refuses it; one
+      over 50 MB is marked. Release files are not held to that limit
+      (GitHub takes up to 2 GB per file).
+    - The output of each command is taken first and checked, then read
+      (sh has no pipefail): a failed `git ls-remote` stops the run instead
+      of reading as "GitHub has no main" (review finding), and so do a
+      failed `git ls-tree` or `gpg --show-keys`.
+    - To compare main with GitHub, the branch is fetched once
+      (`git fetch --no-tags`, FETCH_HEAD only, no branch or tag changes
+      locally) when GitHub has a main that is not this commit; what was
+      fetched counts, in case main moved since ls-remote. Alternative: only
+      the ls-remote hash, compared if the commit is known here. Not taken:
+      a main on GitHub that Gitea does not know (pushed by someone else)
+      would then not be told from one that is behind.
+    - Tested: `-u -T -d` (the packages of 1.4.0) against a local bare
+      repository standing in for GitHub, with main three commits behind,
+      and once against an empty one in a copy of the tree with Debian's
+      public archive key in place of the placeholder and a file of 100 MB:
+      the lists, the counts, the key with its subkey and dates, and the
+      stop. The marks of gh-pages against an earlier commit (new, changed,
+      same, deleted, a name with a space) were tested by running the lines
+      of the script on a repository with two commits: a run of the script
+      with an earlier gh-pages needs a signed repository there, and no
+      key may be made. Also tested: a stand-in that cannot be read (the
+      run stops; the new check of `ls-remote` for main alone was tried on
+      its own line, as the earlier read of gh-pages stops first), a blob of
+      100 MB in an earlier commit (named, the run stops), and Debian's file
+      of removed keys (expired keys and subkeys marked). Not tested: a
+      signed run, -P, the fetch from the real GitHub over https, the run in
+      the Gitea workflow (debian:trixie, user signer), a revoked key,
+      and the stop with -P when main on GitHub is not before this commit
+      (the report of it without -P was tested: "the push would be
+      refused").

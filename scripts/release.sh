@@ -40,6 +40,16 @@
 #              (copies that you trust): only after a key was exposed
 #              (docs/RELEASING.md, "Replacing the key")
 #
+# Every run that gets that far shows, before anything is pushed, what goes
+# to GitHub: the commits and every file of main with its size, every file of
+# gh-pages with its size and whether it is new, changed or deleted, the
+# files of the Release, and the fingerprints of the key of
+# packaging/lotse-archive-keyring.asc with their expiry dates. The lists
+# stay in WORK_DIR (push-main.txt, push-pages.txt). A file over 100 MB in
+# a commit that goes up, which GitHub refuses, stops the run there. The
+# probe before the real run is the same command without -P (with -u if
+# there is no key yet).
+#
 # For -P: GH_PUBLISH_TOKEN, a GitHub token that may write the contents and
 # the workflows of that repository. The script takes it out of its
 # environment at the start and gives it only to git push and to
@@ -392,11 +402,171 @@ git -C "$pages" -c user.name="$PUBLIC_NAME" -c user.email="$PUBLIC_EMAIL" \
     commit --quiet -m "Release $upstream"
 git -C "$pages" log --oneline -1 | cat
 
+######
+###### What goes to GitHub: shown on every run, before anything is pushed
+######
+# Reads "SIZE PATH" lines (and "- PATH" for a deleted file, with a mark in
+# front if there is one), prints them with a readable size, then the count
+# and the sum. With "branch" as $1, files over 50 MB are marked and those
+# over 100 MB (GitHub refuses them in a branch) make the exit status 1.
+list_files() {
+    awk -v branch="${1:-}" -v big=$((50 * 1024 * 1024)) -v limit=$((100 * 1024 * 1024)) '
+        function human(n,   u, i) {
+            if (n < 1024) return n " B"
+            split("KB MB GB", u, " ")
+            for (i = 0; n >= 1024 && i < 3; i++) n /= 1024
+            return sprintf("%.1f %s", n, u[i])
+        }
+        {
+            mark = ""
+            if ($1 !~ /^[0-9-]+$/) { mark = $1; sub(/^[^ ]+ /, "") }
+            size = $1
+            path = substr($0, length($1) + 2)
+            note = ""
+            if (branch && size != "-" && size > limit) { note = "  (over 100 MB: GitHub refuses it)"; over = 1 }
+            else if (branch && size != "-" && size > big) note = "  (over 50 MB)"
+            shown = size == "-" ? "-" : human(size)
+            printf "  %-9s %10s  %s%s\n", mark, shown, path, note
+            if (size != "-") { count++; sum += size }
+        }
+        END {
+            printf "  %d files, %s\n", count, human(sum + 0)
+            exit over
+        }'
+}
+too_big=no
+frame "What would be pushed to $github"
+# No pipefail in sh: the output of ls-remote first, so that its failure
+# stops the run instead of reading as "no main".
+remote_main=$(git ls-remote "$github" refs/heads/main) ||
+    die "cannot read the branch main of $github"
+remote_main=$(printf '%s\n' "$remote_main" | cut -f 1)
+echo "Branch main: $head ($tag)"
+if [ -z "$remote_main" ]; then
+    echo "  GitHub has no main yet: the whole history goes up (commits: $(git rev-list --count "$head"))."
+elif [ "$remote_main" = "$head" ]; then
+    echo "  main on GitHub is this commit already: no change."
+else
+    git fetch --quiet --no-tags "$github" refs/heads/main ||
+        die "cannot fetch the branch main of $github"
+    # main may have moved since ls-remote: what was fetched counts.
+    remote_main=$(git rev-parse --verify FETCH_HEAD^{commit}) ||
+        die "cannot read what was fetched from $github"
+    if git merge-base --is-ancestor "$remote_main" "$head"; then
+        echo "  $(git rev-list --count "$remote_main..$head") commits after main on GitHub ($remote_main)."
+    else
+        echo "  main on GitHub ($remote_main) is not before this commit: the push would be refused (no force)."
+        [ "$publish" = no ] || die "main on GitHub is not before $head; nothing is published"
+    fi
+fi
+if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+    echo "  The tag $tag with it."
+else
+    echo "  The tag $tag with it; it does not exist yet, -P needs it."
+fi
+echo "Files of main (size, path):"
+git ls-tree -r -l --full-tree "$head" > "$work/tree.txt" ||
+    die "cannot list the files of $head"
+awk -F '\t' '{ split($1, f, " "); print f[4] " " $2 }' "$work/tree.txt" |
+    tee "$work/push-main.txt" | list_files branch || too_big=yes
+rm -f -- "$work/tree.txt"
+# GitHub refuses a file over 100 MB in any commit that is pushed, not only
+# in the last one: every blob of the commits that GitHub does not have.
+if [ -z "$remote_main" ]; then
+    range=$head
+else
+    range="$remote_main..$head"
+fi
+# shellcheck disable=SC2086
+git rev-list --objects $range > "$work/objects.txt" ||
+    die "cannot list the objects of $range"
+cut -d ' ' -f 1 "$work/objects.txt" |
+    git cat-file --batch-check='%(objecttype) %(objectsize) %(objectname)' > "$work/sizes.txt" ||
+    die "cannot read the sizes of the objects of $range"
+old_big=$(awk -v limit=$((100 * 1024 * 1024)) '$1 == "blob" && $2 > limit { print $3 }' "$work/sizes.txt")
+if [ -n "$old_big" ]; then
+    echo "  Over 100 MB in a commit that goes up (GitHub refuses it):"
+    for blob in $old_big; do
+        grep "^$blob " "$work/objects.txt" | sed 's/^[0-9a-f]* /    /'
+    done
+    too_big=yes
+fi
+rm -f -- "$work/objects.txt" "$work/sizes.txt"
+
+echo
+echo "Branch gh-pages: $(git -C "$pages" rev-parse HEAD)"
+git -C "$pages" ls-tree -r -l HEAD > "$work/tree.txt" ||
+    die "cannot list the files of gh-pages"
+awk -F '\t' '{ split($1, f, " "); print f[4] " " $2 }' "$work/tree.txt" |
+    sort -k 2 > "$work/pages-now.txt"
+rm -f -- "$work/tree.txt"
+if git -C "$pages" rev-parse -q --verify HEAD~1 >/dev/null; then
+    echo "  After the commit on GitHub ($(git -C "$pages" rev-parse HEAD~1)): new, changed and deleted files are marked."
+    git -C "$pages" diff --no-renames --name-status HEAD~1 HEAD > "$work/pages-diff.txt"
+else
+    echo "  GitHub has no gh-pages yet: every file is new."
+    git -C "$pages" ls-tree -r --name-only HEAD | sed 's/^/A\t/' > "$work/pages-diff.txt"
+fi
+echo "Files of gh-pages (state, size, path):"
+awk -F '\t' 'NR == FNR { state[$2] = $1; next }
+    {
+        path = substr($0, index($0, " ") + 1)
+        size = substr($0, 1, index($0, " ") - 1)
+        mark = state[path] == "A" ? "new" : state[path] ~ /^[MT]$/ ? "changed" : "same"
+        print mark " " size " " path
+        seen[path] = 1
+    }
+    END { for (p in state) if (state[p] == "D" && !(p in seen)) print "deleted - " p }' \
+    "$work/pages-diff.txt" "$work/pages-now.txt" | tee "$work/push-pages.txt" | list_files branch || too_big=yes
+echo "  $(grep -c '^new ' "$work/push-pages.txt" || true) new, $(grep -c '^changed ' "$work/push-pages.txt" || true) changed, $(grep -c '^deleted ' "$work/push-pages.txt" || true) deleted"
+rm -f -- "$work/pages-now.txt" "$work/pages-diff.txt"
+
+echo
+echo "Release $tag of $slug, files (size, file; GitHub takes up to 2 GB each):"
+for file in "$release"/*; do
+    [ "${file##*/}" = release-notes.md ] || echo "$(stat -c %s -- "$file") ${file##*/}"
+done | list_files || true
+echo "  Its text: release-notes.md, $(wc -l < "$release/release-notes.md") lines."
+
+echo
+echo "Signing key (packaging/lotse-archive-keyring.asc):"
+mkdir -m 700 "$work/keys"
+if ! command -v gpg >/dev/null 2>&1; then
+    echo "  gpg is not installed: not shown"
+elif ! grep -q -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$key_file"; then
+    echo "  no key yet, the file is the placeholder: a signed run stops at this point"
+else
+    gpg --homedir "$work/keys" --batch --with-colons --with-subkey-fingerprints \
+        --show-keys "$key_file" > "$work/keys/list" 2>/dev/null ||
+        die "gpg cannot read packaging/lotse-archive-keyring.asc"
+    awk -F ':' '
+        function day(t) { return t == "" ? "never" : strftime("%Y-%m-%d", t, 1) }
+        $1 == "pub" || $1 == "sub" {
+            kind = $1 == "pub" ? "primary" : "subkey"
+            what = $12; gsub(/[A-Z]/, "", what)
+            state = $2 == "r" ? ", revoked" : $2 == "e" ? ", expired" : ""
+            line = sprintf("  %-7s %%s  for %s, expires %s%s", kind, what, day($7), state)
+            next_fpr = 1
+            next
+        }
+        $1 == "fpr" && next_fpr { printf line "\n", $10; next_fpr = 0; next }
+        $1 == "uid" { print "  user    " $10 ($2 == "r" ? " (revoked)" : "") }' "$work/keys/list"
+fi
+rm -rf -- "$work/keys"
+if [ -n "$fingerprint" ]; then
+    echo "  Signed with $fingerprint."
+else
+    echo "  Nothing was signed (-u)."
+fi
+[ "$too_big" = no ] || die "a file is over 100 MB, GitHub would refuse it; nothing is published"
+
 if [ "$publish" = no ]; then
     frame "Not published"
     echo "Made in $work:"
-    echo "  pages/     the branch gh-pages with a new commit: the site, apt/"
-    echo "  release/   $(cd -- "$release" && ls | tr '\n' ' ')"
+    echo "  pages/           the branch gh-pages with a new commit: the site, apt/"
+    echo "  release/         $(cd -- "$release" && ls | tr '\n' ' ')"
+    echo "  push-main.txt    the files of main (size in bytes, path)"
+    echo "  push-pages.txt   the files of gh-pages (state, size in bytes, path)"
     echo "With -P the script would push $tag ($head) as main and the tag to"
     echo "$github, pages/ as gh-pages, and make the Release $tag of $slug."
     exit 0

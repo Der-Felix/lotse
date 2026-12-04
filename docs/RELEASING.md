@@ -228,9 +228,15 @@ on the tag:
     scripts/release.sh -p PATTERN_FILE FPR ~/.cache/lotse-release/1     # signed, not published
     scripts/release.sh -P -p PATTERN_FILE FPR ~/.cache/lotse-release/2  # published
 
-Without `-P` it stops before pushing and shows what it made:
-`WORK_DIR/pages` (the next state of gh-pages, committed locally) and
-`WORK_DIR/release`. `-P` needs `GH_PUBLISH_TOKEN` in the environment (the
+Every run shows, before anything is pushed, what goes to GitHub: the
+commits of main and every file with its size, every file of gh-pages with
+its size and whether it is new, changed or deleted, the files of the
+Release, and the fingerprints of the key with their expiry dates. A file
+over 100 MB in a commit that goes up stops the run (GitHub refuses it).
+Without `-P` it stops there and leaves what it made:
+`WORK_DIR/pages` (the next state of gh-pages, committed locally),
+`WORK_DIR/release`, and the lists `push-main.txt` and `push-pages.txt`.
+`-P` needs `GH_PUBLISH_TOKEN` in the environment (the
 token of the secret, or one of your own with the same rights); the pushes
 and the GitHub Release use it.
 
@@ -242,7 +248,9 @@ kept, not replaced. A draft release of the same tag is deleted and made
 anew; a published release is never changed. If gh-pages was pushed but the
 release was not, the next run finds the new package in the signed pool and
 goes on. If a run stops at the check of gh-pages, do not work around it:
-find out who changed the branch. A tag whose release never got out stops every later
+find out who changed the branch. The same holds when main on GitHub is
+not before the commit of the tag (for example, an older tag run again):
+the run stops before any push. A tag whose release never got out stops every later
 release (its package is missing from the pool): publish that tag first,
 or delete it in Gitea if the release is given up.
 
