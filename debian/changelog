@@ -22,7 +22,7 @@ lotse (1.4.0-1) trixie; urgency=medium
     the APT repository are CC0-1.0.
   * Build-Depends: python3:any, python3-markdown (the documentation pages).
 
- -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Fri, 04 Dec 2026 14:10:00 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Fri, 04 Dec 2026 14:10:00 +0100
 
 lotse (1.3.0-1) trixie; urgency=medium
 
@@ -39,7 +39,7 @@ lotse (1.3.0-1) trixie; urgency=medium
     - Simple hosts of ~/.ssh/config go into the export.
     - A shared connection over jump hosts no longer ends with its first tab.
 
- -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Thu, 03 Dec 2026 18:13:42 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Thu, 03 Dec 2026 18:13:42 +0100
 
 lotse (1.2.1-1) trixie; urgency=medium
 
@@ -54,7 +54,7 @@ lotse (1.2.1-1) trixie; urgency=medium
       symbol and tooltip.
     - Sizes shown as "2.2 K", "35 M".
 
- -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Thu, 03 Dec 2026 09:15:42 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Thu, 03 Dec 2026 09:15:42 +0100
 
 lotse (1.2.0-1) trixie; urgency=medium
 
@@ -76,7 +76,7 @@ lotse (1.2.0-1) trixie; urgency=medium
       default, the load of the server over the shared connection.
     - The session dialog in two columns at a fixed size.
 
- -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 23:50:04 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 23:50:04 +0100
 
 lotse (1.1.0-1) trixie; urgency=medium
 
@@ -96,7 +96,7 @@ lotse (1.1.0-1) trixie; urgency=medium
   * Build-Depends: add libgio-2.0-dev-bin (glib-compile-resources).
   * Depends: add librsvg2-common for the SVG symbols.
 
- -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 11:27:56 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 11:27:56 +0100
 
 lotse (1.0.0-1) trixie; urgency=medium
 
@@ -116,10 +116,10 @@ lotse (1.0.0-1) trixie; urgency=medium
     - VNC tabs through libvncclient.
   * Build-Depends: add libvncserver-dev.
 
- -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 05:02:31 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Wed, 02 Dec 2026 05:02:31 +0100
 
 lotse (0.1.0-1) trixie; urgency=medium
 
   * Initial packaging, built with vendored crates.
 
- -- Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>  Mon, 30 Nov 2026 06:40:31 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Mon, 30 Nov 2026 06:40:31 +0100

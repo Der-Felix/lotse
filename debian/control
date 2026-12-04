@@ -2,7 +2,7 @@
 Source: lotse
 Section: net
 Priority: optional
-Maintainer: Felix <NOREPLY-ID+Der-Felix@users.noreply.github.com>
+Maintainer: Felix <212129953+Der-Felix@users.noreply.github.com>
 Build-Depends:
  appstream,
  cargo (>= 1.85),
