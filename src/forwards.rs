@@ -636,15 +636,37 @@ pub async fn port_in_use(tunnel: &Tunnel) -> Option<String> {
         .flatten()
 }
 
-/// Blocking.
+/// Blocking. One check at a time in this process: two at once on the same
+/// port, as the editor and the start of a tunnel may make them, would each
+/// find the port taken by the other. A port that no program listens on is
+/// tried again a few times: a process that Lotse starts holds the socket of
+/// a check for a moment between fork and exec (decision 301).
 fn port_problem(port: u16, all: bool) -> Option<String> {
     use std::net::{Ipv4Addr, TcpListener};
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let address = if all {
         Ipv4Addr::UNSPECIFIED
     } else {
         Ipv4Addr::LOCALHOST
     };
-    match TcpListener::bind((address, port)) {
+    let mut tries = 0;
+    let bound = loop {
+        tries += 1;
+        match TcpListener::bind((address, port)) {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AddrInUse
+                    && tries < 5
+                    && port_user(port).is_none() =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => break other,
+        }
+    };
+    match bound {
         Ok(_) => None,
         Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => Some(
             match port_user(port) {
@@ -772,6 +794,39 @@ pub fn describe(tunnel: &Tunnel) -> String {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    /// The check of the editor and that of the start may run at once on
+    /// the same port; neither may take the probe of the other for a
+    /// program (decision 301).
+    #[test]
+    fn two_checks_at_once_do_not_see_each_other() {
+        // Below the ports that the system gives to outgoing connections
+        // (32768 and up), which other tests make meanwhile.
+        let port = (21000..22000)
+            .find(|&port| {
+                std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok()
+            })
+            .expect("a free port");
+        let checks: Vec<_> = (0..4)
+            .map(|_| {
+                std::thread::spawn(move || {
+                    (0..300)
+                        .filter_map(|_| port_problem(port, false))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for check in checks {
+            let found = check.join().expect("thread");
+            assert!(found.is_empty(), "{:?}", found.first());
+        }
+        // A port that a program holds is still named, with the program.
+        let held =
+            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).expect("bind");
+        let said = port_problem(port, false).expect("in use");
+        assert!(said.contains("is in use by"), "{said}");
+        drop(held);
+    }
 
     #[test]
     fn a_connection_is_gone_after_two_missing_answers() {

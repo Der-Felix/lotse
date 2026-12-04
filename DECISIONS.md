@@ -3857,3 +3857,46 @@ Each entry: decision, alternatives, reason.
       script), 18 of 18 passed in the first five and the first full run. Not
       known: why the tree is drawn late after a new tab or dialog.
 
+301. **Ports are checked one at a time.** (closing of round 1.4.0)
+    - The acceptance of version 1.4.0 found
+      `sshd_tunnels_of_each_kind_carry_data_without_a_tab` failing in 2 of
+      4 runs: the local tunnel on 3393, started right after it was saved,
+      failed with "Port 3393 is in use already.", and no program held the
+      port. The editor checks the port while it is typed and the start
+      checks it again, each by binding it for a moment in a thread of its
+      own; two checks at once on the same port each find it taken by the
+      other. In the program that needs a start within milliseconds of the
+      last key in the editor, in the test it happened at once.
+    - `port_problem` (src/forwards.rs) takes a lock of the process for the
+      check, so the checks of Lotse never meet. A port that is taken while
+      no program listens on it is tried again, at most five times, 20 ms
+      apart: in the full run of the unit tests, other tests start processes
+      (sftp-server, ssh-keygen), and a child holds the socket of a check
+      between fork and exec. Lotse starts ssh in the same way, so this can
+      happen in the program too. A port that a program listens on is named
+      at once, as before.
+    - New unit test `two_checks_at_once_do_not_see_each_other`: four
+      threads check a free port (below 32768, the ports of outgoing
+      connections) 300 times each and must find nothing; then the test
+      holds the port itself and the check must name a program.
+      - Without any change it failed at once ("Port … is in use
+        already."); with the lock alone it passed alone 5 of 5, but failed
+        in 5 of 7 full runs of the unit tests, and passed 4 of 4 of them
+        with `--test-threads=1`: other tests disturb it, most likely by
+        the fork above (not shown directly). With lock and retries: 15 of
+        15 full runs.
+      - Not shown by the test: the lock on its own. Without the lock, the
+        retries alone let the test pass (probe, 5 of 5). The lock stays: it
+        keeps a check from meeting the probe socket of another check of
+        Lotse, which would cost retries or, if the scan of /proc found it,
+        be reported as "in use by lotse". The checks wait for each other
+        meanwhile, the retries included.
+    - Left: if the scan of /proc finds a child between fork and exec, no
+      retry is made and the message names that child (rare, the window is
+      short). The lock orders only the checks of Lotse, not the bind of the
+      ssh master that follows.
+    - The UI test passed 8 of 8 runs with the lock; with lock and retries
+      the acceptance passed it 6 of 6 (once in the full run, 140 of 140, and
+      5 more), and the unit tests 3 of 3 full runs
+      (accept-20261204-142500).
+
