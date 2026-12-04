@@ -8,16 +8,24 @@ use gtk::{gio, glib};
 
 use crate::i18n::gettext;
 use crate::manage::{self, Target};
+use crate::new_session::{lines_view, numbered, shown_path, stamp};
 use crate::platform::paths;
 use crate::sessions::Host;
 use crate::sidebar::Request;
 use crate::ssh_config::printable;
+use crate::ssh_config_edit::{self, Found, Written};
 use crate::store::NewSession;
 
 /// What the window does for the menu.
 pub struct Hooks {
     /// Opens the dialog for a session that exists.
     pub edit: Box<dyn Fn(Target, NewSession)>,
+    /// Opens the dialog for a host of ~/.ssh/config.
+    pub edit_config: Box<dyn Fn(Found)>,
+    /// The setting edit_ssh_config.
+    pub editing: bool,
+    /// A question was asked later, after reading.
+    pub asked: Box<dyn Fn(&adw::AlertDialog)>,
     /// Opens the dialog for a new session in a folder.
     pub new_session: Box<dyn Fn(String)>,
     /// Something was changed, with what to tell the user, or it failed.
@@ -113,6 +121,25 @@ pub fn run(
                     Err(_) => (hooks.done)(Err(gettext("The session could not be read."))),
                 }
             });
+            None
+        }
+        Request::EditConfig(alias) => {
+            let editing = hooks.editing;
+            glib::spawn_future_local(async move {
+                let (home, config) = (paths().home(), paths().config());
+                let read = gio::spawn_blocking(move || {
+                    manage::read_config_host(&home, &config, &alias, editing)
+                });
+                match read.await {
+                    Ok(Ok(found)) => (hooks.edit_config)(found),
+                    Ok(Err(text)) => (hooks.done)(Err(text)),
+                    Err(_) => (hooks.done)(Err(gettext("The session could not be read."))),
+                }
+            });
+            None
+        }
+        Request::DeleteConfig(alias) => {
+            delete_config(parent.as_ref().clone(), alias, hooks, None);
             None
         }
         Request::NewSession(folder) => {
@@ -236,4 +263,116 @@ pub fn run(
             Some(ask(parent, &heading, &body, &yes, true, None, answer))
         }
     }
+}
+
+/// Asks before the block of a host is deleted from ~/.ssh/config, with its
+/// lines and the sessions that go through it, and deletes it. Where the file
+/// was changed since it was read, it is read again and the question comes
+/// again.
+fn delete_config(parent: gtk::Widget, alias: String, hooks: Rc<Hooks>, note: Option<String>) {
+    let editing = hooks.editing;
+    glib::spawn_future_local(async move {
+        let (home, config) = (paths().home(), paths().config());
+        let name = alias.clone();
+        let read = gio::spawn_blocking(move || {
+            let found = manage::read_config_host(&home, &config, &name, editing)?;
+            let plan = ssh_config_edit::plan_delete(&found)?;
+            let through = manage::jump_references(&home, &config, &name);
+            Ok::<_, String>((found, plan, through))
+        });
+        let read = read.await;
+        let (found, plan, through) =
+            match read.unwrap_or_else(|_| Err(gettext("The session could not be read."))) {
+                Ok(read) => read,
+                Err(reason) => {
+                    let text = gettext("{name} cannot be deleted: {reason}")
+                        .replace("{name}", &printable(&alias))
+                        .replace("{reason}", &reason);
+                    return (hooks.done)(Err(text));
+                }
+            };
+        let mut body: Vec<String> = note.into_iter().collect();
+        body.push(
+            gettext("These lines are removed from {file}. Comments above and below them stay.")
+                .replace("{file}", &shown_path(&found.path)),
+        );
+        if !ssh_config_edit::copied_already(&found) {
+            let file = found.path.file_name().unwrap_or_default().to_string_lossy();
+            body.push(
+                gettext("A copy of the file is made first, beside it, as .{name}.lotse-backup-DATE. The last five copies are kept.")
+                    .replace("{name}", &file),
+            );
+        }
+        body.push(gettext(
+            "Its folder, favorite mark, symbol and comment in sessions.toml are removed as well.",
+        ));
+        body.extend(plan.warnings.iter().cloned());
+        if !through.is_empty() {
+            let names: Vec<String> = through.iter().map(|n| printable(n)).collect();
+            body.push(
+                gettext(
+                    "These sessions go through {name} as a jump host or SSH gateway: {sessions}",
+                )
+                .replace("{name}", &printable(&alias))
+                .replace("{sessions}", &names.join(", ")),
+            );
+        }
+        let dialog = adw::AlertDialog::builder()
+            .heading(
+                // Short: the heading is not wrapped.
+                gettext("Delete {name}?").replace("{name}", &printable(&alias)),
+            )
+            .body(printable(&body.join("\n\n")))
+            .build();
+        dialog.set_extra_child(Some(&lines_view(&numbered(&plan.before, '-'))));
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("delete", &gettext("_Delete"));
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let question = std::cell::Cell::new(Some((found, plan)));
+        let (again, hooks_answer) = (parent.clone(), hooks.clone());
+        dialog.connect_response(None, move |_, response| {
+            let Some((found, plan)) = question.take() else {
+                return;
+            };
+            if response != "delete" {
+                return;
+            }
+            let (parent, hooks, alias) = (again.clone(), hooks_answer.clone(), alias.clone());
+            glib::spawn_future_local(async move {
+                let config = paths().config();
+                let file = found.path.clone();
+                let stamp = stamp();
+                let work = gio::spawn_blocking(move || {
+                    manage::delete_config_host(&config, &found, &plan, &stamp)
+                });
+                let done = work.await;
+                match done.unwrap_or_else(|_| Err(gettext("The change could not be made."))) {
+                    Ok(Written::Done(backup)) => {
+                        let mut text = gettext("{name} was deleted from {file}.")
+                            .replace("{name}", &printable(&alias))
+                            .replace("{file}", &shown_path(&file));
+                        if let Some(backup) = backup {
+                            text.push(' ');
+                            text.push_str(
+                                &gettext("A copy is at {file}.")
+                                    .replace("{file}", &shown_path(&backup)),
+                            );
+                        }
+                        (hooks.done)(Ok(Some(text)));
+                    }
+                    Ok(Written::Changed) => {
+                        let note = gettext(
+                            "The file was changed meanwhile. It was read again; nothing was deleted yet.",
+                        );
+                        delete_config(parent, alias, hooks, Some(note));
+                    }
+                    Err(reason) => (hooks.done)(Err(reason)),
+                }
+            });
+        });
+        dialog.present(Some(&parent));
+        (hooks.asked)(&dialog);
+    });
 }

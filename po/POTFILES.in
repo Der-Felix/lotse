@@ -12,6 +12,7 @@ core/src/sessions.rs
 core/src/settings.rs
 core/src/ssh.rs
 core/src/ssh_config.rs
+core/src/ssh_config_edit.rs
 core/src/ssh_file.rs
 core/src/store.rs
 core/src/tunnels.rs

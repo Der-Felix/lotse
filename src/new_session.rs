@@ -19,6 +19,8 @@ use crate::platform::paths;
 use crate::rdp::proto::{ClipMode, Decode};
 use crate::settings::{TERMINAL_FONT, TerminalColors};
 use crate::sidebar::symbol_label;
+use crate::ssh_config::printable;
+use crate::ssh_config_edit::{self, Change, Found, Opt, Written};
 use crate::stations::StationList;
 use crate::store::{self, Field, Include, Kind, NewSession, Outcome, Saved, SshOptions};
 use crate::tabstrip::{Kind as TabKind, kind_icon};
@@ -259,6 +261,10 @@ pub struct NewSessionDialog {
     comment: gtk::Entry,
     /// The session that is changed, if it is not a new one.
     editing: Option<Target>,
+    /// A host of ~/.ssh/config, as it was read (decision 291).
+    config_host: RefCell<Option<Found>>,
+    /// Where that host is written, and what of it can only be read.
+    config_note: gtk::Label,
     clipboard: gtk::DropDown,
     decode: gtk::DropDown,
     /// A serial line.
@@ -303,6 +309,100 @@ impl NewSessionDialog {
         }
         this.secure.set_sensitive(false);
         this
+    }
+
+    /// The dialog for a host of ~/.ssh/config: what can be shown can be
+    /// changed, unless the block or the option can only be read; the name
+    /// stays (decision 291).
+    pub fn edit_config_host(found: Found, on_saved: impl FnOnce(Saved) + 'static) -> Rc<Self> {
+        let target = Target::Ssh(found.alias.clone());
+        let session = found.session.clone();
+        let this = Self::edit(target, &session, on_saved);
+        this.dialog
+            .set_title(&gettext("Edit Host of the SSH Configuration"));
+        this.config_host.replace(Some(found));
+        this.show_config_note(None);
+        this.apply_read_only();
+        this.check();
+        this
+    }
+
+    /// Says where the host is written and what of it can only be read.
+    fn show_config_note(&self, first: Option<&str>) {
+        let found = self.config_host.borrow();
+        let Some(found) = found.as_ref() else {
+            return;
+        };
+        let mut lines: Vec<String> = first.map(str::to_owned).into_iter().collect();
+        lines.push(
+            gettext(
+                "From {file}. Only what you change is written there. Symbol, comment, look and folder are kept by Lotse in sessions.toml. The name cannot be changed here.",
+            )
+            .replace("{file}", &shown_path(&found.path)),
+        );
+        match found.lock_reason() {
+            Some(reason) => lines.push(
+                gettext("Its options can only be read: {reason}").replace("{reason}", &reason),
+            ),
+            None => {
+                for (opt, reason) in &found.read_only {
+                    lines.push(
+                        gettext("{option} can only be read: {reason}")
+                            .replace("{option}", opt.label())
+                            .replace("{reason}", reason),
+                    );
+                }
+            }
+        }
+        self.config_note.set_label(&printable(&lines.join("\n")));
+        self.config_note.set_visible(true);
+    }
+
+    /// Fields of a host of ~/.ssh/config that can only be read. Runs after
+    /// everything that makes fields editable again.
+    fn apply_read_only(&self) {
+        let found = self.config_host.borrow();
+        let Some(found) = found.as_ref() else {
+            return;
+        };
+        self.name.set_editable(false);
+        let fixed = |opt| found.is_read_only(opt);
+        for (entry, opt) in [
+            (&self.host, Opt::Host),
+            (&self.port, Opt::Port),
+            (&self.user, Opt::User),
+            (&self.key_file, Opt::KeyFile),
+            (&self.keepalive, Opt::Keepalive),
+            (&self.command, Opt::Command),
+        ] {
+            if fixed(opt) {
+                entry.set_editable(false);
+            }
+        }
+        if fixed(Opt::User) {
+            self.specify_user.set_sensitive(false);
+        }
+        if fixed(Opt::KeyFile) {
+            self.key_choose.set_sensitive(false);
+        }
+        if fixed(Opt::Jump) {
+            self.jumps.root.set_sensitive(false);
+        }
+        for (switch, opt) in [
+            (&self.x11, Opt::X11),
+            (&self.agent, Opt::Agent),
+            (&self.compression, Opt::Compression),
+        ] {
+            if fixed(opt) {
+                switch.set_sensitive(false);
+            }
+        }
+        if fixed(Opt::Forwards) {
+            self.forwarding.set_sensitive(false);
+        }
+        // Kept for the sessions of Lotse only.
+        self.follow_folder.set_sensitive(false);
+        self.server_load.set_sensitive(false);
     }
 
     fn build(editing: Option<Target>, on_saved: impl FnOnce(Saved) + 'static) -> Rc<Self> {
@@ -471,6 +571,16 @@ impl NewSessionDialog {
             record_choose: chooser(crate::icons::FOLDER_OPEN, &gettext("Choose a folder")),
             comment: entry(optional()),
             editing,
+            config_host: RefCell::default(),
+            config_note: gtk::Label::builder()
+                .wrap(true)
+                // Paths are long words.
+                .wrap_mode(pango::WrapMode::WordChar)
+                .xalign(0.0)
+                .visible(false)
+                .selectable(true)
+                .css_classes(["dim-label", "config-note"])
+                .build(),
             clipboard: choice(&[
                 &gettext("Both directions"),
                 &gettext("Only from the server"),
@@ -803,6 +913,7 @@ impl NewSessionDialog {
             .css_classes(["session-dialog"])
             .build();
         content.append(&tiles);
+        content.append(&this.config_note);
         content.append(&basic);
         content.append(&switcher);
         // The tab in front fills the rest: no empty area below its block.
@@ -1480,7 +1591,11 @@ impl NewSessionDialog {
         };
         self.port.set_placeholder_text(Some(port));
 
-        let problem = input.problem();
+        // A host of ~/.ssh/config is checked for what is changed in it.
+        let (problem, blocked) = match self.config_host.borrow().as_ref() {
+            Some(found) => config_problem(found, &input),
+            None => (input.problem(), false),
+        };
         for row in self
             .entries()
             .into_iter()
@@ -1519,6 +1634,7 @@ impl NewSessionDialog {
             Some(Field::Gateway) => gettext(
                 "The SSH gateway is not valid: give the name of an SSH session, or a host with an optional port and user.",
             ),
+            None if blocked => gettext("A value that can only be read was changed."),
             None => String::new(),
         };
         let row = problem.and_then(|field| match field {
@@ -1559,9 +1675,9 @@ impl NewSessionDialog {
         }
         self.error.set_label(&hint);
         self.error
-            .set_visible(marked || problem == Some(Field::TerminalFont));
+            .set_visible(marked || blocked || problem == Some(Field::TerminalFont));
         self.save
-            .set_sensitive(problem.is_none() && !self.saving.get());
+            .set_sensitive(problem.is_none() && !blocked && !self.saving.get());
     }
 
     /// While saving, the dialog stays, so that the outcome can be shown.
@@ -1605,11 +1721,24 @@ impl NewSessionDialog {
         self.font.set_sensitive(!busy);
         self.show_font_state();
         self.check_forward();
+        self.apply_read_only();
         self.check();
     }
 
     fn submit(self: &Rc<Self>) {
         let input = self.input();
+        let found = self.config_host.borrow().clone();
+        if let Some(found) = found {
+            let Ok(changes) = ssh_config_edit::changes(&found, &input) else {
+                return;
+            };
+            if config_problem(&found, &input) != (None, false) || self.saving.replace(true) {
+                return;
+            }
+            self.set_busy(true);
+            self.write_config(found, changes, input, None);
+            return;
+        }
         if input.problem().is_some() || self.saving.replace(true) {
             return;
         }
@@ -1673,6 +1802,250 @@ impl NewSessionDialog {
         self.confirm.set(Some(&dialog));
         dialog.present(Some(&self.dialog));
     }
+
+    fn fail(&self, reason: &str) {
+        self.set_busy(false);
+        self.error.set_label(&printable(reason));
+        self.error.set_visible(true);
+    }
+
+    /// Writes the changes into ~/.ssh/config after the question with the
+    /// lines before and after, which comes before every write. Nothing
+    /// changed there: only sessions.toml, where something changed.
+    fn write_config(
+        self: &Rc<Self>,
+        found: Found,
+        changes: Vec<Change>,
+        input: NewSession,
+        note: Option<String>,
+    ) {
+        if changes.is_empty() {
+            self.place_config(found, input, None);
+            return;
+        }
+        let plan = match ssh_config_edit::plan(&found, &changes) {
+            Ok(plan) => plan,
+            Err(reason) => return self.fail(&reason),
+        };
+        let dialog = config_question(&found, &plan, note.as_deref());
+        let this = self.clone();
+        let question = Cell::new(Some((found, plan, changes, input)));
+        dialog.connect_response(None, move |_, response| {
+            let Some((found, plan, changes, input)) = question.take() else {
+                return;
+            };
+            this.confirm.set(None);
+            if response != "write" {
+                this.set_busy(false);
+                return;
+            }
+            let this = this.clone();
+            glib::spawn_future_local(async move {
+                let stamp = stamp();
+                let (home, config) = (paths().home(), paths().config());
+                let (base, wanted) = (found.clone(), plan.clone());
+                let alias = found.alias.clone();
+                // Written, or read again where somebody else wrote meanwhile.
+                let work = gio::spawn_blocking(move || {
+                    match ssh_config_edit::write(&base, &wanted, &stamp)? {
+                        Written::Done(backup) => Ok(Ok(backup)),
+                        Written::Changed => {
+                            // The setting as it is now: it may have been
+                            // switched off meanwhile.
+                            let editing = crate::settings::load(&config)
+                                .map(|s| s.edit_ssh_config)
+                                .unwrap_or(true);
+                            manage::read_config_host(&home, &config, &alias, editing).map(Err)
+                        }
+                    }
+                });
+                let result = work.await;
+                match result.unwrap_or_else(|_| Err(gettext("The session could not be saved."))) {
+                    Ok(Ok(backup)) => this.place_config(found, input, backup),
+                    Ok(Err(now)) => this.read_again(now, changes, &input),
+                    Err(reason) => this.fail(&reason),
+                }
+            });
+        });
+        self.confirm.set(Some(&dialog));
+        dialog.present(Some(&self.dialog));
+    }
+
+    /// The file changed since it was read: the dialog shows it as it is
+    /// now with the changes of the user on top, and asks again.
+    fn read_again(self: &Rc<Self>, now: Found, changes: Vec<Change>, input: &NewSession) {
+        if !ssh_config_edit::still_possible(&now, &changes) {
+            self.config_host.replace(Some(now));
+            self.show_config_note(None);
+            return self.fail(&gettext(
+                "The file was changed meanwhile, and a changed value can now only be read. Nothing was written.",
+            ));
+        }
+        let mut shown = ssh_config_edit::apply(&now.session, &changes);
+        shown.folder = input.folder.clone();
+        shown.favorite = input.favorite;
+        shown.extras = input.extras.clone();
+        self.config_host.replace(Some(now.clone()));
+        // While saving, rows of forwardings cannot be removed: here they
+        // must, or the old ones would stay beside the new.
+        let busy = self.saving.replace(false);
+        self.show(&shown);
+        self.saving.set(busy);
+        let note = gettext(
+            "The file was changed meanwhile. It was read again; please check the changes once more.",
+        );
+        self.show_config_note(Some(&note));
+        self.apply_read_only();
+        self.write_config(now, changes, shown, Some(note));
+    }
+
+    /// Stores folder, favorite mark, symbol and look in sessions.toml and
+    /// closes the dialog.
+    fn place_config(
+        self: &Rc<Self>,
+        found: Found,
+        input: NewSession,
+        backup: Option<std::path::PathBuf>,
+    ) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let (home, config) = (paths().home(), paths().config());
+            let file = found.path.clone();
+            let work = gio::spawn_blocking(move || {
+                manage::place_config_host(&home, &config, &found.alias, &found.session, &input)
+            });
+            match work
+                .await
+                .unwrap_or_else(|_| Err(gettext("The session could not be saved.")))
+            {
+                Ok(()) => {
+                    this.set_busy(false);
+                    let done = this.on_saved.take();
+                    this.dialog.close();
+                    if let Some(done) = done {
+                        done(Saved { file, backup });
+                    }
+                }
+                Err(reason) => this.fail(&reason),
+            }
+        });
+    }
+}
+
+/// What the dialog shows wrong for a host of ~/.ssh/config: the field, or
+/// that a value was changed that can only be read.
+fn config_problem(found: &Found, input: &NewSession) -> (Option<Field>, bool) {
+    match ssh_config_edit::changes(found, input) {
+        Err(Some(field)) => return (Some(field), false),
+        Err(None) => return (None, true),
+        Ok(_) => {}
+    }
+    let extras = &input.extras;
+    let field = if input.folder.contains(char::is_control) {
+        Some(Field::Folder)
+    } else if !extras.comment_ok() {
+        Some(Field::Comment)
+    } else if !extras.record_ok() {
+        Some(Field::RecordTo)
+    } else if !extras.font_ok() {
+        Some(Field::TerminalFont)
+    } else {
+        None
+    };
+    (field, false)
+}
+
+/// A path for the user: below the home folder with "~/", which keeps it
+/// short enough to break a line around it.
+pub fn shown_path(path: &std::path::Path) -> String {
+    match path.strip_prefix(paths().home()) {
+        Ok(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
+}
+
+/// The time for the name of a copy, such as 2026-12-03-143012.
+pub fn stamp() -> String {
+    glib::DateTime::now_local()
+        .and_then(|now| now.format("%Y-%m-%d-%H%M%S"))
+        .map(|text| text.to_string())
+        .unwrap_or_else(|_| "0000-00-00-000000".to_owned())
+}
+
+/// Lines of a block for the question: number and text, "-" before a line
+/// that goes, "+" before one that comes.
+pub fn numbered(lines: &[(usize, String, bool)], mark: char) -> String {
+    lines
+        .iter()
+        .map(|(number, text, differs)| {
+            let mark = if *differs { mark } else { ' ' };
+            // A tab looks like one; other control characters are marked.
+            let text = printable(&text.replace('\t', "    "));
+            format!("{mark} {number:>5}  {text}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Lines shown in a question, in a fixed font, scrolled where there are many.
+pub fn lines_view(text: &str) -> gtk::ScrolledWindow {
+    let label = gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .selectable(true)
+        .use_markup(false)
+        .css_classes(["monospace"])
+        .build();
+    // The height comes from the number of lines: a height for a width
+    // narrower than the longest line would not fit the label.
+    let lines = i32::try_from(text.lines().count()).unwrap_or(i32::MAX);
+    gtk::ScrolledWindow::builder()
+        .child(&label)
+        .propagate_natural_width(true)
+        .max_content_width(640)
+        .min_content_height(lines.saturating_mul(20).saturating_add(8).min(320))
+        .build()
+}
+
+/// Asks before a change of a file below ~/.ssh is written, every time:
+/// answered with "write" or "cancel".
+pub fn config_question(
+    found: &Found,
+    plan: &ssh_config_edit::Plan,
+    note: Option<&str>,
+) -> adw::AlertDialog {
+    let mut body = Vec::new();
+    if let Some(note) = note {
+        body.push(note.to_owned());
+    }
+    body.push(
+        gettext("Lotse changes these lines of {file}; everything else stays as it is.")
+            .replace("{file}", &shown_path(&plan.file)),
+    );
+    if !ssh_config_edit::copied_already(found) {
+        body.push(gettext(
+            "A copy of the file is made first, beside it, as .{name}.lotse-backup-DATE. The last five copies are kept.",
+        ).replace("{name}", &found.path.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    body.extend(plan.warnings.iter().cloned());
+    let text = format!(
+        "{}\n{}\n\n{}\n{}",
+        gettext("Before:"),
+        numbered(&plan.before, '-'),
+        gettext("After:"),
+        numbered(&plan.after, '+'),
+    );
+    let dialog = adw::AlertDialog::builder()
+        .heading(gettext("Change the SSH Configuration?"))
+        .body(printable(&body.join("\n\n")))
+        .build();
+    dialog.set_extra_child(Some(&lines_view(&text)));
+    dialog.add_response("cancel", &gettext("_Cancel"));
+    dialog.add_response("write", &gettext("_Write"));
+    dialog.set_response_appearance("write", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog
 }
 
 /// Asks before ~/.ssh/config gets the Include line: answered with "add" or
@@ -1739,6 +2112,28 @@ fn fill(text: &str, values: &[(&str, &str)]) -> String {
         }
     }
     out
+}
+
+/// The lines that a question shows in a fixed font.
+#[cfg(test)]
+pub fn question_lines(dialog: &adw::AlertDialog) -> String {
+    fn label_in(widget: &gtk::Widget) -> Option<gtk::Label> {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            return Some(label.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(inner) = child {
+            if let Some(label) = label_in(&inner) {
+                return Some(label);
+            }
+            child = inner.next_sibling();
+        }
+        None
+    }
+    let extra = dialog.extra_child().expect("extra child");
+    label_in(&extra)
+        .map(|l| l.label().to_string())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -1914,6 +2309,26 @@ impl NewSessionDialog {
 
     pub fn question(&self) -> Option<adw::AlertDialog> {
         self.confirm.upgrade()
+    }
+
+    /// What the note on a host of ~/.ssh/config says, if it is shown.
+    pub fn config_note_text(&self) -> Option<String> {
+        self.config_note
+            .is_visible()
+            .then(|| self.config_note.label().to_string())
+    }
+
+    /// Whether the dialog was saved and closed.
+    pub fn saved(&self) -> bool {
+        self.on_saved.borrow().is_none()
+    }
+
+    pub fn name_editable(&self) -> bool {
+        self.name.is_editable()
+    }
+
+    pub fn host_editable(&self) -> bool {
+        self.host.is_editable()
     }
 
     pub fn clipboard_shown(&self) -> bool {

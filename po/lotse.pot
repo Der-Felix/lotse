@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-03 14:00+0100\n"
+"POT-Creation-Date: 2026-12-03 16:04+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -169,7 +169,7 @@ msgstr ""
 msgid "The SSH gateway {gateway} cannot reach {target}."
 msgstr ""
 
-#: core/src/import.rs:71 src/new_session.rs:753 src/sftp_browser.rs:352
+#: core/src/import.rs:71 src/new_session.rs:863 src/sftp_browser.rs:352
 msgid "Name"
 msgstr ""
 
@@ -178,7 +178,7 @@ msgstr ""
 msgid "Host"
 msgstr ""
 
-#: core/src/import.rs:73 src/new_session.rs:450 src/stations.rs:40
+#: core/src/import.rs:73 src/new_session.rs:550 src/stations.rs:40
 msgid "Port"
 msgstr ""
 
@@ -191,11 +191,11 @@ msgstr ""
 msgid "Domain"
 msgstr ""
 
-#: core/src/import.rs:76 src/new_session.rs:754
+#: core/src/import.rs:76 src/new_session.rs:864
 msgid "Folder"
 msgstr ""
 
-#: core/src/import.rs:77 src/new_session.rs:650
+#: core/src/import.rs:77 src/new_session.rs:760
 msgid "Key file"
 msgstr ""
 
@@ -207,7 +207,7 @@ msgstr ""
 msgid "Command"
 msgstr ""
 
-#: core/src/import.rs:80 src/new_session.rs:654
+#: core/src/import.rs:80 src/new_session.rs:764
 msgid "Keepalive"
 msgstr ""
 
@@ -219,7 +219,7 @@ msgstr ""
 msgid "Terminal font"
 msgstr ""
 
-#: core/src/import.rs:83 src/new_session.rs:721
+#: core/src/import.rs:83 src/new_session.rs:831
 msgid "Record into folder"
 msgstr ""
 
@@ -227,11 +227,11 @@ msgstr ""
 msgid "SSH gateway"
 msgstr ""
 
-#: core/src/import.rs:85 src/helpers.rs:503 src/new_session.rs:755
+#: core/src/import.rs:85 src/helpers.rs:503 src/new_session.rs:865
 msgid "Comment"
 msgstr ""
 
-#: core/src/import.rs:254 core/src/manage.rs:454 core/src/store.rs:453
+#: core/src/import.rs:254 core/src/manage.rs:456 core/src/store.rs:453
 #: core/src/store.rs:489 core/src/store.rs:546 core/src/store.rs:567
 #: core/src/store.rs:578 core/src/store.rs:602 src/import_dialog.rs:402
 msgid "A session of this name exists already."
@@ -273,70 +273,70 @@ msgstr ""
 msgid "Its SSH gateway passes {name}, the session that was there before."
 msgstr ""
 
-#: core/src/manage.rs:68
+#: core/src/manage.rs:70
 msgid ""
 "Lotse has no file for this session: it comes from ~/.ssh/config, or its file "
 "was removed meanwhile."
 msgstr ""
 
-#: core/src/manage.rs:92 core/src/manage.rs:749
+#: core/src/manage.rs:94 core/src/manage.rs:751
 msgid "This profile cannot be read; repair its file first."
 msgstr ""
 
-#: core/src/manage.rs:100 core/src/manage.rs:785
+#: core/src/manage.rs:102 core/src/manage.rs:787
 msgid "This session cannot be read; repair its file first."
 msgstr ""
 
-#: core/src/manage.rs:284
+#: core/src/manage.rs:286
 msgid ""
 "sessions.toml lists folders in a way that Lotse cannot change; use "
 "[[folder]] tables."
 msgstr ""
 
-#: core/src/manage.rs:500 core/src/store.rs:386
+#: core/src/manage.rs:502 core/src/manage.rs:969 core/src/store.rs:386
 msgid "The input is not valid."
 msgstr ""
 
-#: core/src/manage.rs:513 src/new_session.rs:1507
+#: core/src/manage.rs:515 src/new_session.rs:1622
 msgid ""
 "A jump host cannot be set next to the ProxyCommand that was set by hand."
 msgstr ""
 
-#: core/src/manage.rs:569 core/src/manage.rs:633 core/src/store.rs:520
+#: core/src/manage.rs:571 core/src/manage.rs:635 core/src/store.rs:520
 msgid "The SSH gateway is not valid."
 msgstr ""
 
-#: core/src/manage.rs:710
+#: core/src/manage.rs:712
 msgid "The kind of a session cannot be changed."
 msgstr ""
 
-#: core/src/manage.rs:732
+#: core/src/manage.rs:734
 msgid ""
 "The session cannot be copied: its name is too long, or its file holds values "
 "that Lotse does not accept."
 msgstr ""
 
-#: core/src/manage.rs:758 core/src/manage.rs:788
+#: core/src/manage.rs:760 core/src/manage.rs:790
 msgid "{name} (copy)"
 msgstr ""
 
-#: core/src/manage.rs:759 core/src/manage.rs:789
+#: core/src/manage.rs:761 core/src/manage.rs:791
 msgid "{name} (copy {number})"
 msgstr ""
 
-#: core/src/manage.rs:821 src/new_session.rs:1503
+#: core/src/manage.rs:823 src/new_session.rs:1618
 msgid "The folder cannot be used."
 msgstr ""
 
-#: core/src/manage.rs:909
+#: core/src/manage.rs:911
 msgid "The file of this session holds further hosts. Delete it by hand."
 msgstr ""
 
-#: core/src/manage.rs:944
+#: core/src/manage.rs:1124
 msgid "A folder of this name exists already."
 msgstr ""
 
-#: core/src/manage.rs:971 src/helpers.rs:436
+#: core/src/manage.rs:1151 src/helpers.rs:436
 msgid "The folder does not exist."
 msgstr ""
 
@@ -410,67 +410,75 @@ msgstr ""
 msgid "Disk / {percent} %"
 msgstr ""
 
-#: core/src/sessions.rs:289 core/src/sessions.rs:306
+#: core/src/sessions.rs:292 core/src/sessions.rs:309
 msgid "favorites must be a list of names"
 msgstr ""
 
-#: core/src/sessions.rs:297 core/src/sessions.rs:595
+#: core/src/sessions.rs:300 core/src/sessions.rs:362 core/src/sessions.rs:652
 msgid "unknown host {host}"
 msgstr ""
 
-#: core/src/sessions.rs:477
+#: core/src/sessions.rs:375 core/src/sessions.rs:383
+msgid "ssh-host must hold a table for each host"
+msgstr ""
+
+#: core/src/sessions.rs:534
 msgid "further problems are not shown"
 msgstr ""
 
-#: core/src/sessions.rs:550
+#: core/src/sessions.rs:607
 msgid "\"folder\" must be a list of tables ([[folder]])"
 msgstr ""
 
-#: core/src/sessions.rs:559
+#: core/src/sessions.rs:616
 msgid "a folder has no name"
 msgstr ""
 
-#: core/src/sessions.rs:573 core/src/sessions.rs:585
+#: core/src/sessions.rs:630 core/src/sessions.rs:642
 msgid "hosts of folder {name} must be a list of names"
 msgstr ""
 
-#: core/src/settings.rs:266
+#: core/src/settings.rs:275
 msgid "\"color-scheme\" must be \"dark\", \"system\" or \"light\""
 msgstr ""
 
-#: core/src/settings.rs:271
+#: core/src/settings.rs:280
 msgid "\"show-ssh-hosts\" must be true or false"
 msgstr ""
 
-#: core/src/settings.rs:276
+#: core/src/settings.rs:285
 msgid "\"window-buttons\" must be \"system\" or \"all\""
 msgstr ""
 
-#: core/src/settings.rs:286
+#: core/src/settings.rs:295
 msgid "\"terminal-colors\" must be one of {names}"
 msgstr ""
 
-#: core/src/settings.rs:295
+#: core/src/settings.rs:304
 msgid "\"terminal-font\" must be a font such as \"Monospace 11\""
 msgstr ""
 
-#: core/src/settings.rs:304
+#: core/src/settings.rs:313
 msgid "\"files-divider\" must be a number of pixels"
 msgstr ""
 
-#: core/src/settings.rs:310
+#: core/src/settings.rs:319
 msgid "\"toolbar\" must be \"large\" or \"compact\""
 msgstr ""
 
-#: core/src/settings.rs:315
+#: core/src/settings.rs:324
+msgid "\"edit_ssh_config\" must be true or false"
+msgstr ""
+
+#: core/src/settings.rs:328
 msgid "\"server-load\" must be true or false"
 msgstr ""
 
-#: core/src/settings.rs:319
+#: core/src/settings.rs:332
 msgid "\"connection-notice\" must be true or false"
 msgstr ""
 
-#: core/src/settings.rs:323
+#: core/src/settings.rs:336
 msgid "\"sftp_sidebar_auto\" must be true or false"
 msgstr ""
 
@@ -562,6 +570,98 @@ msgstr ""
 msgid "the file is too large"
 msgstr ""
 
+#: core/src/ssh_config_edit.rs:252
+msgid ""
+"Editing ~/.ssh/config is switched off in the settings (\"Edit Hosts of "
+"~/.ssh/config\")."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:255
+msgid ""
+"Its Host line has a pattern (*, ? or !): it applies to more than this host."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:257
+msgid "Its Host line names more than this host."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:259
+msgid ""
+"It stands inside a Match block, or in a file that a Host or Match line "
+"includes."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:262
+msgid ""
+"It is in a file that is not below ~/.ssh, not yours, not a regular file, or "
+"one of Lotse's own."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:264
+msgid "The block includes other files."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:265
+msgid "The file is not text that Lotse can read."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:503
+msgid "The host {alias} is not in ~/.ssh/config."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:512
+msgid "The file of this host could not be read."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:570
+msgid "written in a way that Lotse cannot show"
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:571
+msgid "set more than once in the block"
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:631
+msgid ""
+"a jump host that Lotse cannot take as a station, such as an ssh:// address"
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:868
+msgid "A value holds a line break or a control character."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:882
+msgid ""
+"{key} is set before, in {place}, for this host; ssh uses that value, not the "
+"new one."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:886
+msgid ""
+"{key} may be set before, in {place} (a Match block); ssh would then use that "
+"value."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:904
+msgid "A line of the block cannot be changed."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:1012
+msgid ""
+"{alias} is named again in a later Host line ({places}); ssh still knows it "
+"from there after this block is deleted."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:1016
+msgid ""
+"{alias} is named again in a later Host line ({places}); ssh takes from there "
+"what this block does not set."
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:1076
+msgid "{file} could not be written: {reason}"
+msgstr ""
+
 #: core/src/ssh_file.rs:227
 msgid "The file of this session was changed in a way that Lotse cannot edit."
 msgstr ""
@@ -570,7 +670,7 @@ msgstr ""
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr ""
 
-#: core/src/store.rs:610 src/import_dialog.rs:461 src/window.rs:2145
+#: core/src/store.rs:610 src/import_dialog.rs:461 src/window.rs:2157
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr ""
 
@@ -617,10 +717,10 @@ msgid "There are no sessions to export."
 msgstr ""
 
 #: src/export_dialog.rs:117 src/ftp_tab.rs:197 src/helpers.rs:542
-#: src/import_dialog.rs:161 src/multi_exec.rs:104 src/new_session.rs:312
-#: src/new_session.rs:1705 src/rdp/dialogs.rs:79 src/rdp/dialogs.rs:167
-#: src/tree_actions.rs:65 src/window.rs:1586 src/window.rs:2225
-#: src/window.rs:2488
+#: src/import_dialog.rs:161 src/multi_exec.rs:104 src/new_session.rs:412
+#: src/new_session.rs:2043 src/new_session.rs:2078 src/rdp/dialogs.rs:79
+#: src/rdp/dialogs.rs:167 src/tree_actions.rs:73 src/tree_actions.rs:328
+#: src/window.rs:1598 src/window.rs:2237 src/window.rs:2500
 msgid "_Cancel"
 msgstr ""
 
@@ -633,9 +733,9 @@ msgid "Export Sessions"
 msgstr ""
 
 #: src/export_dialog.rs:272 src/import_dialog.rs:264 src/opened.rs:217
-#: src/opened.rs:223 src/rdp/tab.rs:1132 src/rdp/tab.rs:1185 src/window.rs:1690
-#: src/window.rs:2004 src/window.rs:2249 src/window.rs:2324 src/window.rs:2717
-#: src/window.rs:3569
+#: src/opened.rs:223 src/rdp/tab.rs:1132 src/rdp/tab.rs:1185 src/window.rs:1702
+#: src/window.rs:2016 src/window.rs:2261 src/window.rs:2336 src/window.rs:2774
+#: src/window.rs:3626
 msgid "internal error"
 msgstr ""
 
@@ -1056,11 +1156,11 @@ msgstr ""
 msgid "Folder created: {folder}"
 msgstr ""
 
-#: src/main.rs:91
+#: src/main.rs:92
 msgid "Open the session of this name, as the session tree names it"
 msgstr ""
 
-#: src/main.rs:92
+#: src/main.rs:93
 msgid "NAME"
 msgstr ""
 
@@ -1089,420 +1189,481 @@ msgstr ""
 msgid "_Start MultiExec"
 msgstr ""
 
-#: src/new_session.rs:73
+#: src/new_session.rs:75
 msgid "A terminal over SSH"
 msgstr ""
 
-#: src/new_session.rs:74
+#: src/new_session.rs:76
 msgid "Files over SSH"
 msgstr ""
 
-#: src/new_session.rs:75
+#: src/new_session.rs:77
 msgid "Files over FTP, encrypted with FTPS"
 msgstr ""
 
-#: src/new_session.rs:76
+#: src/new_session.rs:78
 msgid "A Windows desktop"
 msgstr ""
 
-#: src/new_session.rs:79
+#: src/new_session.rs:81
 msgid "A remote desktop, usually not encrypted"
 msgstr ""
 
-#: src/new_session.rs:83
+#: src/new_session.rs:85
 msgid "A terminal over telnet, not encrypted"
 msgstr ""
 
-#: src/new_session.rs:85
+#: src/new_session.rs:87
 msgid "Serial"
 msgstr ""
 
-#: src/new_session.rs:85
+#: src/new_session.rs:87
 msgid "A serial line of this computer"
 msgstr ""
 
-#: src/new_session.rs:90 src/sidebar.rs:881
+#: src/new_session.rs:92 src/sidebar.rs:877
 msgid "No symbol"
 msgstr ""
 
-#: src/new_session.rs:309
-msgid "Optional"
+#: src/new_session.rs:322
+msgid "Edit Host of the SSH Configuration"
 msgstr ""
 
-#: src/new_session.rs:310 src/window.rs:2226
-msgid "_OK"
+#: src/new_session.rs:339
+msgid ""
+"From {file}. Only what you change is written there. Symbol, comment, look "
+"and folder are kept by Lotse in sessions.toml. The name cannot be changed "
+"here."
 msgstr ""
 
-#: src/new_session.rs:327 src/new_session.rs:434 src/new_session.rs:980
-msgid "As in the settings"
-msgstr ""
-
-#: src/new_session.rs:344 src/new_session.rs:346 src/terminal_settings.rs:63
-msgid "Default"
+#: src/new_session.rs:345
+msgid "Its options can only be read: {reason}"
 msgstr ""
 
 #: src/new_session.rs:350
+msgid "{option} can only be read: {reason}"
+msgstr ""
+
+#: src/new_session.rs:409
+msgid "Optional"
+msgstr ""
+
+#: src/new_session.rs:410 src/window.rs:2238
+msgid "_OK"
+msgstr ""
+
+#: src/new_session.rs:427 src/new_session.rs:534 src/new_session.rs:1091
+msgid "As in the settings"
+msgstr ""
+
+#: src/new_session.rs:444 src/new_session.rs:446 src/terminal_settings.rs:63
+msgid "Default"
+msgstr ""
+
+#: src/new_session.rs:450
 msgid "Optional, e.g. ~/recordings"
 msgstr ""
 
-#: src/new_session.rs:362
+#: src/new_session.rs:462
 msgid "Edit Session"
 msgstr ""
 
-#: src/new_session.rs:364
+#: src/new_session.rs:464
 msgid "New Session"
 msgstr ""
 
-#: src/new_session.rs:399
+#: src/new_session.rs:499
 msgid "Specify _user"
 msgstr ""
 
-#: src/new_session.rs:404
+#: src/new_session.rs:504
 msgid "Optional, e.g. Office/Floor 1"
 msgstr ""
 
-#: src/new_session.rs:407
+#: src/new_session.rs:507
 msgid "Choose a file"
 msgstr ""
 
-#: src/new_session.rs:410
+#: src/new_session.rs:510
 msgid "Optional, in seconds"
 msgstr ""
 
-#: src/new_session.rs:426
+#: src/new_session.rs:526
 msgid ""
 "A recording holds what is typed and shown in the terminal as plain text."
 msgstr ""
 
-#: src/new_session.rs:435
+#: src/new_session.rs:535
 msgid "On"
 msgstr ""
 
-#: src/new_session.rs:436 src/new_session.rs:477
+#: src/new_session.rs:536 src/new_session.rs:587
 msgid "Off"
 msgstr ""
 
-#: src/new_session.rs:445
+#: src/new_session.rs:545
 msgid "Local port"
 msgstr ""
 
-#: src/new_session.rs:446
+#: src/new_session.rs:546
 msgid "Port on the server"
 msgstr ""
 
-#: src/new_session.rs:447
+#: src/new_session.rs:547
 msgid "SOCKS proxy"
 msgstr ""
 
-#: src/new_session.rs:454
+#: src/new_session.rs:554
 msgid "Target, host:port"
 msgstr ""
 
-#: src/new_session.rs:457 src/stations.rs:47
+#: src/new_session.rs:557 src/stations.rs:47
 msgid "Add"
 msgstr ""
 
-#: src/new_session.rs:471
+#: src/new_session.rs:571
 msgid "Choose a folder"
 msgstr ""
 
-#: src/new_session.rs:475
+#: src/new_session.rs:585
 msgid "Both directions"
 msgstr ""
 
-#: src/new_session.rs:476
+#: src/new_session.rs:586
 msgid "Only from the server"
 msgstr ""
 
-#: src/new_session.rs:480
+#: src/new_session.rs:590
 msgid "Automatic"
 msgstr ""
 
-#: src/new_session.rs:481
+#: src/new_session.rs:591
 msgid "Graphics hardware (GPU)"
 msgstr ""
 
-#: src/new_session.rs:482
+#: src/new_session.rs:592
 msgid "Processor (CPU)"
 msgstr ""
 
-#: src/new_session.rs:492 src/new_session.rs:495
+#: src/new_session.rs:602 src/new_session.rs:605
 msgid "None"
 msgstr ""
 
-#: src/new_session.rs:492
+#: src/new_session.rs:602
 msgid "Even"
 msgstr ""
 
-#: src/new_session.rs:492
+#: src/new_session.rs:602
 msgid "Odd"
 msgstr ""
 
-#: src/new_session.rs:496
+#: src/new_session.rs:606
 msgid "Hardware (RTS/CTS)"
 msgstr ""
 
-#: src/new_session.rs:497
+#: src/new_session.rs:607
 msgid "Software (XON/XOFF)"
 msgstr ""
 
-#: src/new_session.rs:559
+#: src/new_session.rs:669
 msgid "_Host"
 msgstr ""
 
-#: src/new_session.rs:564
+#: src/new_session.rs:674
 msgid "_Domain"
 msgstr ""
 
-#: src/new_session.rs:565
+#: src/new_session.rs:675
 msgid "_Port"
 msgstr ""
 
-#: src/new_session.rs:567
+#: src/new_session.rs:677
 msgid "Encrypted (FTPS)"
 msgstr ""
 
-#: src/new_session.rs:577
+#: src/new_session.rs:687
 msgid "De_vice"
 msgstr ""
 
-#: src/new_session.rs:578
+#: src/new_session.rs:688
 msgid "Speed (baud)"
 msgstr ""
 
-#: src/new_session.rs:579
+#: src/new_session.rs:689
 msgid "Data bits"
 msgstr ""
 
-#: src/new_session.rs:580
+#: src/new_session.rs:690
 msgid "Parity"
 msgstr ""
 
-#: src/new_session.rs:581
+#: src/new_session.rs:691
 msgid "Stop bits"
 msgstr ""
 
-#: src/new_session.rs:582
+#: src/new_session.rs:692
 msgid "Flow control"
 msgstr ""
 
-#: src/new_session.rs:657
+#: src/new_session.rs:767
 msgid "Command at login"
 msgstr ""
 
-#: src/new_session.rs:660
+#: src/new_session.rs:770
 msgid "Forward X11"
 msgstr ""
 
-#: src/new_session.rs:665
+#: src/new_session.rs:775
 msgid "Forward the agent"
 msgstr ""
 
-#: src/new_session.rs:669
+#: src/new_session.rs:779
 msgid "Only for servers that you trust"
 msgstr ""
 
-#: src/new_session.rs:675
+#: src/new_session.rs:785
 msgid "Compression"
 msgstr ""
 
-#: src/new_session.rs:679
+#: src/new_session.rs:789
 msgid "For slow connections"
 msgstr ""
 
-#: src/new_session.rs:685 src/sftp_browser.rs:289
+#: src/new_session.rs:795 src/sftp_browser.rs:289
 msgid "Follow terminal folder"
 msgstr ""
 
-#: src/new_session.rs:689
+#: src/new_session.rs:799
 msgid "Needs the shell integration of the server"
 msgstr ""
 
-#: src/new_session.rs:695
+#: src/new_session.rs:805
 msgid "Server load"
 msgstr ""
 
-#: src/new_session.rs:699
+#: src/new_session.rs:809
 msgid "Reads /proc and df over the shared connection"
 msgstr ""
 
-#: src/new_session.rs:703
+#: src/new_session.rs:813
 msgid "Clipboard"
 msgstr ""
 
-#: src/new_session.rs:704
+#: src/new_session.rs:814
 msgid "Decoding"
 msgstr ""
 
-#: src/new_session.rs:715 src/terminal_settings.rs:65
+#: src/new_session.rs:825 src/terminal_settings.rs:65
 msgid "Font"
 msgstr ""
 
-#: src/new_session.rs:718 src/terminal_settings.rs:54
+#: src/new_session.rs:828 src/terminal_settings.rs:54
 msgid "Colors"
 msgstr ""
 
-#: src/new_session.rs:739
+#: src/new_session.rs:849
 msgid "SSH gateway, in order"
 msgstr ""
 
-#: src/new_session.rs:740
+#: src/new_session.rs:850
 msgid "Jump hosts, in order"
 msgstr ""
 
-#: src/new_session.rs:741
+#: src/new_session.rs:851
 msgid "ProxyCommand, set by hand"
 msgstr ""
 
-#: src/new_session.rs:742
+#: src/new_session.rs:852
 msgid "Port forwardings"
 msgstr ""
 
-#: src/new_session.rs:756
+#: src/new_session.rs:866
 msgid "Symbol"
 msgstr ""
 
-#: src/new_session.rs:757
+#: src/new_session.rs:867
 msgid "Favorite"
 msgstr ""
 
-#: src/new_session.rs:763
+#: src/new_session.rs:873
 msgid "Advanced"
 msgstr ""
 
-#: src/new_session.rs:769 src/terminal_settings.rs:82
+#: src/new_session.rs:879 src/terminal_settings.rs:82
 msgid "Terminal"
 msgstr ""
 
-#: src/new_session.rs:775 src/sidebar.rs:905
+#: src/new_session.rs:885 src/sidebar.rs:901
 msgid "Network"
 msgstr ""
 
-#: src/new_session.rs:781
+#: src/new_session.rs:891
 msgid "Bookmark"
 msgstr ""
 
-#: src/new_session.rs:1021
+#: src/new_session.rs:1132
 msgid "Choose a Folder for Recordings"
 msgstr ""
 
-#: src/new_session.rs:1149 src/stations.rs:239
+#: src/new_session.rs:1260 src/stations.rs:239
 msgid "Remove"
 msgstr ""
 
-#: src/new_session.rs:1188
+#: src/new_session.rs:1299
 msgid "Choose a Key File"
 msgstr ""
 
-#: src/new_session.rs:1452
+#: src/new_session.rs:1563
 msgid ""
 "VNC is usually not encrypted. Use it through an SSH tunnel where you can."
 msgstr ""
 
-#: src/new_session.rs:1454
+#: src/new_session.rs:1565
 msgid "Without encryption, FTP sends the password as plain text."
 msgstr ""
 
-#: src/new_session.rs:1455
+#: src/new_session.rs:1566
 msgid "Telnet is not encrypted."
 msgstr ""
 
-#: src/new_session.rs:1461
+#: src/new_session.rs:1572
 msgid "Basic SSH settings"
 msgstr ""
 
-#: src/new_session.rs:1462
+#: src/new_session.rs:1573
 msgid "Basic SFTP settings"
 msgstr ""
 
-#: src/new_session.rs:1463
+#: src/new_session.rs:1574
 msgid "Basic FTP settings"
 msgstr ""
 
-#: src/new_session.rs:1464
+#: src/new_session.rs:1575
 msgid "Basic RDP settings"
 msgstr ""
 
-#: src/new_session.rs:1465
+#: src/new_session.rs:1576
 msgid "Basic VNC settings"
 msgstr ""
 
-#: src/new_session.rs:1466
+#: src/new_session.rs:1577
 msgid "Basic Telnet settings"
 msgstr ""
 
-#: src/new_session.rs:1467
+#: src/new_session.rs:1578
 msgid "Basic serial line settings"
 msgstr ""
 
-#: src/new_session.rs:1496
+#: src/new_session.rs:1611
 msgid ""
 "The name may only contain letters, digits, dots, dashes and underscores."
 msgstr ""
 
-#: src/new_session.rs:1498
+#: src/new_session.rs:1613
 msgid "The name cannot be used."
 msgstr ""
 
-#: src/new_session.rs:1499
+#: src/new_session.rs:1614
 msgid "The host is not valid."
 msgstr ""
 
-#: src/new_session.rs:1500
+#: src/new_session.rs:1615
 msgid "The port must be a number from 1 to 65535."
 msgstr ""
 
-#: src/new_session.rs:1501
+#: src/new_session.rs:1616
 msgid "The user contains characters that cannot be used."
 msgstr ""
 
-#: src/new_session.rs:1502
+#: src/new_session.rs:1617
 msgid "The domain cannot be used."
 msgstr ""
 
-#: src/new_session.rs:1504
+#: src/new_session.rs:1619
 msgid "The key file cannot be used."
 msgstr ""
 
-#: src/new_session.rs:1505
+#: src/new_session.rs:1620
 msgid "The jump host is not valid."
 msgstr ""
 
-#: src/new_session.rs:1509
+#: src/new_session.rs:1624
 msgid "The command cannot be used."
 msgstr ""
 
-#: src/new_session.rs:1511
+#: src/new_session.rs:1626
 msgid "The keepalive must be a number of seconds from 1 to 86400."
 msgstr ""
 
-#: src/new_session.rs:1513
+#: src/new_session.rs:1628
 msgid "The device must be a path such as /dev/ttyUSB0."
 msgstr ""
 
-#: src/new_session.rs:1514
+#: src/new_session.rs:1629
 msgid "The font cannot be used."
 msgstr ""
 
-#: src/new_session.rs:1515
+#: src/new_session.rs:1630
 msgid "The folder for recordings must start with / or ~/."
 msgstr ""
 
-#: src/new_session.rs:1517
+#: src/new_session.rs:1632
 msgid "The comment must be one line of at most 500 characters."
 msgstr ""
 
-#: src/new_session.rs:1520
+#: src/new_session.rs:1635
 msgid ""
 "The SSH gateway is not valid: give the name of an SSH session, or a host "
 "with an optional port and user."
 msgstr ""
 
 #: src/new_session.rs:1637
+msgid "A value that can only be read was changed."
+msgstr ""
+
+#: src/new_session.rs:1766 src/new_session.rs:1863 src/new_session.rs:1919
 msgid "The session could not be saved."
 msgstr ""
 
-#: src/new_session.rs:1684
+#: src/new_session.rs:1881
+msgid ""
+"The file was changed meanwhile, and a changed value can now only be read. "
+"Nothing was written."
+msgstr ""
+
+#: src/new_session.rs:1895
+msgid ""
+"The file was changed meanwhile. It was read again; please check the changes "
+"once more."
+msgstr ""
+
+#: src/new_session.rs:2022
+msgid "Lotse changes these lines of {file}; everything else stays as it is."
+msgstr ""
+
+#: src/new_session.rs:2027 src/tree_actions.rs:302
+msgid ""
+"A copy of the file is made first, beside it, as .{name}.lotse-backup-DATE. "
+"The last five copies are kept."
+msgstr ""
+
+#: src/new_session.rs:2033
+msgid "Before:"
+msgstr ""
+
+#: src/new_session.rs:2035
+msgid "After:"
+msgstr ""
+
+#: src/new_session.rs:2039 src/new_session.rs:2075
+msgid "Change the SSH Configuration?"
+msgstr ""
+
+#: src/new_session.rs:2044
+msgid "_Write"
+msgstr ""
+
+#: src/new_session.rs:2057
 msgid ""
 "So that ssh knows the sessions created here, Lotse adds one line at the top "
 "of {config}:\n"
@@ -1514,7 +1675,7 @@ msgid ""
 "{backup}"
 msgstr ""
 
-#: src/new_session.rs:1687
+#: src/new_session.rs:2060
 msgid ""
 "So that ssh knows the sessions created here, Lotse creates {config} with one "
 "line:\n"
@@ -1524,11 +1685,7 @@ msgid ""
 "There is no file yet, so there is nothing to back up."
 msgstr ""
 
-#: src/new_session.rs:1702
-msgid "Change the SSH Configuration?"
-msgstr ""
-
-#: src/new_session.rs:1706
+#: src/new_session.rs:2079
 msgid "_Add Line"
 msgstr ""
 
@@ -1599,19 +1756,19 @@ msgstr ""
 msgid "the lock file cannot be used"
 msgstr ""
 
-#: src/platform/linux/ssh.rs:352
+#: src/platform/linux/ssh.rs:358
 msgid "XDG_RUNTIME_DIR is not set"
 msgstr ""
 
-#: src/platform/linux/ssh.rs:367
+#: src/platform/linux/ssh.rs:373
 msgid "the path for control sockets is not usable"
 msgstr ""
 
-#: src/platform/linux/ssh.rs:370
+#: src/platform/linux/ssh.rs:376
 msgid "the path for control sockets is too long"
 msgstr ""
 
-#: src/platform/linux/ssh.rs:384
+#: src/platform/linux/ssh.rs:390
 msgid "the directory for control sockets is not private to the user"
 msgstr ""
 
@@ -2056,7 +2213,7 @@ msgstr ""
 msgid "Permissions…"
 msgstr ""
 
-#: src/sftp_browser.rs:437 src/sidebar.rs:86
+#: src/sftp_browser.rs:437 src/sidebar.rs:89
 msgid "Delete…"
 msgstr ""
 
@@ -2064,7 +2221,7 @@ msgstr ""
 msgid "New File…"
 msgstr ""
 
-#: src/sftp_browser.rs:441 src/sidebar.rs:95
+#: src/sftp_browser.rs:441 src/sidebar.rs:98
 msgid "New Folder…"
 msgstr ""
 
@@ -2215,107 +2372,107 @@ msgstr ""
 msgid "{Y}-{m}-{d}"
 msgstr ""
 
-#: src/sidebar.rs:83
+#: src/sidebar.rs:86
 msgid "Edit…"
 msgstr ""
 
-#: src/sidebar.rs:84
+#: src/sidebar.rs:87
 msgid "Duplicate"
 msgstr ""
 
-#: src/sidebar.rs:85
+#: src/sidebar.rs:88
 msgid "Move to Folder…"
 msgstr ""
 
-#: src/sidebar.rs:87
+#: src/sidebar.rs:90
 msgid "Ping"
 msgstr ""
 
-#: src/sidebar.rs:88
+#: src/sidebar.rs:91
 msgid "Check Port"
 msgstr ""
 
-#: src/sidebar.rs:94
+#: src/sidebar.rs:97
 msgid "New Session Here…"
 msgstr ""
 
-#: src/sidebar.rs:96
+#: src/sidebar.rs:99
 msgid "Rename Folder…"
 msgstr ""
 
-#: src/sidebar.rs:97
+#: src/sidebar.rs:100
 msgid "Delete Folder…"
 msgstr ""
 
-#: src/sidebar.rs:98
+#: src/sidebar.rs:101
 msgid "Open All Sessions"
 msgstr ""
 
-#: src/sidebar.rs:143
+#: src/sidebar.rs:146
 msgid "Filter …"
 msgstr ""
 
-#: src/sidebar.rs:151 src/toolbar.rs:394
+#: src/sidebar.rs:154 src/toolbar.rs:394
 msgid "Show hosts from ~/.ssh/config"
 msgstr ""
 
-#: src/sidebar.rs:181
+#: src/sidebar.rs:184
 msgid "Configuration problems (see tooltip)"
 msgstr ""
 
-#: src/sidebar.rs:571
+#: src/sidebar.rs:584
 msgid "No hosts were found in ~/.ssh/config."
 msgstr ""
 
-#: src/sidebar.rs:573
+#: src/sidebar.rs:586
 msgid "No favorites or folders yet."
 msgstr ""
 
-#: src/sidebar.rs:581
+#: src/sidebar.rs:594
 msgid "No matches."
 msgstr ""
 
-#: src/sidebar.rs:606
+#: src/sidebar.rs:619
 msgid "Favorites"
 msgstr ""
 
-#: src/sidebar.rs:613
+#: src/sidebar.rs:626
 msgid "User sessions"
 msgstr ""
 
-#: src/sidebar.rs:620
+#: src/sidebar.rs:633
 msgid "SSH configuration"
 msgstr ""
 
-#: src/sidebar.rs:901
+#: src/sidebar.rs:897
 msgid "Linux"
 msgstr ""
 
-#: src/sidebar.rs:902
+#: src/sidebar.rs:898
 msgid "Windows"
 msgstr ""
 
-#: src/sidebar.rs:903
+#: src/sidebar.rs:899
 msgid "Database"
 msgstr ""
 
-#: src/sidebar.rs:904
+#: src/sidebar.rs:900
 msgid "Web"
 msgstr ""
 
-#: src/sidebar.rs:906
+#: src/sidebar.rs:902
 msgid "Container"
 msgstr ""
 
-#: src/sidebar.rs:907
+#: src/sidebar.rs:903
 msgid "Star"
 msgstr ""
 
-#: src/sidebar.rs:932 src/tunnel_dialog.rs:303
+#: src/sidebar.rs:928 src/tunnel_dialog.rs:303
 msgid "Running"
 msgstr ""
 
-#: src/sidebar.rs:1027
+#: src/sidebar.rs:1023
 msgid "Configured: {target}"
 msgstr ""
 
@@ -2531,35 +2688,39 @@ msgstr ""
 msgid "Sidebar follows the tab"
 msgstr ""
 
-#: src/toolbar.rs:403
-msgid "Terminal Colors and Font…"
+#: src/toolbar.rs:402
+msgid "Edit Hosts of ~/.ssh/config"
 msgstr ""
 
 #: src/toolbar.rs:407
-msgid "Connection Notice in SSH Tabs"
+msgid "Terminal Colors and Font…"
 msgstr ""
 
 #: src/toolbar.rs:411
-msgid "Server Load in the Status Bar"
+msgid "Connection Notice in SSH Tabs"
 msgstr ""
 
 #: src/toolbar.rs:415
+msgid "Server Load in the Status Bar"
+msgstr ""
+
+#: src/toolbar.rs:419
 msgid "Refresh"
 msgstr ""
 
-#: src/toolbar.rs:417
+#: src/toolbar.rs:421
 msgid "Window buttons"
 msgstr ""
 
-#: src/toolbar.rs:426 src/toolbar.rs:509
+#: src/toolbar.rs:430 src/toolbar.rs:513
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/toolbar.rs:427
+#: src/toolbar.rs:431
 msgid "About Lotse"
 msgstr ""
 
-#: src/toolbar.rs:521
+#: src/toolbar.rs:525
 msgid ""
 "Remote client for SSH with a file browser, SFTP, FTP, RDP, VNC, telnet and "
 "serial lines"
@@ -2741,90 +2902,123 @@ msgstr ""
 msgid "no temporary file could be created"
 msgstr ""
 
-#: src/tree_actions.rs:45
+#: src/tree_actions.rs:53 src/tree_actions.rs:351
 msgid "The change could not be made."
 msgstr ""
 
-#: src/tree_actions.rs:113
+#: src/tree_actions.rs:121 src/tree_actions.rs:136 src/tree_actions.rs:285
 msgid "The session could not be read."
 msgstr ""
 
-#: src/tree_actions.rs:127
+#: src/tree_actions.rs:154
 msgid "Copied as {name}."
 msgstr ""
 
-#: src/tree_actions.rs:133
+#: src/tree_actions.rs:160
 msgid "Move {name}"
 msgstr ""
 
-#: src/tree_actions.rs:134
+#: src/tree_actions.rs:161
 msgid "Folder, e.g. Office/Floor 1. Leave it empty for no folder."
 msgstr ""
 
-#: src/tree_actions.rs:143
+#: src/tree_actions.rs:170
 msgid "_Move"
 msgstr ""
 
-#: src/tree_actions.rs:156
+#: src/tree_actions.rs:183 src/tree_actions.rs:323
 msgid "Delete {name}?"
 msgstr ""
 
-#: src/tree_actions.rs:159
+#: src/tree_actions.rs:186
 msgid ""
 "The file of the session and its saved tunnels are deleted. Open tabs stay "
 "open."
 msgstr ""
 
-#: src/tree_actions.rs:162
+#: src/tree_actions.rs:189
 msgid ""
 "The profile is deleted. Open tabs stay open, and a stored password stays in "
 "the password store."
 msgstr ""
 
-#: src/tree_actions.rs:165
+#: src/tree_actions.rs:192
 msgid "The file of the session is deleted. Open tabs stay open."
 msgstr ""
 
-#: src/tree_actions.rs:176 src/tree_actions.rs:235
+#: src/tree_actions.rs:203 src/tree_actions.rs:262 src/tree_actions.rs:329
 msgid "_Delete"
 msgstr ""
 
-#: src/tree_actions.rs:180
+#: src/tree_actions.rs:207
 msgid "New Folder"
 msgstr ""
 
-#: src/tree_actions.rs:182
+#: src/tree_actions.rs:209
 msgid "Name of the folder"
 msgstr ""
 
-#: src/tree_actions.rs:184
+#: src/tree_actions.rs:211
 msgid "Name of the folder in {folder}"
 msgstr ""
 
-#: src/tree_actions.rs:195
+#: src/tree_actions.rs:222
 msgid "_Create"
 msgstr ""
 
-#: src/tree_actions.rs:200
+#: src/tree_actions.rs:227
 msgid "Rename {name}"
 msgstr ""
 
-#: src/tree_actions.rs:201
+#: src/tree_actions.rs:228
 msgid "New name of the folder"
 msgstr ""
 
-#: src/tree_actions.rs:210
+#: src/tree_actions.rs:237
 msgid "_Rename"
 msgstr ""
 
-#: src/tree_actions.rs:223
+#: src/tree_actions.rs:250
 msgid "Delete the Folder {name}?"
 msgstr ""
 
-#: src/tree_actions.rs:225
+#: src/tree_actions.rs:252
 msgid ""
 "The folder and the folders in it are deleted. No session is deleted: they "
 "move one folder up."
+msgstr ""
+
+#: src/tree_actions.rs:288
+msgid "{name} cannot be deleted: {reason}"
+msgstr ""
+
+#: src/tree_actions.rs:296
+msgid ""
+"These lines are removed from {file}. Comments above and below them stay."
+msgstr ""
+
+#: src/tree_actions.rs:307
+msgid ""
+"Its folder, favorite mark, symbol and comment in sessions.toml are removed "
+"as well."
+msgstr ""
+
+#: src/tree_actions.rs:314
+msgid ""
+"These sessions go through {name} as a jump host or SSH gateway: {sessions}"
+msgstr ""
+
+#: src/tree_actions.rs:353
+msgid "{name} was deleted from {file}."
+msgstr ""
+
+#: src/tree_actions.rs:359
+msgid "A copy is at {file}."
+msgstr ""
+
+#: src/tree_actions.rs:367
+msgid ""
+"The file was changed meanwhile. It was read again; nothing was deleted yet."
 msgstr ""
 
 #: src/tunnel_dialog.rs:48
@@ -2873,7 +3067,7 @@ msgstr ""
 msgid "Tunnels: {name}"
 msgstr ""
 
-#: src/tunnel_dialog.rs:157 src/window.rs:1105
+#: src/tunnel_dialog.rs:157 src/window.rs:1115
 msgid "Not used: {problem}"
 msgstr ""
 
@@ -2901,235 +3095,239 @@ msgstr ""
 msgid "Start with every connection of this session"
 msgstr ""
 
-#: src/window.rs:86
+#: src/window.rs:87
 msgid "lotse: there is no session named “{name}”."
 msgstr ""
 
-#: src/window.rs:409
+#: src/window.rs:410
 msgid "Quick connect…"
 msgstr ""
 
-#: src/window.rs:410
+#: src/window.rs:411
 msgid "user@host:port or rdp://host, then Enter"
 msgstr ""
 
-#: src/window.rs:1117
+#: src/window.rs:1127
 msgid "settings.toml is unusable and will not be changed: {reason}"
 msgstr ""
 
-#: src/window.rs:1203
+#: src/window.rs:1215
 msgid "The settings could not be saved: {reason}"
 msgstr ""
 
-#: src/window.rs:1273
+#: src/window.rs:1285
 msgid "There is no tab to show beside this one."
 msgstr ""
 
-#: src/window.rs:1482
+#: src/window.rs:1494
 msgid "MultiExec needs at least two terminal tabs."
 msgstr ""
 
-#: src/window.rs:1528
+#: src/window.rs:1540
 msgid "MultiExec was stopped: one of its terminals has ended."
 msgstr ""
 
-#: src/window.rs:1572
+#: src/window.rs:1584
 msgid "Paste text with line breaks?"
 msgstr ""
 
-#: src/window.rs:1574
+#: src/window.rs:1586
 msgid ""
 "Lines: {count}. A program in the terminal may run each of them as a command "
 "at once."
 msgstr ""
 
-#: src/window.rs:1579
+#: src/window.rs:1591
 msgid "MultiExec is on: the text goes to {count} terminals."
 msgstr ""
 
-#: src/window.rs:1587
+#: src/window.rs:1599
 msgid "_Paste"
 msgstr ""
 
-#: src/window.rs:1620
+#: src/window.rs:1632
 msgid "Record the Output"
 msgstr ""
 
-#: src/window.rs:1687
+#: src/window.rs:1699
 msgid "The output cannot be recorded: {reason}"
 msgstr ""
 
-#: src/window.rs:1759 src/window.rs:3203
+#: src/window.rs:1771 src/window.rs:3260
 msgid "Could not start the process:"
 msgstr ""
 
-#: src/window.rs:1849
+#: src/window.rs:1861
 msgid "The RDP profiles could not be read."
 msgstr ""
 
-#: src/window.rs:1884
+#: src/window.rs:1896
 msgid "The RDP profile {name} has an error and is not used."
 msgstr ""
 
-#: src/window.rs:2013
+#: src/window.rs:2025
 msgid "The SSH gateway needs a shared connection, which is not possible here."
 msgstr ""
 
-#: src/window.rs:2046
+#: src/window.rs:2058
 msgid ""
 "The connection to the SSH gateway {gateway} cannot be shared, which it needs."
 msgstr ""
 
-#: src/window.rs:2129
+#: src/window.rs:2141
 msgid "The SSH gateway {gateway} did not forward to {target}: {reason}"
 msgstr ""
 
-#: src/window.rs:2185
+#: src/window.rs:2197
 msgid "There is no session named “{name}”."
 msgstr ""
 
-#: src/window.rs:2204
+#: src/window.rs:2216
 msgid "Select a folder in the session tree first."
 msgstr ""
 
-#: src/window.rs:2208
+#: src/window.rs:2220
 msgid "Select a session in the session tree first."
 msgstr ""
 
-#: src/window.rs:2221
+#: src/window.rs:2233
 msgid "Symbol of the Folder"
 msgstr ""
 
-#: src/window.rs:2286
+#: src/window.rs:2298
 msgid "MobaXterm sessions"
 msgstr ""
 
-#: src/window.rs:2291
+#: src/window.rs:2303
 msgid "Sessions exported by Lotse"
 msgstr ""
 
-#: src/window.rs:2329
+#: src/window.rs:2341
 msgid "The file cannot be imported: {reason}"
 msgstr ""
 
-#: src/window.rs:2363
+#: src/window.rs:2375
 msgid "Sessions exported: {count}"
 msgstr ""
 
-#: src/window.rs:2365
+#: src/window.rs:2377
 msgid "Sessions exported: {count}; left out: {names}"
 msgstr ""
 
-#: src/window.rs:2375
+#: src/window.rs:2387
 msgid "The sessions were not exported: {reason}"
 msgstr ""
 
-#: src/window.rs:2384
+#: src/window.rs:2396
 msgid "Exported without what belongs to this computer: {names}"
 msgstr ""
 
-#: src/window.rs:2468
+#: src/window.rs:2480
 msgid "The folder has no sessions."
 msgstr ""
 
-#: src/window.rs:2479
+#: src/window.rs:2491
 msgid "Open All Sessions?"
 msgstr ""
 
-#: src/window.rs:2482
+#: src/window.rs:2494
 msgid ""
 "The folder {folder} holds {count} sessions. Each opens in a tab of its own."
 msgstr ""
 
-#: src/window.rs:2489
+#: src/window.rs:2501
 msgid "_Open All"
 msgstr ""
 
-#: src/window.rs:2515
+#: src/window.rs:2527
 msgid "A serial line has no host to check."
 msgstr ""
 
-#: src/window.rs:2726
+#: src/window.rs:2586
+msgid "A copy of the file was made first: {file}"
+msgstr ""
+
+#: src/window.rs:2783
 msgid "The connection will not be shared: {reason}"
 msgstr ""
 
-#: src/window.rs:2856
+#: src/window.rs:2913
 msgid "Tunnel not started: {tunnel}: {reason}"
 msgstr ""
 
-#: src/window.rs:2866
+#: src/window.rs:2923
 msgid "Tunnels belong to an SSH tab."
 msgstr ""
 
-#: src/window.rs:2871
+#: src/window.rs:2928
 msgid "The connection is not ready for tunnels yet."
 msgstr ""
 
-#: src/window.rs:2971
+#: src/window.rs:3028
 msgid "Local"
 msgstr ""
 
-#: src/window.rs:3171
+#: src/window.rs:3228
 msgid "Process ended. Close the tab to dismiss it."
 msgstr ""
 
-#: src/window.rs:3376
+#: src/window.rs:3433
 msgid "Test pattern"
 msgstr ""
 
-#: src/window.rs:3624
+#: src/window.rs:3681
 msgid "Connected {time}"
 msgstr ""
 
-#: src/window.rs:3698
+#: src/window.rs:3755
 msgid "Server load not available"
 msgstr ""
 
-#: src/window.rs:3713
+#: src/window.rs:3770
 msgid "The server sent nothing that Lotse understands: it reads /proc and df."
 msgstr ""
 
-#: src/window.rs:3745
+#: src/window.rs:3802
 msgid "SSH sessions only"
 msgstr ""
 
-#: src/window.rs:3794
+#: src/window.rs:3851
 msgid "Through {way}"
 msgstr ""
 
-#: src/window.rs:3805
+#: src/window.rs:3862
 msgid "FTP · not encrypted"
 msgstr ""
 
-#: src/window.rs:3817
+#: src/window.rs:3874
 msgid "SSH · shared connection"
 msgstr ""
 
-#: src/window.rs:3818
+#: src/window.rs:3875
 msgid "SSH · ControlMaster gone"
 msgstr ""
 
-#: src/window.rs:3819
+#: src/window.rs:3876
 msgid "SSH · ControlMaster starting"
 msgstr ""
 
-#: src/window.rs:3820
+#: src/window.rs:3877
 msgid "SSH · not shared"
 msgstr ""
 
-#: src/window.rs:3837
+#: src/window.rs:3894
 msgid "Tunnels: {count}"
 msgstr ""
 
-#: src/window.rs:3846
+#: src/window.rs:3903
 msgid "SFTP follows: {path}"
 msgstr ""
 
-#: src/window.rs:3868
+#: src/window.rs:3925
 msgid "Open sessions: {count}"
 msgstr ""
 
-#: src/window.rs:4006
+#: src/window.rs:4063
 msgid "User {user}"
 msgstr ""
 

@@ -148,6 +148,8 @@ pub struct Settings {
     pub connection_notice: bool,
     /// SSH tabs show the load of their server; a session may say otherwise.
     pub server_load: bool,
+    /// Simple Host blocks of ~/.ssh/config can be edited in the dialog.
+    pub edit_ssh_config: bool,
 }
 
 impl Default for Settings {
@@ -163,6 +165,7 @@ impl Default for Settings {
             toolbar: Toolbar::default(),
             connection_notice: true,
             server_load: false,
+            edit_ssh_config: true,
         }
     }
 }
@@ -179,6 +182,8 @@ const SFTP_SIDEBAR_AUTO: &str = "sftp_sidebar_auto";
 const TOOLBAR: &str = "toolbar";
 const CONNECTION_NOTICE: &str = "connection-notice";
 const SERVER_LOAD: &str = "server-load";
+/// The name the user chose for this key.
+const EDIT_SSH_CONFIG: &str = "edit_ssh_config";
 
 /// More than any screen is wide.
 const MAX_DIVIDER: i32 = 100_000;
@@ -240,6 +245,10 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .get(SERVER_LOAD)
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        edit_ssh_config: table
+            .get(EDIT_SSH_CONFIG)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
     })
 }
 
@@ -311,6 +320,10 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
             note(TOOLBAR, &text);
         }
     }
+    if table.get(EDIT_SSH_CONFIG).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"edit_ssh_config\" must be true or false");
+        note(EDIT_SSH_CONFIG, &text);
+    }
     if table.get(SERVER_LOAD).is_some_and(|v| !v.is_bool()) {
         let text = gettext("\"server-load\" must be true or false");
         note(SERVER_LOAD, &text);
@@ -365,6 +378,10 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         if load || table.contains_key(SERVER_LOAD) {
             document::set(table, SERVER_LOAD, load);
         }
+        let edit = settings.edit_ssh_config;
+        if !edit || table.contains_key(EDIT_SSH_CONFIG) {
+            document::set(table, EDIT_SSH_CONFIG, edit);
+        }
         Ok(())
     };
     document::update(&file(config_dir), false, HEADER, edit)
@@ -396,6 +413,23 @@ mod tests {
             problems.len() == 1 && problems[0].contains("server-load"),
             "{problems:?}"
         );
+        fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn editing_ssh_config_is_on_until_switched_off() {
+        let dir = std::env::temp_dir().join(format!("lotse-set-edit-{}", std::process::id()));
+        assert!(load(&dir).expect("load").edit_ssh_config);
+        let off = Settings {
+            edit_ssh_config: false,
+            ..Settings::default()
+        };
+        save(&dir, &off).expect("save");
+        let text = fs::read_to_string(file(&dir)).expect("read");
+        assert!(text.contains("edit_ssh_config = false"), "{text}");
+        assert!(!load(&dir).expect("load").edit_ssh_config);
+        save(&dir, &Settings::default()).expect("save");
+        assert!(load(&dir).expect("load").edit_ssh_config);
         fs::remove_dir_all(&dir).expect("cleanup");
     }
 

@@ -34,6 +34,29 @@ master stands). The dialog only under Xvfb, not looked at in the session.
 csh and fish as login shells (not installed; a shell that refuses -c
 stands in).
 
+Step 48: decision 291. Hosts of ~/.ssh/config are edited and deleted in the
+session dialog where their block is simple; only changed options are
+written, each in its line, after a question with the lines before and after,
+with one copy per run (the last five kept). Other blocks and options are
+read-only with the reason. Symbol, comment and look of these hosts in
+sessions.toml. `edit_ssh_config` (default true) switches it off.
+
+Checked on the Dev-VM: unit tests (comments, tabs, CRLF, `key=value`,
+Include, Match, patterns, several names, options set twice, the target of a
+link, a file changed meanwhile, the copies kept and the other names left
+alone, delete, an earlier `Host *`); under Xvfb in a throwaway HOME with
+~/.ssh/config as a link: open and save without a change (no byte, no copy,
+no question), a value with the comment of its line kept, the question each
+time with one copy, a file changed meanwhile read again, a line break with
+"ProxyCommand" refused, read-only blocks and options with their reason, the
+switch off, delete with the jump host named. Mutation probes as in
+decision 291.
+
+Not checked: a file below ~/.ssh other than ~/.ssh/config itself in the UI
+(unit test only); the question with a very long block (it scrolls); the
+dialog in the Wayland session (Xvfb only). Open point: tunnels saved for a
+deleted host stay in tunnels.toml.
+
 ## Publication (branch main, without history)
 
 Step 44: decision 287. The tree is searched and cleaned for publication;

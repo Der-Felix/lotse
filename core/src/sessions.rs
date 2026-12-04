@@ -89,6 +89,9 @@ pub enum Node {
     Host(Host),
 }
 
+/// The table of sessions.toml for hosts of ~/.ssh/config.
+pub const SSH_HOSTS: &str = "ssh-host";
+
 /// Folders in a path of a profile beyond this are ignored.
 pub(crate) const MAX_DEPTH: usize = 16;
 
@@ -344,6 +347,43 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
         (Host::Plain(p.clone()), placement)
     });
     let mut extras = HashMap::new();
+    // Symbol, comment and look of hosts of ~/.ssh/config, which are never
+    // written there (decision 291).
+    if let Some(value) = folders_table.get(SSH_HOSTS) {
+        let key = Step::Key(SSH_HOSTS);
+        match value.as_table() {
+            Some(table) => {
+                for (alias, value) in table {
+                    let place = at(&[key, Step::Key(alias.as_str())]);
+                    let known = config.hosts.iter().any(|h| h.alias == *alias);
+                    match value.as_table() {
+                        _ if !known => {
+                            let text =
+                                gettext("unknown host {host}").replace("{host}", &printable(alias));
+                            problems.push(format!("{place}: {text}"));
+                        }
+                        // A session of Lotse says these itself.
+                        Some(_) if own.contains_key(alias) => {}
+                        Some(table) => {
+                            let found = Extras::from_table(table);
+                            if found != Extras::default() {
+                                extras.insert(alias.clone(), found);
+                            }
+                        }
+                        None => problems.push(format!(
+                            "{place}: {}",
+                            gettext("ssh-host must hold a table for each host")
+                        )),
+                    }
+                }
+            }
+            None => problems.push(format!(
+                "{}: {}",
+                at(&[key]),
+                gettext("ssh-host must hold a table for each host")
+            )),
+        }
+    }
     for (host, placement) in ssh.chain(rdp).chain(plain) {
         if placement.extras != Extras::default() {
             extras.insert(host.key(), placement.extras.clone());
@@ -370,6 +410,23 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
         plain: plain_sessions,
         problems,
     }
+}
+
+/// The names of the first folder that holds a session.
+pub fn folder_of(nodes: &[Node], host: &Host) -> Option<Vec<String>> {
+    nodes.iter().find_map(|node| match node {
+        Node::Host(_) => None,
+        Node::Folder { name, children, .. } => {
+            let here = children.contains(&Node::Host(host.clone()));
+            let mut path = if here {
+                Vec::new()
+            } else {
+                folder_of(children, host)?
+            };
+            path.insert(0, name.clone());
+            Some(path)
+        }
+    })
 }
 
 /// Names of the folders in a path such as "Office/Floor 1".

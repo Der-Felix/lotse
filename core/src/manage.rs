@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value};
 
 use crate::document;
+use crate::extras::Extras;
 use crate::gateway::Gateway;
 use crate::i18n::gettext;
 use crate::plain::{self, Link, Plain};
@@ -16,6 +17,7 @@ use crate::rdp::profile::{self, Profile, same_name};
 use crate::rdp::proto::Decode;
 use crate::sessions::{self, Node};
 use crate::ssh_config::{self, printable};
+use crate::ssh_config_edit;
 use crate::ssh_file;
 use crate::store::{self, Kind, NewSession};
 use crate::tunnels;
@@ -931,6 +933,184 @@ pub fn delete(home: &Path, config_dir: &Path, target: &Target) -> Result<(), Str
     }
 }
 
+/// What the dialog shows for a host of ~/.ssh/config: the block as
+/// `ssh_config_edit` reads it, with its place, favorite mark, symbol and look
+/// from sessions.toml. `editing` is the setting edit_ssh_config.
+pub fn read_config_host(
+    home: &Path,
+    config_dir: &Path,
+    alias: &str,
+    editing: bool,
+) -> Result<ssh_config_edit::Found, String> {
+    let mut found = ssh_config_edit::find(home, alias, editing)?;
+    let tree = sessions::load(home, config_dir);
+    if let Some(host) = tree.ssh_hosts.iter().find(|h| h.alias == alias) {
+        let host = sessions::Host::Ssh(host.clone());
+        let folder = sessions::folder_of(&tree.folders, &host).unwrap_or_default();
+        found.session.folder = folder.join("/");
+        found.session.favorite = tree.favorites.contains(&host);
+    }
+    found.session.extras = tree.extras.get(alias).cloned().unwrap_or_default();
+    Ok(found)
+}
+
+/// Stores the place, the favorite mark, the symbol and the look of a host of
+/// ~/.ssh/config in sessions.toml, where they differ from `old`. Nothing of
+/// it goes into ~/.ssh/config.
+pub fn place_config_host(
+    home: &Path,
+    config_dir: &Path,
+    alias: &str,
+    old: &NewSession,
+    new: &NewSession,
+) -> Result<(), String> {
+    let extras = &new.extras;
+    if !(extras.comment_ok() && extras.font_ok() && extras.record_ok()) {
+        return Err(gettext("The input is not valid."));
+    }
+    let target = Target::Ssh(alias.to_owned());
+    if old.folder.trim() != new.folder.trim() {
+        move_to(home, config_dir, &target, new.folder.trim())?;
+    }
+    let _guard = store::lock();
+    if old.favorite != new.favorite {
+        if new.favorite {
+            edit_tree(config_dir, true, |document| {
+                let table = document.as_table_mut();
+                if table.get("favorites").is_none() {
+                    table.insert("favorites", Item::Value(Value::Array(Array::new())));
+                }
+                let list = table.get_mut("favorites").and_then(Item::as_array_mut);
+                let list = list.ok_or_else(not_editable)?;
+                if !list.iter().any(|v| v.as_str() == Some(alias)) {
+                    list.push(alias);
+                }
+                Ok(())
+            })?;
+        } else {
+            refer(config_dir, &Names::ssh(alias), None, true, false)?;
+        }
+    }
+    if old.extras != new.extras {
+        let none = new.extras.pairs().is_empty();
+        edit_tree(config_dir, !none, |document| {
+            set_config_extras(document.as_table_mut(), alias, Some(&new.extras))
+        })?;
+    }
+    Ok(())
+}
+
+/// Sets or removes the entry of a host in [ssh-host] of sessions.toml; an
+/// entry or table that is left empty goes.
+fn set_config_extras(
+    table: &mut Table,
+    alias: &str,
+    extras: Option<&Extras>,
+) -> Result<(), String> {
+    let wanted = extras.filter(|e| !e.pairs().is_empty());
+    if table.get(sessions::SSH_HOSTS).is_none() {
+        if wanted.is_none() {
+            return Ok(());
+        }
+        let mut hosts = Table::new();
+        hosts.set_implicit(true);
+        table.insert(sessions::SSH_HOSTS, Item::Table(hosts));
+    }
+    let hosts = table
+        .get_mut(sessions::SSH_HOSTS)
+        .and_then(Item::as_table_mut)
+        .ok_or_else(not_editable)?;
+    match wanted {
+        Some(extras) => {
+            if hosts.get(alias).is_none() {
+                hosts.insert(alias, Item::Table(Table::new()));
+            }
+            let entry = hosts
+                .get_mut(alias)
+                .and_then(Item::as_table_mut)
+                .ok_or_else(not_editable)?;
+            extras.write(entry);
+        }
+        None => {
+            hosts.remove(alias);
+        }
+    }
+    if hosts.is_empty() {
+        table.remove(sessions::SSH_HOSTS);
+    }
+    Ok(())
+}
+
+/// Deletes the block of a host of ~/.ssh/config, as the plan that was shown
+/// says, and then its places, favorite mark and look in sessions.toml.
+/// `stamp` names a copy that is made first (once per run and file).
+pub fn delete_config_host(
+    config_dir: &Path,
+    found: &ssh_config_edit::Found,
+    plan: &ssh_config_edit::Plan,
+    stamp: &str,
+) -> Result<ssh_config_edit::Written, String> {
+    let _guard = store::lock();
+    check_followers(config_dir, false)?;
+    let written = ssh_config_edit::write(found, plan, stamp)?;
+    if written == ssh_config_edit::Written::Changed {
+        return Ok(written);
+    }
+    let alias = &found.alias;
+    refer(config_dir, &Names::ssh(alias), None, true, true)?;
+    edit_tree(config_dir, false, |document| {
+        set_config_extras(document.as_table_mut(), alias, None)
+    })?;
+    Ok(written)
+}
+
+/// The sessions that go through `alias` as a jump host or SSH gateway, by
+/// their names.
+pub fn jump_references(home: &Path, config_dir: &Path, alias: &str) -> Vec<String> {
+    let tree = sessions::load(home, config_dir);
+    let through = |stations: &[String]| {
+        stations
+            .iter()
+            .any(|station| crate::chain::target(station).host == alias)
+    };
+    let mut names = Vec::new();
+    for host in &tree.ssh_hosts {
+        if host.alias == alias {
+            continue;
+        }
+        let jump = if tree.own_ssh.contains(&host.alias) {
+            own_text(home, &host.alias)
+                .and_then(|(_, text)| ssh_file::read(&text, &host.alias))
+                .map(|s| s.ssh.jump)
+        } else {
+            ssh_config_edit::find(home, &host.alias, false).map(|f| f.session.ssh.jump)
+        };
+        if jump.is_ok_and(|jump| through(&crate::chain::split(&jump))) {
+            names.push(host.alias.clone());
+        }
+    }
+    for profile in &tree.rdp_profiles {
+        if profile
+            .gateway
+            .as_ref()
+            .is_some_and(|g| through(g.stations()))
+        {
+            names.push(profile.name.clone());
+        }
+    }
+    for session in &tree.plain {
+        if let Link::Vnc {
+            gateway: Some(g), ..
+        } = &session.link
+        {
+            if through(g.stations()) {
+                names.push(session.name.clone());
+            }
+        }
+    }
+    names
+}
+
 fn exists(nodes: &[Node], path: &[String]) -> bool {
     let Some((first, rest)) = path.split_first() else {
         return true;
@@ -1230,6 +1410,86 @@ mod tests {
     }
 
     const START: &str = "Prod(Old(legacy Office PC) Web(web1) Desk(Office PC) legacy web1) Lab()";
+
+    #[test]
+    fn a_host_of_the_ssh_configuration_is_edited_placed_and_deleted() {
+        let home = Home::new("config-host");
+        let config = home.config();
+        let ssh_config = home.0.join(".ssh/config");
+        let found = read_config_host(&home.0, &config, "legacy", true).expect("read");
+        assert_eq!(found.lock, None);
+        assert_eq!(found.session.host, "l.example.org");
+        assert_eq!(found.session.folder, "Prod");
+        assert!(found.session.favorite);
+        // Symbol, comment, place and mark go into sessions.toml only.
+        let before = fs::read(&ssh_config).expect("read");
+        let mut new = found.session.clone();
+        new.extras.icon = Some(crate::extras::Icon::Database);
+        new.extras.comment = "old box".into();
+        new.favorite = false;
+        new.folder = "Lab".into();
+        place_config_host(&home.0, &config, "legacy", &found.session, &new).expect("place");
+        assert_eq!(fs::read(&ssh_config).expect("read"), before);
+        let again = read_config_host(&home.0, &config, "legacy", true).expect("read");
+        assert_eq!(again.session.extras, new.extras);
+        assert_eq!(again.session.folder, "Lab");
+        assert!(!again.session.favorite);
+        let tree = home.tree();
+        assert!(tree.contains("[ssh-host.legacy]"), "{tree}");
+        // Nothing changed: sessions.toml stays as it is.
+        place_config_host(&home.0, &config, "legacy", &again.session, &again.session)
+            .expect("place");
+        assert_eq!(home.tree(), tree);
+        // Who goes through it.
+        let web = WEB.replace("Compression yes", "ProxyJump admin@legacy:22");
+        fs::write(home.ssh("web1"), web).expect("write");
+        assert_eq!(jump_references(&home.0, &config, "legacy"), ["web1"]);
+        // Deleted: the block, then its entries in sessions.toml.
+        let plan = ssh_config_edit::plan_delete(&again).expect("plan");
+        let written = delete_config_host(&config, &again, &plan, "2026-12-03-120000");
+        assert!(
+            matches!(written, Ok(ssh_config_edit::Written::Done(Some(_)))),
+            "{written:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&ssh_config).expect("read"),
+            "Include lotse_config.d/*.conf\n\n"
+        );
+        let tree = home.tree();
+        assert!(!tree.contains("legacy"), "{tree}");
+        assert!(read_config_host(&home.0, &config, "legacy", true).is_err());
+    }
+
+    #[test]
+    fn a_line_break_never_reaches_a_session_file_of_lotse() {
+        let home = Home::new("break");
+        let config = home.config();
+        let web = Target::Ssh("web1".into());
+        let session = read(&home.0, &config, &web).expect("read");
+        let evil = "web1.example.org\n    ProxyCommand touch /tmp/x";
+        let changes: [&dyn Fn(&mut NewSession); 10] = [
+            &|s| s.host = evil.into(),
+            &|s| s.user = evil.into(),
+            &|s| s.port = evil.into(),
+            &|s| s.folder = evil.into(),
+            &|s| s.ssh.key_file = evil.into(),
+            &|s| s.ssh.jump = evil.into(),
+            &|s| s.ssh.command = evil.into(),
+            &|s| s.ssh.keepalive = evil.into(),
+            &|s| s.extras.comment = evil.into(),
+            &|s| s.extras.record_to = format!("/{evil}"),
+        ];
+        for change in changes {
+            let mut wrong = session.clone();
+            change(&mut wrong);
+            assert!(update(&home.0, &config, &web, &wrong).is_err());
+            assert_eq!(fs::read_to_string(home.ssh("web1")).expect("read"), WEB);
+        }
+        let mut wrong = session.clone();
+        wrong.extras.terminal_font = "Hack\nProxyCommand x 12".to_owned();
+        assert!(update(&home.0, &config, &web, &wrong).is_err());
+        assert_eq!(fs::read_to_string(home.ssh("web1")).expect("read"), WEB);
+    }
 
     #[test]
     fn an_ssh_session_is_edited_renamed_and_deleted() {

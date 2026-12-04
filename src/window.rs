@@ -35,6 +35,7 @@ use crate::sidebar::{Request, Selected};
 use crate::split::{self, Split};
 use crate::ssh::{self, Endpoint, Target};
 use crate::ssh_config::printable;
+use crate::ssh_config_edit;
 use crate::ssh_masters::{self, Found};
 use crate::store::{NewSession, Saved};
 use crate::suggest::Suggestions;
@@ -1037,6 +1038,15 @@ impl MainWindow {
             }
         });
         self.window.add_action(&notice);
+        let editing = gio::SimpleAction::new_stateful("edit-ssh-config", None, &true.to_variant());
+        let this = Rc::downgrade(self);
+        editing.connect_activate(move |action, _| {
+            let on = action.state().and_then(|s| s.get::<bool>()).unwrap_or(true);
+            if let Some(this) = this.upgrade() {
+                this.change_settings(move |settings| settings.edit_ssh_config = !on);
+            }
+        });
+        self.window.add_action(&editing);
         let load = gio::SimpleAction::new_stateful("server-load", None, &false.to_variant());
         let this = Rc::downgrade(self);
         load.connect_activate(move |action, _| {
@@ -1164,6 +1174,8 @@ impl MainWindow {
             .change_action_state("connection-notice", &notice);
         let load = settings.server_load.to_variant();
         self.window.change_action_state("server-load", &load);
+        let editing = settings.edit_ssh_config.to_variant();
+        self.window.change_action_state("edit-ssh-config", &editing);
     }
 
     /// Applies a change at once and stores it on a worker thread.
@@ -2563,8 +2575,37 @@ impl MainWindow {
             // Also after a failure: a part of it may have been done.
             this.tree_changed();
         };
+        let weak = Rc::downgrade(self);
+        let edit_config = move |found: ssh_config_edit::Found| {
+            let Some(this) = weak.upgrade() else { return };
+            let alias = found.alias.clone();
+            let weak = Rc::downgrade(&this);
+            let dialog = NewSessionDialog::edit_config_host(found, move |saved| {
+                let Some(this) = weak.upgrade() else { return };
+                if let Some(backup) = saved.backup {
+                    let text = gettext("A copy of the file was made first: {file}")
+                        .replace("{file}", &crate::new_session::shown_path(&backup));
+                    this.show_path_message(&text);
+                }
+                this.tree_changed();
+            });
+            let mut aliases = this.session_aliases();
+            aliases.retain(|other| *other != alias);
+            dialog.set_sessions(aliases);
+            dialog.present(&this.window);
+            *this.session_dialog.borrow_mut() = Rc::downgrade(&dialog);
+        };
+        let weak = Rc::downgrade(self);
+        let asked = move |dialog: &adw::AlertDialog| {
+            if let Some(this) = weak.upgrade() {
+                this.tree_question.set(Some(dialog));
+            }
+        };
         let hooks = Rc::new(tree_actions::Hooks {
             edit: Box::new(edit),
+            edit_config: Box::new(edit_config),
+            editing: self.settings.borrow().edit_ssh_config,
+            asked: Box::new(asked),
             new_session: Box::new(new_session),
             done: Box::new(done),
         });
@@ -2582,6 +2623,22 @@ impl MainWindow {
                 .timeout(4)
                 .build(),
         );
+    }
+
+    /// A message with a path in it, which is one long word: it is wrapped
+    /// anywhere rather than made wider than the window.
+    fn show_path_message(&self, text: &str) {
+        #[cfg(test)]
+        self.messages.borrow_mut().push(text.to_owned());
+        let label = gtk::Label::builder()
+            .label(text)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .use_markup(false)
+            .build();
+        let toast = adw::Toast::builder().timeout(6).build();
+        toast.set_custom_title(Some(&label));
+        self.toasts.add_toast(toast);
     }
 
     /// Opens a tab with ssh. The control socket directory is created on a
@@ -9010,6 +9067,228 @@ mod tests {
         settle(200);
     }
 
+    /// A host of ~/.ssh/config is edited and deleted (decision 291): only what
+    /// was changed is written, after a question every time, into the file
+    /// behind the link, with one copy per run; a file changed meanwhile is
+    /// read again; a line break never reaches it. HOME is a throwaway copy.
+    #[test]
+    #[ignore = "needs a display"]
+    fn ssh_config_hosts_are_edited_and_deleted() {
+        use crate::new_session::question_lines;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let ssh = home.join(".ssh");
+        let link = ssh.join("config");
+        let target = home.join("dotfiles/ssh_config");
+        std::fs::create_dir_all(target.parent().expect("dir")).expect("dir");
+        let start = "# Example\nHost *\n    ServerAliveInterval 30\n\n# the web server\nHost web1 # main\n\tHostName 192.0.2.10   # address\n\tUser=admin\n\tPort 2222\n\tLocalForward localhost:8080 127.0.0.1:80\n\t# a comment inside\n\n# the next one\nHost db1 db2\n    User dba\nHost twice\n    IdentityFile ~/.ssh/one\n    IdentityFile ~/.ssh/two\nHost via\n    ProxyJump web1\n";
+        std::fs::write(&target, start).expect("write");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).expect("mode");
+        std::fs::remove_file(&link).expect("old config");
+        symlink(&target, &link).expect("link");
+        // The hosts in a folder, so that the tree shows them.
+        let sessions = home.join(".config/lotse/sessions.toml");
+        let listed = std::fs::read_to_string(&sessions).expect("sessions.toml");
+        let listed =
+            format!("{listed}\n[[folder]]\nname = \"Lab\"\nhosts = [\"twice\", \"via\"]\n");
+        std::fs::write(&sessions, listed).expect("write");
+        let read = || std::fs::read_to_string(&target).expect("read");
+        let copies = || -> Vec<String> {
+            let names = std::fs::read_dir(&ssh).expect("dir").flatten();
+            let names = names.map(|e| e.file_name().to_string_lossy().into_owned());
+            names
+                .filter(|n| n.starts_with(".config.lotse-backup-"))
+                .collect()
+        };
+        let window = rdp_window();
+        settle(300);
+        let tree = || window.sessions.texts();
+        let has = |name: &str| tree().iter().any(|row| row == name);
+        wait_until("tree", || has("web1"));
+        let edit = |alias: &str| {
+            // Not the one that was closed before.
+            *window.session_dialog.borrow_mut() = std::rc::Weak::new();
+            window.sessions.menu_of(Some(alias));
+            window.sessions.pick("edit");
+            wait_until("dialog", || {
+                let dialog = window.session_dialog.borrow().upgrade();
+                dialog.is_some_and(|d| d.title() == "Edit Host of the SSH Configuration")
+            });
+            let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
+            wait_until("shown", || dialog.shown().name == alias);
+            dialog
+        };
+        let answer = |dialog: &NewSessionDialog, response: &str| {
+            wait_until("question", || dialog.question().is_some());
+            let question = dialog.question().expect("question");
+            let shown = (question.body().to_string(), question_lines(&question));
+            question.emit_by_name::<()>("response", &[&response]);
+            question.force_close();
+            settle(50);
+            shown
+        };
+
+        // Shown as the file says; the name stays.
+        let dialog = edit("web1");
+        let shown = dialog.shown();
+        assert_eq!(
+            (
+                shown.host.as_str(),
+                shown.user.as_str(),
+                shown.port.as_str()
+            ),
+            ("192.0.2.10", "admin", "2222")
+        );
+        assert!(!dialog.name_editable());
+        let note = dialog.config_note_text().expect("note");
+        assert!(note.contains("From ~/.ssh/config."), "{note}");
+        // Saved without a change: not a byte, no copy, no question.
+        dialog.press_save();
+        wait_until("saved", || dialog.saved());
+        assert!(dialog.question().is_none());
+        assert_eq!(read(), start);
+        assert!(copies().is_empty());
+
+        // One value and the comment of the session: the question shows the
+        // lines, a copy comes first, the comment of the line stays.
+        let dialog = edit("web1");
+        let mut changed = dialog.shown();
+        changed.host = "192.0.2.11".into();
+        changed.extras.comment = "front".into();
+        dialog.fill(&changed);
+        dialog.press_save();
+        let (body, lines) = answer(&dialog, "write");
+        assert!(body.contains(".config.lotse-backup-DATE"), "{body}");
+        assert!(
+            lines.contains("-     7      HostName 192.0.2.10   # address"),
+            "{lines}"
+        );
+        assert!(
+            lines.contains("+     7      HostName 192.0.2.11   # address"),
+            "{lines}"
+        );
+        wait_until("written", || dialog.saved());
+        let first = start.replace("192.0.2.10   #", "192.0.2.11   #");
+        assert_eq!(read(), first);
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .expect("link")
+                .file_type()
+                .is_symlink()
+        );
+        let mode = std::fs::metadata(&target)
+            .expect("meta")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(copies().len(), 1);
+        let copy = ssh.join(&copies()[0]);
+        assert_eq!(std::fs::read_to_string(copy).expect("copy"), start);
+        let listed = std::fs::read_to_string(&sessions).expect("sessions.toml");
+        assert!(
+            listed.contains("[ssh-host.web1]") && listed.contains("front"),
+            "{listed}"
+        );
+        assert!(!read().contains("front"));
+
+        // Asked again, without a second copy.
+        let dialog = edit("web1");
+        assert_eq!(dialog.shown().extras.comment, "front");
+        let mut changed = dialog.shown();
+        changed.port = "2200".into();
+        dialog.fill(&changed);
+        dialog.press_save();
+        let (body, _) = answer(&dialog, "write");
+        assert!(!body.contains("lotse-backup-DATE"), "{body}");
+        wait_until("written", || dialog.saved());
+        let second = first.replace("\tPort 2222", "\tPort 2200");
+        assert_eq!(read(), second);
+        assert_eq!(copies().len(), 1);
+
+        // Changed meanwhile: read again, asked again, what the other wrote stays.
+        let dialog = edit("web1");
+        let mut changed = dialog.shown();
+        changed.port = "2300".into();
+        dialog.fill(&changed);
+        let other = second.replace("User=admin", "User=root");
+        std::fs::write(&target, &other).expect("write");
+        dialog.press_save();
+        answer(&dialog, "write");
+        wait_until("asked again", || dialog.question().is_some());
+        // Read again: the forwarding once, not twice.
+        assert_eq!(dialog.shown().ssh.forwards.len(), 1);
+        let (body, _) = answer(&dialog, "write");
+        assert!(body.contains("changed meanwhile"), "{body}");
+        wait_until("written", || dialog.saved());
+        assert_eq!(read(), other.replace("\tPort 2200", "\tPort 2300"));
+
+        // A line break never gets in.
+        let dialog = edit("web1");
+        let mut changed = dialog.shown();
+        changed.host = "x\n    ProxyCommand touch /tmp/lotse-x".into();
+        dialog.fill(&changed);
+        assert!(!dialog.can_save());
+        dialog.press_save();
+        settle(100);
+        assert!(dialog.question().is_none());
+        dialog.close();
+        let now = read();
+        assert!(!now.contains("ProxyCommand"), "{now}");
+
+        // What can only be read says why.
+        let dialog = edit("twice");
+        let note = dialog.config_note_text().expect("note");
+        assert!(note.contains("IdentityFile can only be read"), "{note}");
+        dialog.close();
+        let dialog = edit("db1");
+        let note = dialog.config_note_text().expect("note");
+        assert!(note.contains("names more than this host"), "{note}");
+        assert!(!dialog.host_editable());
+        dialog.close();
+        // Switched off in the settings: only to read.
+        WidgetExt::activate_action(&window.window, "win.edit-ssh-config", None).expect("action");
+        wait_until("off", || !window.settings.borrow().edit_ssh_config);
+        let dialog = edit("web1");
+        let note = dialog.config_note_text().expect("note");
+        assert!(note.contains("switched off"), "{note}");
+        assert!(!dialog.host_editable());
+        dialog.close();
+        WidgetExt::activate_action(&window.window, "win.edit-ssh-config", None).expect("action");
+        wait_until("on", || window.settings.borrow().edit_ssh_config);
+
+        // Deleted: the question names the block and who goes through it;
+        // the comments around it stay, and so does the rest.
+        let before = read();
+        window.sessions.menu_of(Some("web1"));
+        window.sessions.pick("delete");
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        let body = question.body().to_string();
+        assert!(body.contains("via"), "{body}");
+        let lines = question_lines(&question);
+        assert!(lines.contains("Host web1 # main"), "{lines}");
+        question.emit_by_name::<()>("response", &[&"delete"]);
+        question.force_close();
+        wait_until("deleted", || !has("web1"));
+        // From its Host line to its last option.
+        let block_start = before.find("Host web1").expect("block");
+        let last = "\tLocalForward localhost:8080 127.0.0.1:80\n";
+        let block_end = before.find(last).expect("block") + last.len();
+        let mut expected = before.clone();
+        expected.replace_range(block_start..block_end, "");
+        assert_eq!(read(), expected);
+        assert!(read().contains("# the web server\n"));
+        let listed = std::fs::read_to_string(&sessions).expect("sessions.toml");
+        assert!(!listed.contains("web1"), "{listed}");
+        assert_eq!(copies().len(), 1);
+        window.window.close();
+        settle(200);
+    }
+
     /// The menu of the session tree: sessions are edited, copied, moved and
     /// deleted, folders are made, renamed and deleted. HOME is a throwaway copy.
     #[test]
@@ -9058,10 +9337,8 @@ mod tests {
                 "Check Port"
             ]
         );
-        assert_eq!(
-            enabled(Some("web1")),
-            [false, false, true, false, true, true]
-        );
+        // Since 1.3 it can be edited and deleted as well (decision 291).
+        assert_eq!(enabled(Some("web1")), [true, false, true, true, true, true]);
         assert_eq!(enabled(Some("Databases 2")), [true; 5]);
         let labels: Vec<String> = menu(Some("Databases 2")).into_iter().map(|e| e.0).collect();
         assert_eq!(labels.last().map(String::as_str), Some("Open All Sessions"));

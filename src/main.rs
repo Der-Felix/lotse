@@ -44,7 +44,8 @@ mod window;
 use adw::prelude::*;
 use gtk::glib;
 use lotse_core::{
-    chain, extras, manage, plain, recent, sessions, settings, ssh, ssh_config, store, tunnels,
+    chain, extras, manage, plain, recent, sessions, settings, ssh, ssh_config, ssh_config_edit,
+    store, tunnels,
 };
 
 pub const APP_ID: &str = "io.github.der_felix.lotse";

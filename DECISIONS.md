@@ -2883,3 +2883,113 @@ Each entry: decision, alternatives, reason.
       - window.rs `sessions_are_exported_and_imported_again`: the exported
         file has `gateway = ["alice@jump.example.org:22"]` instead of
         `gateway-host = "jump.example.org"` (found by the acceptance run).
+291. **Step 48: hosts of ~/.ssh/config are edited and deleted.**
+    - The second exception to "~/.ssh/config is not changed" (CLAUDE.md).
+      `core/src/ssh_config_edit.rs` finds the block of an alias as ssh
+      reads the files (the first Host line that names it, through
+      Include) and says whether it can be changed. Only a simple block:
+      `Host NAME`, one name, no pattern, not in a Match block nor in a file
+      that a Host or Match line includes, no Include inside it, in
+      ~/.ssh/config or in a file below ~/.ssh that it includes, a regular
+      file of the user with one name (behind symbolic links), not one of
+      `lotse_config.d` (the maintainer's answer "ja, wie vorgeschlagen").
+      Every other block is shown in the dialog read-only with the reason.
+    - Inside an editable block an option can only be read where Lotse
+      cannot show it: set twice in the block, a line with more than one
+      value or an open quote, a value that the dialog would refuse, a
+      `ProxyJump` with a station that is not one (`ssh://`), a forwarding
+      in another notation. It is shown as written and never touched.
+    - Only what was changed in the dialog against what it showed when it
+      opened is written (the maintainer's change 1): `changes()` compares
+      field by field; nothing changed writes nothing, makes no copy and
+      asks nothing. A changed value replaces only the value in its line:
+      the indent, the spelling of the key (`User=admin` stays with `=`), a
+      quote around it, and a comment at the end of the line stay (change 4).
+      An emptied value removes its line; a switch turned off is written as
+      `no` where its line was. A new option goes behind the last option of
+      the block, with the block's indent; comments and empty lines below
+      the last option are taken to belong to what follows. Line ends (LF,
+      CRLF, a last line without one) stay.
+    - Values are checked before they reach the file (change 2): no line
+      break, no control character, no `"`, and the rules of the dialog for
+      each field; otherwise the field is marked and OK is insensitive. A
+      value with a space is written in quotes; `%` tokens and `~` stay as
+      typed. `plan()` refuses a control character once more. The files of
+      Lotse's own sessions had this check already (`NewSession::problem`
+      before every write); a test now holds it for every field.
+    - Before every write to a file below ~/.ssh a question with the lines
+      of the block before and after, numbered, `-` and `+` where they
+      differ (change 3), with a warning where an earlier block (such as
+      `Host *` above it) sets the same option for this host, so that ssh
+      would use that value (an earlier Match block: "may be"). The copy is
+      made once per run and file, as `.config.lotse-backup-YYYY-MM-DD-hhmmss`
+      beside the file (with the leading dot, as the copy of the Include
+      line, so that `config.*` patterns do not read it); only the last
+      five copies that match exactly this name are kept, older ones are
+      removed, nothing else (change 5). Not `ssh -G` on a copy for the
+      check of earlier values: that would put the user's configuration into
+      a temporary file; Lotse's own reading does it in the order of ssh.
+    - Writing: a new file beside the real one (the target of a link), with
+      the access of the old one, then a rename. The file is read again just
+      before the rename; if it is no longer what the dialog read, nothing is
+      written: the dialog reads it again, shows what is there now with the
+      user's changes on top (`apply`), says so and asks again. A changed
+      value that can now only be read stops it.
+    - Delete (the maintainer's answer "ja, in Schritt 48"): the block from
+      its Host line to its last option; comment lines directly above it and
+      comments below its last option stay. The question shows the lines and
+      names the sessions that go through the host as a jump host or SSH
+      gateway; then its folder, favorite mark and entry in `[ssh-host]` of
+      sessions.toml go. Saved tunnels of the alias in tunnels.toml stay.
+    - Symbol, comment, terminal look and recording folder of such a host are
+      kept in sessions.toml, `[ssh-host.ALIAS]` (the maintainer's answer
+      "in sessions.toml speichern wie die Ordner"), never in ~/.ssh/config;
+      following the terminal folder and the server load stay settings of
+      Lotse's own sessions and are insensitive in this dialog. The name
+      cannot be changed (renaming stays locked in this step).
+    - `edit_ssh_config` in settings.toml, true by default (change 6), and
+      the switch "Edit Hosts of ~/.ssh/config" in Settings; written with
+      underscores as the maintainer named it, like `sftp_sidebar_auto`.
+      Off: the dialog shows the values read-only, delete says why.
+    - The menu of the tree: "Edit…" and "Delete…" are now enabled for hosts
+      of ~/.ssh/config (`Request::EditConfig`, `Request::DeleteConfig`);
+      "Duplicate" stays for Lotse's own sessions.
+    - Changed test assertion (src/window.rs,
+      `session_tree_menu_manages_sessions_and_folders`):
+      `enabled(Some("web1"))` was `[false, false, true, false, true, true]`,
+      is `[true, false, true, true, true, true]`, since "Edit…" and
+      "Delete…" are now enabled for a host of ~/.ssh/config.
+    - Tests: unit tests in ssh_config_edit (comments, tabs, CRLF, `=`,
+      Include below ~/.ssh and outside, Lotse's own directory, Match,
+      patterns, several names, set twice, a last line without an end, the
+      target of a link with its mode and one copy, a file changed meanwhile,
+      the copies that are kept and the names that are not touched, delete,
+      the earlier value, the changes put again on a file read anew), in
+      manage (sessions.toml, delete, jump references, the line break in
+      Lotse's own files), and the UI test
+      `ssh_config_hosts_are_edited_and_deleted` in a throwaway HOME. Mutation
+      probes: the comment at the end of the line dropped fails
+      `only_the_changed_value_changes_and_its_comment_stays`; new lines put
+      right below the Host line (order changed) fails five tests, among
+      them `a_new_option_goes_behind_the_last_one_with_its_indent`; writing
+      when nothing changed fails `nothing_changed_writes_the_same_bytes`.
+    - Two layout faults found by the UI test: a long heading of a question
+      is not wrapped by AdwAlertDialog ("Delete NAME?" instead of a longer
+      one), and paths in notes and messages are shown with `~/`.
+    - Found in the review and mended: after the file was read again, the
+      dialog kept the old rows of forwardings beside the new ones (rows
+      cannot be removed while saving); `read_again` lifts that for the
+      refill. Mutation probe: without it the UI test fails ("left: 2,
+      right: 1"). The lines before and after are no longer compared with a
+      table of all lines (quadratic, on the main thread, with every comment
+      line up to the next Host line): the plan knows which lines go, come
+      and change, and only the block up to its last option is shown. The
+      block is cut from the bytes in which its Host line was found, not
+      from a second reading. The copy is made outside the lock that the
+      window asks. A last line without an end stays so also when a line is
+      removed. A link from an included file must lead below ~/.ssh and
+      never into lotse_config.d (~/.ssh/config itself may lead anywhere,
+      as before). After reading again, a jump host is refused beside a
+      ProxyCommand written meanwhile, and the setting is read anew. A later
+      Host line with the same name is named in both questions, since ssh
+      would still take options from there, or know the host after delete.

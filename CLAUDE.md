@@ -47,9 +47,20 @@ ControlMaster fehlt; das entscheidet der Nutzer vor dem Windows-Port.
   Layout: linke Seitenleiste (Session-Baum / SFTP-Browser umschaltbar),
   Quick-Connect-Leiste oben, Tabs, Split-Views per GtkPaned.
 - SSH: System-`ssh` im VTE-PTY mit ControlMaster/ControlPath. KEIN russh.
-  ~/.ssh/config wird nicht veraendert, mit einer Ausnahme: genau eine Include-Zeile ganz oben
-  fuer ~/.ssh/lotse_config.d/, mit Sicherung vorher. Beim ersten Mal bestaetigt der
-  Nutzer das in einem Dialog, der die Zeile und den Pfad der Sicherung zeigt.
+  ~/.ssh/config wird nicht veraendert, mit zwei Ausnahmen:
+  1. genau eine Include-Zeile ganz oben fuer ~/.ssh/lotse_config.d/, mit Sicherung
+     vorher. Beim ersten Mal bestaetigt der Nutzer das in einem Dialog, der die Zeile
+     und den Pfad der Sicherung zeigt.
+  2. Bearbeiten und Loeschen einfacher Host-Bloecke (ein Name, kein Muster, nicht in
+     Match, in ~/.ssh/config oder einer eingebundenen Datei des Nutzers unter ~/.ssh,
+     nicht lotse_config.d) im Session-Dialog (DECISIONS 291). Geschrieben werden nur
+     die im Dialog geaenderten Optionen, jede in ihrer Zeile; alles andere bleibt Byte
+     fuer Byte. Vor jedem Schreiben eine Rueckfrage mit Vorher/Nachher; Sicherung
+     einmal je Programmlauf und Datei, die letzten fuenf bleiben. Zwischendatei und
+     Umbenennen, Rechte bleiben, bei Symlink das Ziel. Datei seit dem Einlesen
+     geaendert: neu einlesen und erneut fragen. Abschaltbar ueber settings.toml
+     `edit_ssh_config` (ab Werk true). Symbol, Kommentar, Aussehen, Ordner dieser
+     Hosts nur in sessions.toml, nie in ~/.ssh/config.
 - SFTP: russh-sftp ueber `ssh -S <socket> -s sftp` als Stdio-Transport,
   asynchron auf eigener Tokio-Runtime. Jede Aktion, die auf dem Server etwas
   aendert oder loescht, braucht eine ausdrueckliche Bestaetigung und laeuft, wo

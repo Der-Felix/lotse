@@ -43,6 +43,9 @@ pub enum Request {
     /// With the folder that the row is in, as "A/B".
     Move(Host, String),
     Delete(Host),
+    /// A host of ~/.ssh/config, by its alias (decision 291).
+    EditConfig(String),
+    DeleteConfig(String),
     /// With the folder to put it into.
     NewSession(String),
     /// With the folder that it is made in.
@@ -459,6 +462,8 @@ impl Inner {
                         let enabled = match e.0 {
                             "move" => true,
                             "ping" | "check-port" => checkable,
+                            // A host of ~/.ssh/config as well (decision 291).
+                            "edit" | "delete" => own || matches!(host.as_ref(), Host::Ssh(_)),
                             _ => own,
                         };
                         entry(e, enabled)
@@ -497,13 +502,21 @@ impl Inner {
     fn request(&self, action: &str) {
         let clicked = self.clicked.borrow().clone();
         let request = match (action, clicked) {
+            ("edit" | "delete", Clicked::Host(host, _)) if !self.is_own(&host) => {
+                let Host::Ssh(ssh) = *host else { return };
+                if action == "edit" {
+                    Request::EditConfig(ssh.alias)
+                } else {
+                    Request::DeleteConfig(ssh.alias)
+                }
+            }
             ("edit", Clicked::Host(host, _)) => Request::Edit(*host),
             ("duplicate", Clicked::Host(host, _)) => Request::Duplicate(*host),
             ("move", Clicked::Host(host, folder)) => {
                 // A row under "Favorites" is in no folder itself: the first
                 // folder that holds the session is the one to start from.
                 let folder = if folder.is_empty() {
-                    folder_of(&self.tree.borrow().folders, &host).unwrap_or_default()
+                    sessions::folder_of(&self.tree.borrow().folders, &host).unwrap_or_default()
                 } else {
                     folder
                 };
@@ -824,23 +837,6 @@ fn names_to(row: &gtk::TreeListRow) -> Vec<String> {
         names.push(name);
     }
     names
-}
-
-/// The names of the first folder that holds a session.
-fn folder_of(nodes: &[Node], host: &Host) -> Option<Vec<String>> {
-    nodes.iter().find_map(|node| match node {
-        Node::Host(_) => None,
-        Node::Folder { name, children, .. } => {
-            let here = children.contains(&Node::Host(host.clone()));
-            let mut path = if here {
-                Vec::new()
-            } else {
-                folder_of(children, host)?
-            };
-            path.insert(0, name.clone());
-            Some(path)
-        }
-    })
 }
 
 fn clicked_of(row: &gtk::TreeListRow) -> Clicked {

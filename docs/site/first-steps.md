@@ -49,8 +49,8 @@ then a filter field and these parts:
 - **User sessions**, the top node of the tree: the folders of
   `sessions.toml`, nested to any depth, with the number of hosts in each. Sessions created in Lotse and RDP profiles name their
   own folder. A session without any place is listed below the folders.
-- **SSH configuration**: all hosts of `~/.ssh/config`, read-only. This section
-  is off by default (Settings).
+- **SSH configuration**: all hosts of `~/.ssh/config`. This section is off by
+  default (Settings).
 
 Each row shows the symbol of its kind (SSH, SFTP, FTP, RDP, VNC, telnet or a
 serial line), the name, and a green dot while a tab to that host is connected.
@@ -69,8 +69,10 @@ A click with the right mouse button on a row, or the menu key, opens its menu:
 
 - On a session: "Edit…", "Duplicate", "Move to Folder…" and "Delete…". Editing
   opens the dialog with what the session file says; what you added to the file
-  by hand stays. Hosts that come from `~/.ssh/config` can only be moved, since
-  Lotse never changes that file; moving lists them in `sessions.toml`.
+  by hand stays. Hosts that come from `~/.ssh/config` can be edited and deleted
+  where their block is simple (see
+  [editing hosts of ~/.ssh/config](session-types.md#editing-hosts-of-sshconfig));
+  moving lists them in `sessions.toml`.
 - On a folder: "New Session Here…", "New Folder…", "Rename Folder…" and
   "Delete Folder…". Deleting a folder deletes no session: they move one folder
   up.

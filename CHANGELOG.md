@@ -21,6 +21,17 @@ published; none of them was uploaded.
   terminal of a gateway and in the status bar; when it breaks, the message
   names the station.
 - The MobaXterm import takes an RDP gateway of several stations over.
+- Hosts of `~/.ssh/config` can be edited and deleted from the menu of the
+  session tree, where their block is simple: one name, no pattern, not in a
+  Match block, in `~/.ssh/config` or a file of yours below `~/.ssh`. Only the
+  options changed in the dialog are written, each in its own line; comments,
+  indents, order and everything else stay byte for byte. Every write is shown
+  before and after and asked for; a copy is made first, once per run, and the
+  last five copies are kept. Other blocks and options that Lotse cannot show
+  are shown read-only with the reason. Switched off with
+  `edit_ssh_config = false` in settings.toml or in Settings.
+- Symbol, comment, terminal look and recording folder of hosts of
+  `~/.ssh/config`, kept in `sessions.toml` (`[ssh-host.NAME]`).
 
 ### Fixed
 

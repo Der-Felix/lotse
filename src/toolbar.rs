@@ -398,6 +398,10 @@ fn settings_menu() -> gio::Menu {
         Some(&gettext("Sidebar follows the tab")),
         Some("win.sftp-sidebar-auto"),
     );
+    hosts.append(
+        Some(&gettext("Edit Hosts of ~/.ssh/config")),
+        Some("win.edit-ssh-config"),
+    );
     let terminal = gio::Menu::new();
     terminal.append(
         Some(&gettext("Terminal Colors and Font…")),

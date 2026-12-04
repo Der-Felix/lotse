@@ -73,7 +73,7 @@ purpose, because they could make it log secrets.
                                # of a connected SSH tab and the sessions for
                                # other tabs; false: the tab Sftp appears, but
                                # only a click on it shows the files.
-                               # The only key with underscores:
+                               # With underscores, as the user named it:
                                # "sftp-sidebar-auto" is not read.
     files-divider = 420        # where the divider of the two columns of
                                # SFTP and FTP tabs was left, in pixels from
@@ -90,6 +90,11 @@ purpose, because they could make it log secrets.
                                # network, disk of /), read every 5 seconds
                                # over the shared connection from /proc and
                                # df. A session can say yes or no for itself
+    edit_ssh_config = true     # true (default): simple hosts of
+                               # ~/.ssh/config can be edited and deleted
+                               # in the dialog; false: they are shown
+                               # read-only. With underscores, as the user
+                               # named it
 
 A value that is not understood counts as its default and is reported with its
 line.
@@ -124,12 +129,27 @@ entry here.
 `icon` is one of the symbols below; one that is not understood counts as none,
 without a message.
 
+Hosts of `~/.ssh/config` keep their symbol, comment and terminal look here,
+never in that file (since 1.3):
+
+    [ssh-host.web1]
+    icon = "web"
+    comment = "Front end"
+    terminal-font = "Hack 12"
+    terminal-colors = "solarized-dark"
+    record-to = "~/recordings"
+
+A name that is no host of the configuration is reported with its line. A
+session made in Lotse says these things in its own file; an entry here for
+it is ignored.
+
 Lotse writes this file when you make, rename or delete a folder in the tree,
 when you choose a symbol for a folder ("Tools", "Symbol of the Selected
 Folder…"; a folder that exists only through the place of a session is then
 written here as well),
-when you move a host of `~/.ssh/config` into a folder, and when a session that
-is named here is renamed or deleted. Folders have to be written as `[[folder]]`
+when you move a host of `~/.ssh/config` into a folder, when you change the
+folder, favorite mark, symbol or look of such a host in its dialog, and when a
+session that is named here is renamed or deleted. Folders have to be written as `[[folder]]`
 tables as above; a list in one line (`folder = [{ ... }]`) is read, but cannot
 be changed by the program, which says so.
 
@@ -339,6 +359,43 @@ accepted, as SHA-256 fingerprints, in the same form as rdp_known_hosts.toml:
     "ftp.example.org:21" = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 A certificate that the system trusts is not written here.
+
+## ~/.ssh/config: hosts edited in the dialog
+
+Since 1.3 the dialog edits and deletes a host of `~/.ssh/config` where its
+block is simple: `Host NAME` with one name and no pattern (`*`, `?`, `!`), not
+inside a `Match` block or a file that a `Host` or `Match` line includes, no
+`Include` inside it, in `~/.ssh/config` itself or in a file below `~/.ssh` that
+it includes and that is yours (not one of `lotse_config.d`). Other blocks are
+shown read-only, with the reason.
+
+- Only the options changed in the dialog are written: `HostName`, `User`,
+  `Port`, `IdentityFile`, `ProxyJump`, `ForwardX11`, `ForwardAgent`,
+  `Compression`, `ServerAliveInterval`, `RemoteCommand` and the forwardings.
+  A changed value replaces the value in its line; indent, spelling of the key
+  (`User=admin`), quotes and a comment at the end of the line stay. An emptied
+  value removes its line. A new option goes below the last option of the
+  block. Everything else stays byte for byte, line ends included.
+- An option set twice in the block, or written in a way that the dialog
+  cannot show, is shown as written and never changed.
+- No value with a line break or a control character is written. A value with
+  a space is written in quotes; `%` tokens and `~` stay as typed.
+- Every write is shown first, the lines before and after, with a warning
+  where an earlier block (such as `Host *`) sets the same option, which ssh
+  would then use, and where a later `Host` line names the host again. A copy
+  is made before the first write of a run, beside the
+  file: `.config.lotse-backup-YYYY-MM-DD-hhmmss` (with `-2` and so on where
+  that name is taken). Lotse keeps the last five copies of each file and
+  removes older ones with exactly this name; nothing else.
+- The file is written as a new file and renamed over the old one, with its
+  mode; a symbolic link stays and its target is written. If the file changed
+  after it was read, nothing is written: it is read again and the question
+  comes again.
+- Deleting removes the block from its `Host` line to its last option;
+  comments above and below stay. The question names the sessions that go
+  through the host as a jump host or gateway. Its entries in `sessions.toml`
+  go as well; saved tunnels in `tunnels.toml` stay.
+- `edit_ssh_config = false` in settings.toml switches all of this off.
 
 ## ~/.ssh/lotse_config.d/ALIAS.conf
 

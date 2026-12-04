@@ -73,11 +73,38 @@ path of the backup. Cancel is the default. Only after "Add Line":
 - the line is put at the top; the rest stays byte for byte, a symbolic link
   stays a link, and the mode is kept.
 
-Lotse changes nothing else in that file, and never without this question. It
+Apart from the hosts you edit or delete yourself (below), Lotse changes
+nothing else in that file, and never without this question. It
 does not touch a file that is read-only, hard-linked, not yours, or that
 changed after the question was shown; it then asks again or reports the reason.
 An existing Include of that directory is left alone. If `~/.ssh/config` does
 not exist, it is created with this line and there is no backup.
+
+### Editing hosts of ~/.ssh/config
+
+"Edit…" on a host of `~/.ssh/config` opens the session dialog with what its
+block says. A simple block (`Host NAME`: one name, no pattern, not inside
+`Match`, in `~/.ssh/config` or a file of yours below `~/.ssh`) can be
+changed; others are shown read-only, and a note at the top says why. The name
+cannot be changed here. Symbol, comment, terminal look and folder are kept in
+`sessions.toml`, not in `~/.ssh/config`.
+
+- Only the options you changed are written, each in its own line: indent,
+  spelling and a comment at the end of the line stay, and so does everything
+  else in the file. Saving without a change writes nothing.
+- An option that is set twice or written in a way that the dialog cannot show
+  is shown as it is and cannot be changed.
+- Before every write Lotse shows the lines before and after ("Change the SSH
+  Configuration?"), with a warning where an earlier block such as `Host *`
+  sets the same option. The first write of a run makes a copy beside the
+  file (`.config.lotse-backup-DATE`); the last five copies are kept.
+- If the file was changed by something else after the dialog read it, nothing
+  is written: Lotse reads it again, shows it with your changes and asks again.
+- "Delete…" removes the block, after a question that shows its lines and
+  names the sessions that use the host as a jump host or gateway. Comments
+  above and below it stay.
+- "Edit Hosts of ~/.ssh/config" in Settings (`edit_ssh_config` in
+  settings.toml) switches this off; the dialog then only shows the values.
 
 ### Shared connections
 

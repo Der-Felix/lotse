@@ -28,6 +28,7 @@ pub mod sessions;
 pub mod settings;
 pub mod ssh;
 pub mod ssh_config;
+pub mod ssh_config_edit;
 pub mod ssh_file;
 pub mod store;
 pub mod telnet;
