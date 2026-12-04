@@ -4172,3 +4172,21 @@ Each entry: decision, alternatives, reason.
       run) and one with KEPT (kept). Not tested: a real Ctrl+C during
       `cargo test` (the run takes half a second); the UI tests that use the
       converted helpers run in the acceptance.
+
+307. **release.sh does not take a vendor/ of another Cargo.lock.** (found
+    by the acceptance of the release preparation)
+    - The dry run of docs/RELEASING.md step 7 stopped in dpkg-buildpackage:
+      the vendor/ of the working tree was made for 1.2.1 (its .Cargo.lock
+      names lotse and lotse-core 1.2.1), release.sh copied it unchecked,
+      and debian/rules refused it ("vendor/ is missing or does not match
+      Cargo.lock"). Every change of the version leaves vendor/ behind in
+      the same way, so the first release by hand would have stopped there.
+    - Now release.sh copies vendor/ only if its .Cargo.lock is Cargo.lock;
+      otherwise it says so and runs scripts/vendor.sh in the copy, as it
+      did without a vendor/ (network to crates.io, and the check that
+      debian/copyright stays as committed). The vendor/ of the working
+      tree is not touched. Alternative: stop with a hint to run vendor.sh.
+      Not taken: the copy can be made right there, and the check of
+      debian/copyright guards the result.
+    - Tested by the acceptance run after this change (the vendor/ of the
+      working tree still of 1.2.1).

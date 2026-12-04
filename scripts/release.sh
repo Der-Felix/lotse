@@ -245,11 +245,16 @@ else
     # What is committed, nothing else of the working tree but vendor/, which
     # is not in git: cargo checks every vendored crate against the checksum
     # of Cargo.lock when it builds (--locked, offline), so a changed crate
-    # stops the build.
+    # stops the build. A vendor/ of another Cargo.lock (one made before the
+    # version changed, say) is not taken: debian/rules would refuse it, so
+    # it is made anew in the copy, as without one.
     git archive --format=tar HEAD | tar -x -C "$work/src"
-    if [ -d vendor ]; then
+    if [ -d vendor ] && cmp -s Cargo.lock vendor/.Cargo.lock; then
         cp -a vendor "$work/src/vendor"
     else
+        if [ -d vendor ]; then
+            echo "$me: vendor/ does not match Cargo.lock; scripts/vendor.sh makes it anew in the copy" >&2
+        fi
         (cd -- "$work/src" && scripts/vendor.sh)
         cmp -s debian/copyright "$work/src/debian/copyright" ||
             die "scripts/vendor.sh changed debian/copyright; commit the new one first"
