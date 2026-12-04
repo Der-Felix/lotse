@@ -4026,3 +4026,50 @@ Each entry: decision, alternatives, reason.
       and the stop with -P when main on GitHub is not before this commit
       (the report of it without -P was tested: "the push would be
       refused").
+
+304. **RELEASING.md: the way by hand first.** (point 2 of the release
+    preparation)
+    - There is no runner of Gitea, so the first section is the release by
+      hand on the Dev-VM, fourteen steps with every command in the order
+      it is typed: the address (apply-identity.sh, the rebase of the
+      authors, the push to Gitea with `--force-with-lease`), the key (made
+      by the maintainer away from the working tree, only the subkey on
+      the Dev-VM;
+      `GPG_TTY` for a terminal), the check of the version and of
+      check-public.sh -r, the tag (kept local until the release is out),
+      the empty repository on GitHub, the token (`read -rs` keeps it out of
+      the history; `unset` afterwards), the dry run (-u), the signed run
+      without -P, the real run with -P (both with the packages of the dry
+      run: `-d .../dry/build -T`, same commit, tested there), what is on
+      GitHub, the tag to Gitea, GitHub Pages (only possible once gh-pages
+      exists), the check on a fresh Debian 13 (apt update and apt install
+      from the published repository, the fingerprint, `dpkg-query`,
+      `apt policy`, and SHA256SUMS with gpgv), and the work folders.
+    - The runner follows as the second section, with its secrets, the
+      export of the subkey for `APT_SIGNING_KEY` and the steps of the
+      workflow, unchanged in content. "The signing key", "Extending it",
+      "Replacing the key", "When a run breaks off" and "What was not
+      tested" stay, the last one says which steps were run (the dry run
+      only, against a stand-in, with -T -d).
+    - Review findings taken in: the address is set with `git config` of
+      the working tree before the commits of steps 1 and 2 and the tag, as
+      `~/.gitconfig` holds another one and the key commit and the tag
+      (tagger) would otherwise carry it to GitHub; step 4 checks authors,
+      committers and taggers. The key is made away from the working tree
+      (`lotse-revoke.asc` there would make the tree unclean and could be
+      committed); the subkey alone comes to the Dev-VM, `fpr` is set
+      there. After a fix the dry run is made anew in an empty folder, as
+      `-d` takes whatever packages are there and release.sh checks only
+      their version. gpg-agent is ended before the dry run, so that the
+      build and the tests do not run while it holds the unlocked subkey.
+      A broken run goes on with a new WORK_DIR. The tag pushed to Gitea
+      starts a waiting job without a runner: it is to be cancelled. The
+      check on a fresh system is written for root, with `gpgv` installed
+      by name (apt of trixie does not pull it in).
+    - The fresh system may be a container (`podman run debian:trixie`):
+      Lotse needs a desktop to start, so the check there is the package
+      and apt; a VM with a desktop can start it as well.
+    - Alternative: the signed and the real run build and test anew instead
+      of `-d`. Not taken as the main path: the dry run of the same commit
+      did that already, and the workflow does the same split (-B, then
+      -d -T -P).
