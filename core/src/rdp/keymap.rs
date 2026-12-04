@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Keyboard details: the Windows layout that matches the local one.
 
 /// Windows keyboard layout for the name GDK gives the current layout, or for

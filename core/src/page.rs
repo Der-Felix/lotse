@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A page of HTML with the exported sessions (decision 294): a nested list
 //! of folders and sessions to read in a browser, with no script and no file
 //! besides it; per SSH and RDP session a link `mobaxterm:` where wanted;

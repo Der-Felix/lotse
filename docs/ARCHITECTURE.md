@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Architecture
 
 State: 2026-12-04, version 1.4.0. This describes what is in the tree. It

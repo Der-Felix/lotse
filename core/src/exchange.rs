@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Sessions of Lotse in one file that people can read, to take them to
 //! another computer or profile (docs/FORMATS.md, "Exported sessions"): TOML,
 //! with each folder and session as a table, the settings of the session

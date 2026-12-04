@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What RDP needs from the system: shared memory, a channel of messages between
 //! the main process and a worker, and the supervision of the worker. Each system
 //! provides these types; what they promise is written here.

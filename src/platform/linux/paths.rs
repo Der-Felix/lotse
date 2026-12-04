@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! XDG directories.
 
 use std::path::PathBuf;

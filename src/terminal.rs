@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What the program needs from a terminal. The implementation is in `platform`.
 
 pub use lotse_core::command::Command;

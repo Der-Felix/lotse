@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The tunnels of this process: which ones run on which shared connection,
 //! which ones the user saved for a session, and what became of those that the
 //! overview started. All functions run on the main thread; ssh is asked on

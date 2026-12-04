@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The documentation and the small helps of the dialogs: the pages open in
 //! the browser, from the copy installed with Lotse if there is one, else
 //! from the website; a "?" in a dialog opens the page about it, an "i"

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What an import brings, from MobaXterm or from a file that Lotse exported,
 //! and how it is written: into the same plain files as a session of the
 //! dialog, through `store::save`. A name that is taken is skipped, renamed

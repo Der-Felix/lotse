@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """A small FTPS server for the tests of Lotse: explicit TLS (AUTH TLS), one
 user, passive mode, MLSD, MLST, RETR, STOR, MKD and MFMT, inside one folder.
 pyftpdlib would need python3-openssl for TLS, which is not installed; this

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Lotse
 
 Nativer Remote-Client fuer Linux, macOS und Windows: SSH-Terminal, integrierter

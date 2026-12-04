@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The way of an RDP or VNC tab through an SSH gateway: a forwarding from a
 //! free port on 127.0.0.1 over the shared connection to the gateway, which
 //! the tab connects to, and which goes with the tab. The shared connection

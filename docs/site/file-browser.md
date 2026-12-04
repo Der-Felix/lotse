@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # The file browser
 
 The files of an SSH tab are in the tab **Sftp** of the rail, which is there

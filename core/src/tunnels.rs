@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Port forwardings on a shared ssh connection, and the ones that the user saved
 //! for a session in ~/.config/lotse/tunnels.toml, which Lotse manages itself.
 

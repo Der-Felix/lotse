@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Files of a server that the user opens with a program of this computer, by
 //! a double click in the file browser of the sidebar. See DESIGN.md, "Opening
 //! a file by double click", and decision 279.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Main process side of one worker.
 
 use std::cell::{Cell, RefCell};

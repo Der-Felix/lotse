@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Sessions of MobaXterm, from a `.mxtsessions` file, from `MobaXterm.ini`
 //! or from a page of HTML with `mobaxterm:` links (decision 293), and the
 //! export back into a `.mxtsessions` file.

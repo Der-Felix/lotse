@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Telnet and serial sessions: Lotse itself is the program that runs in the
 //! terminal, started as `lotse --telnet HOST PORT` or `lotse --serial ...`.
 //! It passes bytes between the terminal and the other side. The lines are

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Lotse and MobaXterm
 
 MobaXterm is the model for how Lotse is used: sessions in a tree on the left,

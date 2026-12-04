@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Regenerates lotse.pot and merges it into the translations.
 # xgettext 0.23 has no Rust support, so Rust sources are read as C.
 set -eu
@@ -13,7 +14,9 @@ xgettext --language=C --keyword=gettext --from-code=UTF-8 --add-comments=Transla
     --files-from="$tmp/rust" -o "$tmp/a.pot" 2>"$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
 xgettext --from-code=UTF-8 --files-from="$tmp/other" -o "$tmp/b.pot"
 msgcat --use-first "$tmp/a.pot" "$tmp/b.pot" -o po/lotse.pot
-for lang in $(cat po/LINGUAS); do
+# The licence of the template, as in every own file.
+sed -i '1i # SPDX-License-Identifier: GPL-3.0-or-later' po/lotse.pot
+for lang in $(sed 's/#.*//' po/LINGUAS); do
     if [ -f "po/$lang.po" ]; then
         msgmerge --quiet --update --backup=none "po/$lang.po" po/lotse.pot
     else

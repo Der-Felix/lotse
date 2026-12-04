@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Packaging and delivery
 
 State: 2026-12-01. What was run and what was not is said in each section.

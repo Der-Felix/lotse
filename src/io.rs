@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The runtime for everything that waits for files, processes and servers, on
 //! threads of its own. The main thread only awaits results.
 

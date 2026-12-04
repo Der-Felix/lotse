@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The SFTP browser of one SSH tab, shown in the sidebar.
 //!
 //! Names and paths come from the server. They stay bytes, and whatever is shown

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The text of a session file in ~/.ssh/lotse_config.d: reading what the dialog
 //! shows and changing exactly that, so that everything else the user wrote into
 //! the file stays as it is.

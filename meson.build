@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 project('lotse',
   version: '1.4.0',
   meson_version: '>= 1.0',

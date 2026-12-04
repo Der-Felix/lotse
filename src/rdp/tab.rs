@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Contents of an RDP tab: the remote image, or a message after the end.
 
 use std::cell::{Cell, RefCell};

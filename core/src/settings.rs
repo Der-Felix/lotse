@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! User settings in ~/.config/lotse/settings.toml, which Lotse manages itself.
 
 use std::path::{Path, PathBuf};

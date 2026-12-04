@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The sessions that were opened last, for the start page: their keys (see
 //! `sessions::Host::key`), newest first, in `recent.toml` of Lotse's state
 //! folder (`$XDG_STATE_HOME/lotse`). It is not configuration: without the file

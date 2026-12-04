@@ -1,10 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Lotse
 
 Lotse is a remote client for Linux administrators: SSH terminals, a file
 browser on the same connection, tunnels, and remote desktops over RDP and
 VNC, in one window with tabs and a tree of sessions. Its way of working
 follows MobaXterm; it is a native GTK 4 program, free software under the
-GPL 3 or later.
+GPL (GPL-3.0-or-later).
 
 ![Lotse with the session tree and the start page](../design/after/1-start.png)
 

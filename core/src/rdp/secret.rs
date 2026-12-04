@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A password in memory: never printed, wiped when dropped.
 
 use std::ffi::{CStr, CString};

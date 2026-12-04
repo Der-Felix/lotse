@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Runs the ignored UI tests under Xvfb with a throwaway HOME and runtime
 # directory. They run one after the other, each in its own process.
 #

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The FTP protocol as text: replies of the server, the answers to PASV and
 //! EPSV, and directory listings. Everything here comes from the server and is
 //! untrusted: lengths are limited, names stay bytes and are checked like those

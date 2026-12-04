@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests scripts/check-pool.py and scripts/apt-repo.sh with a pool prepared
 # here: two small packages, an unsigned repository made by apt-repo.sh -u,
 # then changes that must be found (a swapped package first).

@@ -3,6 +3,7 @@ name: build-checker
 description: Runs the full acceptance checks and returns a short verdict. Use after every code change that should be committed.
 tools: Read, Grep, Glob, Bash
 ---
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 You run the acceptance checks for Lotse and report only what matters.
 First check the free space in /tmp (df -h /tmp); below 1 GB, stop and report
 it instead of running. Never build in /tmp: if a build directory other than

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Sealed memfds, a SOCK_SEQPACKET socket pair and PR_SET_PDEATHSIG.
 
 use std::cell::Cell;

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Session types
 
 Lotse opens eight kinds of sessions, each in a tab of its own: SSH, SFTP,

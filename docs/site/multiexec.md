@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # MultiExec
 
 MultiExec sends what you type to several terminals at once: the same

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Creates vendor/ from Cargo.lock and regenerates debian/copyright.
 # Needs network access (or a filled cargo cache) and python3.
 # Run it after a fresh checkout and whenever Cargo.lock changes.

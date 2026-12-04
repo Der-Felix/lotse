@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Writes the public name and address of packaging/identity into the files
 # that name the maintainer: debian/control, debian/changelog, Cargo.toml and
 # the AppStream metainfo. Run it after changing packaging/identity, then

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Shell-style patterns as used by ssh_config for Host lines and Include paths.
 
 use std::fs;

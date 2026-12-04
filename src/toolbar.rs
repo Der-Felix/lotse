@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The title bar with the window buttons, and below it the toolbar: one
 //! button per function with a colored symbol and its text, large (symbol
 //! above the text) or compact (beside it). See DESIGN.md, "Layout".

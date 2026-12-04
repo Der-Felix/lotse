@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The pages of the documentation site, in the order of the navigation.
 # One page per line: its name (the page is NAME.html) and, if it is not
 # docs/site/NAME.md, its source relative to docs/site/.

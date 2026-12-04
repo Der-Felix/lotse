@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Security
 
 What Lotse keeps, where, and what it does not do.

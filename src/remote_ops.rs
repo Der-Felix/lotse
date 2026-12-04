@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Changes of the file browser on the server: delete, new file, rename,
 //! permissions. Each is asked for in the browser before it runs here (the
 //! rule of CLAUDE.md, decision 281). Runs on the runtime of `crate::io`.

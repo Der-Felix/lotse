@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The "New session" dialog: a row of tiles for the kind of session, the
 //! basic settings of that kind, and tabs for the rest. Tabs that a kind does
 //! not need are hidden. The same dialog changes a session that exists.

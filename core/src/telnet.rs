@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The telnet protocol, as far as a terminal needs it: what the server sends
 //! is divided into text and commands, and the commands are answered. Lotse
 //! agrees to the server echoing and to the two options that go with it, says

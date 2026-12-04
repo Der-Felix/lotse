@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! FTP and FTPS (explicit, with AUTH TLS) for the file browser. Everything
 //! here runs on the runtime of `crate::io`.
 //!

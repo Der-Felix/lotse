@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Worker side of a VNC connection: libvncclient through csrc/vnc.c, over the
 //! same channel and pixel buffers as RDP.
 

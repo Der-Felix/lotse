@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Takes the pictures of docs/design/<desktop>/ in the running Wayland session:
 # the start page, an SSH tab with the SFTP sidebar, an SFTP tab, the session
 # dialog of each kind and the preview of an import. Lotse runs as in

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The files of this computer, for the left column of an SFTP or FTP tab. The
 //! same interface as a server, so that the browser shows both alike. Runs on
 //! the runtime of `crate::io`, never on the thread of GTK.

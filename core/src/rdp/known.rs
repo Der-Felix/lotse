@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Certificates the user trusts (trust on first use), stored in
 //! ~/.config/lotse/rdp_known_hosts.toml for RDP and ftp_known_hosts.toml for
 //! FTPS, as `"host:port" = "sha256 fingerprint"`.

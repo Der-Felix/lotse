@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Helpers around the sessions: ping, a check of the port, and the arguments
 //! of ssh-keygen. Pure functions; the programs run elsewhere.
 

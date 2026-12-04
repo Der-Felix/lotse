@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Searches the tracked files for what must not be published: internal names
 # and addresses, paths below real home folders, links to work sessions,
 # tokens, private keys, text in PNG files. Every hit is printed as
@@ -21,7 +22,9 @@
 # /Users/NAME, C:\Users\NAME) other than the made-up examples of the tests
 # and documents, links to Claude sessions, GitHub and Gitea tokens, private
 # keys, Windows security identifiers, and text chunks in PNG files. vendor/
-# is not tracked (scripts/vendor.sh makes it) and so not searched.
+# is not tracked (scripts/vendor.sh makes it) and so not searched. Every
+# tracked file must name its licence: an SPDX line at its top, or an entry
+# of REUSE.toml.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -34,7 +37,7 @@ while getopts rp: opt; do
                echo "check-public.sh: cannot read $OPTARG" >&2
                exit 2
            } ;;
-        *) sed -n '8p' "$0" >&2; exit 2 ;;
+        *) sed -n '9p' "$0" >&2; exit 2 ;;
     esac
 done
 [ -n "$patterns" ] || patterns=${LOTSE_INTERNAL_PATTERNS:-}
@@ -120,6 +123,88 @@ for name in sys.stdin.read().split("\n"):
 ')
 if [ -n "$png" ]; then
     printf '%s\n' "$png" | sed 's/^/png: /'
+    found=1
+fi
+
+# Every own file names its licence: an SPDX line in its first ten lines, or
+# an entry of REUSE.toml. LICENSE and REUSE.toml are the exceptions. An
+# entry that names no file, or a licence other than the two of Lotse, is a
+# hit as well.
+licence=$(tr '\0' '\n' < "$work/all" | python3 -c '
+import re, sys, tomllib
+from pathlib import Path
+
+KNOWN = {"GPL-3.0-or-later", "CC0-1.0"}
+# The whole expression up to the end of the comment, so that
+# "GPL-3.0-or-later OR MIT" is not taken for the first name alone.
+LINE = re.compile(r"SPDX-License-Identifier:[ \t]*(.*?)[ \t]*(\*/|-->)?[ \t]*$")
+
+def pattern(glob):
+    out = ""
+    at = 0
+    while at < len(glob):
+        if glob.startswith("\\", at) and at + 1 < len(glob):
+            # REUSE 3.2: \* is a star, \\ a backslash.
+            out += re.escape(glob[at + 1])
+            at += 2
+        elif glob.startswith("**", at):
+            out += ".*"
+            at += 2
+        elif glob[at] == "*":
+            out += "[^/]*"
+            at += 1
+        else:
+            out += re.escape(glob[at])
+            at += 1
+    return re.compile(out + r"\Z")
+
+try:
+    table = tomllib.loads(Path("REUSE.toml").read_text(encoding="utf-8"))
+except (OSError, ValueError) as error:
+    print(f"REUSE.toml: cannot be read: {error}")
+    sys.exit(0)
+entries = []
+for number, entry in enumerate(table.get("annotations", []), 1):
+    paths = entry.get("path", [])
+    paths = [paths] if isinstance(paths, str) else paths
+    name = entry.get("SPDX-License-Identifier", "")
+    if name not in KNOWN:
+        print(f"REUSE.toml: annotation {number}: licence {name!r} is not one of Lotse")
+    for glob in paths:
+        entries.append([glob, pattern(glob), 0])
+for name in sys.stdin.read().split("\n"):
+    if not name or name in ("LICENSE", "REUSE.toml"):
+        continue
+    covered = False
+    for entry in entries:
+        if entry[1].match(name):
+            entry[2] += 1
+            covered = True
+    found = None
+    try:
+        with open(name, "rb") as data:
+            head = [next(data, b"") for _ in range(10)]
+    except IsADirectoryError:
+        head = []
+    for raw in head:
+        line = raw.decode("utf-8", "replace").rstrip("\r\n")
+        hit = LINE.search(line)
+        if hit:
+            found = hit.group(1)
+            break
+    if found is not None and found not in KNOWN:
+        print(f"{name}: licence {found!r} is not one of Lotse")
+    elif found is None and not covered:
+        print(f"{name}: no SPDX line and not in REUSE.toml")
+for glob, _, count in entries:
+    if count == 0:
+        print(f"REUSE.toml: {glob} names no tracked file")
+') || {
+    echo "check-public.sh: the search for licences failed" >&2
+    exit 2
+}
+if [ -n "$licence" ]; then
+    printf '%s\n' "$licence" | sed 's/^/licence: /'
     found=1
 fi
 

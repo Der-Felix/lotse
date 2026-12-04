@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The dialog for how the terminals look: colors and font.
 
 use std::rc::Rc;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Lotse without its user interface: parsers, sessions, settings and the RDP
 //! message format. No GTK, and no functions of one system except
 //! in `files`.

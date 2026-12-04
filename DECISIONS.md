@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Decisions (nightly-m1)
 
 Each entry: decision, alternatives, reason.
@@ -3900,3 +3902,79 @@ Each entry: decision, alternatives, reason.
       5 more), and the unit tests 3 of 3 full runs
       (accept-20261204-142500).
 
+
+## Release preparation of 1.4.0 (2026-12-04)
+
+302. **Every file names its licence.**
+    - The licence of Lotse is `GPL-3.0-or-later`, written so everywhere:
+      Cargo.toml, metainfo (`project_license`), debian/copyright (also its
+      own paragraphs, formerly `GPL-3.0+`; lintian reads both as the same),
+      README, the site (start page, footer, contributing) and the About
+      dialog (`gtk::License::Gpl30` is "version 3 or later" in GTK).
+    - Each own file that has a comment syntax starts with
+      `SPDX-License-Identifier: GPL-3.0-or-later` (196 files): after the
+      shebang of scripts, after the XML declaration and the doctype, after
+      the front matter of the agent files, in the header comment of
+      po/de.po; po/update-po.sh writes it into lotse.pot. One line only,
+      no `SPDX-FileCopyrightText`: the holder stays in debian/copyright and
+      REUSE.toml. The pages of the site drop the line of their Markdown
+      (scripts/build-site.py), because raw HTML is refused there; the
+      template keeps its comment in every page.
+    - The metainfo file itself is `CC0-1.0`, as AppStream asks of the
+      metadata and as debian/copyright already said; the program it
+      describes stays GPL-3.0-or-later.
+    - Files without a comment syntax are named in REUSE.toml (format of
+      REUSE 3.2, so that `reuse lint` can read it; the tool is not needed
+      and was not run, it is not installed). Lotse is not REUSE-compliant
+      and does not claim it: `reuse lint` would also want a folder
+      LICENSES/ and an `SPDX-FileCopyrightText` line in each file: symbols and pictures, the test
+      data, Cargo.lock, the key file, debian/changelog, copyright and
+      source/format. Images are covered there and not by a comment in each
+      SVG, so that no installed symbol carries it. LICENSE and REUSE.toml
+      are the two exceptions.
+    - Third-party output, checked file by file:
+      - tests/fixtures/mobaxterm/sample.mxtsessions and sample.html were
+        written by MobaXterm for invented sessions. They are marked
+        `CC0-1.0`, not GPL: they are test data in the format of another
+        program, not a work of Lotse, and what MobaXterm adds is format
+        (keys, the dTree calls, the root name "MobaXterm sessions"), no
+        text. The page was shortened to the frame html/head/body, the
+        script element, `d = new dTree('d');`, the `d.add(...)` lines and
+        `document.write(d);`: the English text of MobaXterm, its stylesheet
+        and script references and the line with a Windows path are gone.
+        The script element stays, as `d.add` is a script call; the line
+        ends stay CRLF, as MobaXterm wrote them. No test changed: the
+        tests read the calls and the links only (mobaxterm and import
+        tests passed unchanged). `SPDX-FileCopyrightText` names Felix: the
+        sessions and their values are his inventions; the files were
+        shortened by hand.
+      - Cargo.lock (written by cargo, versions and checksums) and the key
+        file (later the public key as gpg exports it) are `CC0-1.0`: data,
+        not a work.
+      - The other fixtures (ssh_config files, Lotse files) were written by
+        hand with invented values: GPL-3.0-or-later.
+      - The screenshots are pictures of Lotse with example data:
+        GPL-3.0-or-later. They also show what GTK, libadwaita and the icon
+        theme draw (Adwaita: LGPL-3.0 or CC-BY-SA-3.0; Breeze in the
+        `-breeze` pictures: LGPL-3.0-or-later) and text in Noto Sans
+        (OFL-1.1). REUSE.toml names this in a comment; the SPDX expression
+        does not list those licences. Open for the maintainer to decide.
+      - po/lotse.pot is written by xgettext, with its standard header, from
+        the strings of Lotse: GPL-3.0-or-later, like the sources.
+      - debian/copyright quotes the licence texts of the crates; they keep
+        their licences.
+      - Short messages of ssh, gpgv and other programs inside the tests
+        (`.rs`) are quotations for the comparison, not marked apart.
+    - scripts/check-public.sh: every tracked file has an SPDX line in its
+      first ten lines or matches an entry of REUSE.toml; only the two
+      licences of Lotse are accepted, as the whole expression (`GPL-3.0-or-later
+      OR MIT` is a hit); an entry that names no file is a hit. Globs as in
+      REUSE 3.2, with `\*` and `\\`; a file that is not UTF-8 is read
+      with replacement characters.
+      Probe in a copy: a new file without a line, a removed line, a line
+      with MIT, an entry with MIT and one that matches nothing, a broken
+      REUSE.toml: each reported, exit status 1. On the tree: nothing found.
+    - The usage lines that the scripts print by line number
+      (check-public.sh, apt-repo.sh, release.sh) moved one line down with
+      the new line. po/update-po.sh now skips the comment of po/LINGUAS
+      (meson does that already); xgettext skips the one of POTFILES.in.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OpenSSH, with shared connections through control sockets.
 
 use std::fs::{self, File};

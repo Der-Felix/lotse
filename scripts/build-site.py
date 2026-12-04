@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the documentation site of Lotse for GitHub Pages.
 #
 # Usage: scripts/build-site.py OUT_DIR
@@ -29,6 +30,8 @@ REPO = "https://github.com/Der-Felix/lotse"
 LOGO = ROOT / "data/icons/hicolor/scalable/apps/io.github.der_felix.lotse.svg"
 # Python-Markdown keeps raw HTML, and character references, in its stash.
 ENTITY = re.compile(r"&(#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);\Z")
+# The SPDX line at the top of a page, with the blank line after it.
+SPDX = re.compile(r"<!-- SPDX-License-Identifier: [^\n]* -->\n\n?")
 EXTERNAL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 # The only schemes a link may have: no javascript: or data: on this site.
 ALLOWED = re.compile(r"(https|mailto):")
@@ -67,6 +70,10 @@ def version():
 
 def convert(source):
     text = source.read_text(encoding="utf-8")
+    # The licence line of the file is not part of the page.
+    found = SPDX.match(text)
+    if found:
+        text = text[found.end():]
     first = text.split("\n", 1)[0]
     if not first.startswith("# "):
         raise Stop(f"{source}:1: a page starts with its title as '# Title'")

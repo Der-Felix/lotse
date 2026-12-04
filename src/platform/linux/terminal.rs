@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Terminals with VTE.
 
 use std::cell::{Cell, RefCell};

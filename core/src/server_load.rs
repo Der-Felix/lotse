@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The load of a server for the status bar: CPU, memory, network and how full
 //! the disk of / is. Read over the shared connection of an SSH tab with one
 //! command that only reads /proc and runs `df`; nothing is changed on the

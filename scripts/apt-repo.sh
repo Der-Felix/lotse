@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the APT repository of Lotse from all packages in its pool and signs
 # it. The repository holds no state of its own: dists/ is made anew from
 # pool/ each time, so the packages of older releases stay in it as long as
@@ -37,7 +38,7 @@ die() {
     exit 1
 }
 usage() {
-    sed -n '7p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '8p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 

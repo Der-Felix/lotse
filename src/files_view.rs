@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The content of an SFTP or FTP tab: two columns, this computer on the left
 //! and the server on the right, buttons between them, and the transfers in a
 //! list at the bottom that can be folded away.

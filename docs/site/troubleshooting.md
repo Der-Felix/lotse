@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Troubleshooting
 
 What to look at first when something does not work. Most messages of Lotse

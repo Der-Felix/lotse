@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Questions of ssh for connections that Lotse starts without a terminal,
 //! for tunnels: ssh starts this program as its SSH_ASKPASS, which hands the
 //! question to the running Lotse over a socket of the user and prints the

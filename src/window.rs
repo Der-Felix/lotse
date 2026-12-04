@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Main window: toolbar, quick-connect row, sidebar, tabs and status bar.
 
 use std::cell::{Cell, RefCell};

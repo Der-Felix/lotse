@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Every push to the private Gitea: build, tests, lintian, the site, and the
 # search for what must not be published. A hit of that search makes the run
 # red. Runs in debian:trixie with the Rust of Debian; no action from another

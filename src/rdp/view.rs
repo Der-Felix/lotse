@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Widget that shows the remote image.
 
 use std::cell::{Cell, RefCell};

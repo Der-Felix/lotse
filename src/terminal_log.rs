@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Writes what a terminal shows into a file. The file is written by a thread
 //! of its own, so that a slow disk does not hold the window up.
 

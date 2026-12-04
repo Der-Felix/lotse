@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Session tree: hosts from the SSH configuration and RDP profiles, in folders
 //! from sessions.toml or from the profile itself.
 

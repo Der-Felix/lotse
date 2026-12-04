@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SFTP over the input and output of a process, which is ssh on a connection that
 //! a tab has opened. Everything here runs on the runtime of `crate::io`.
 //!

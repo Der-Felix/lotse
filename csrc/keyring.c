@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Passwords in the Secret Service (GNOME keyring) through libsecret. */
 #include "keyring.h"
 

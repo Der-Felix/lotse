@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Keyboard shortcuts
 
 All shortcuts but F1 use Ctrl+Shift, so that the other keys stay with the

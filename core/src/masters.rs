@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Which tabs use which shared ssh connection ("master"), by its control path.
 
 use std::collections::{BTreeMap, BTreeSet};

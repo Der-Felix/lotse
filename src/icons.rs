@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The names of Lotse's own symbols, which build.rs compiles into the program
 //! (data/icons/lotse). No symbol of the interface depends on the icon theme
 //! of the desktop: every name here starts with the application ID, which no

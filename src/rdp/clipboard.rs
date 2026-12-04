@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The remote clipboard as a local one: text and pictures are fetched from the
 //! server when somebody pastes them.
 

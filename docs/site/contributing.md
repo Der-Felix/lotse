@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Contributing
 
 ## Reporting a bug
@@ -90,5 +92,12 @@ catalogs to see a translation.
 ## License
 
 Lotse is free software under the GNU General Public License, version 3 or
-later ([LICENSE](https://github.com/Der-Felix/lotse/blob/main/LICENSE)).
+later, `GPL-3.0-or-later`
+([LICENSE](https://github.com/Der-Felix/lotse/blob/main/LICENSE)).
 Contributions are accepted under the same license.
+
+Every file of Lotse names its license in its first lines, as a comment:
+`SPDX-License-Identifier: GPL-3.0-or-later`. Files that cannot carry a
+comment (pictures, test data) are named in
+[REUSE.toml](https://github.com/Der-Felix/lotse/blob/main/REUSE.toml)
+instead. `scripts/check-public.sh` stops on a file that has neither.

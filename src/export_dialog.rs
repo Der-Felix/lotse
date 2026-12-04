@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Choosing what to export: every folder and session of the tree with a
 //! check box, all of them checked at first. A folder checks or unchecks what
 //! lies below it. Simple hosts of ~/.ssh/config go along while their check

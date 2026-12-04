@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Stylesheet and color scheme. VTE does not read CSS, so the terminal colors
 //! are taken from the `--term-*` variables of the same stylesheet.
 

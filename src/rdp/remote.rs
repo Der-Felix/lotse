@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Worker side of a real connection: FreeRDP through the shim.
 
 use std::cell::{Cell, RefCell};

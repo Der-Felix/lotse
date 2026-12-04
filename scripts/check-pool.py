@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Checks the APT repository as it was published (fetched from the branch
 # gh-pages) before a release adds to it and signs it again.
 #

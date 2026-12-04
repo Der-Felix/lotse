@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The rail at the left edge of the window: a double arrow that collapses
 //! and expands the sidebar, and below it vertical tabs with a symbol and
 //! text turned to read from bottom to top: Sessions, Tools, Sftp. Also the

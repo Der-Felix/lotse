@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A way through SSH: one station after the other, as ssh passes them with
 //! ProxyJump. Each station is `[user@]host[:port]`, an IPv6 address (or,
 //! as `ssh -G` writes it, an IPv4 address) in brackets; a single word is a host to ssh, which looks it up in its

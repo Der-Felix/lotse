@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Editing a host of ~/.ssh/config (decision 291). Only a simple block can be
 //! edited: `Host NAME` with exactly one name and no pattern, outside of Match
 //! and of an Include under a Host line, in ~/.ssh/config or in a file below

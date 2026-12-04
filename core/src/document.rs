@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Configuration files that stay the user's own: Lotse changes single values
 //! and leaves comments, order and formatting as they are. A file that cannot
 //! be parsed is reported with its line and never written.

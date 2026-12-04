@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Questions of ssh that Lotse answers for connections without a terminal
 //! (SSH_ASKPASS): what such a question is, what of its text is shown, and how
 //! the helper and the program talk over their socket.

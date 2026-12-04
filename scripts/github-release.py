@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Makes the GitHub Release of a tag with its notes and files, through the
 # REST API of GitHub. Called by scripts/release.sh -P.
 #

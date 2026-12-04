@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A tab with the files of an FTP or FTPS server, in the browser of SFTP.
 //!
 //! Before it connects: a warning for FTP without encryption, the password

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Guides
 
 Ten tasks from start to end. The names in bold are those of the program;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What the menu of the session tree does: the questions it asks and the
 //! changes of the files, which run outside the main thread.
 

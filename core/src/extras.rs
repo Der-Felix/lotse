@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What a session says about itself beyond its connection: its symbol in
 //! the tree, the look of its terminal, a folder that its terminals are
 //! recorded into, and whether its files follow the terminal. Plain text in

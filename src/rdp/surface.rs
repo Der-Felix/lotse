@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Worker side of the two shared pixel buffers.
 
 use super::pixels::{self, PIXEL};

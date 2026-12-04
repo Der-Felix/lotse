@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! glibc's gettext.
 
 use std::ffi::{CStr, CString, c_char};

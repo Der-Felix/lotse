@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Makes a release of Lotse, from the commit of its tag: the package, the
 # tests, lintian, the APT repository with all earlier packages, the
 # documentation site, and the files of the GitHub Release. With -P it also
@@ -62,7 +63,7 @@ die() {
     exit 1
 }
 usage() {
-    sed -n '9,10p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '10,11p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 frame() {

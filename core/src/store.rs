@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Writing new sessions: SSH hosts to ~/.ssh/lotse_config.d/, RDP profiles to
 //! ~/.config/lotse/rdp.d/. All functions block and run outside the main thread.
 

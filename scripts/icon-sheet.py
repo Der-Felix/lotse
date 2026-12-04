@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Draws an overview of Lotse's own symbols (data/icons/lotse): each at 16, 24
 and 48 pixels, on a dark (#1b1e24) and on a light (#fcfcfc) ground. The 16
 pixel row uses the simplified drawing of 16x16/apps where there is one.

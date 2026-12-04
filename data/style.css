@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Lotse stylesheet, see DESIGN.md. Colors are variables on the window; the
    light scheme only replaces these. The terminal is always dark, and its
    --term-* values are also read by src/theme.rs. */

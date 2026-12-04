@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Compiles the C shim and links FreeRDP and libsecret, and compiles Lotse's
 //! own symbols into a GResource bundle. Uses std only.
 

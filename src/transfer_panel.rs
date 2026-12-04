@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The transfers of one SFTP browser: a queue that runs one at a time, with
 //! progress, speed and a way to cancel, shown at the bottom of the browser.
 //! In a files tab it is a list instead: one row per transfer, with its file,

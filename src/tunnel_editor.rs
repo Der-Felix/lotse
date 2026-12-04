@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The dialog "New Tunnel" and "Edit Tunnel": the kind as three tiles, a
 //! drawing of the way that takes over what is typed at once, the fields in
 //! the order of the drawing, and the option of ssh to copy.

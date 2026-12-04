@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Compact, left-aligned tab strip on top of AdwTabView. AdwTabBar can show
 //! neither Lotse's symbols in its own way nor a "+" button right after the
 //! last tab.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Thin gettext layer: glib for lookups, the platform for binding the domain.
 
 use crate::platform;

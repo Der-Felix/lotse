@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The dialog behind "Tunneling": all saved tunnels with their state, to
 //! start, stop, edit and delete, and the way to a new one. The same list,
 //! for one session, is in the tab "Network" of the session dialog.

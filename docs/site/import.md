@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Import from MobaXterm
 
 ![The import of MobaXterm sessions](../design/after/5-import.png)

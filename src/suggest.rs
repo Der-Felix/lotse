@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Host suggestions below the quick-connect entry.
 
 use std::cell::{Cell, RefCell};

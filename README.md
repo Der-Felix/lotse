@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Lotse
 
 Lotse is a remote client for Linux administrators: SSH terminals, a file

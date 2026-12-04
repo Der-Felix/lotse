@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # A tag v* in the private Gitea makes the release: scripts/release.sh builds
 # and tests the package in debian:trixie, checks the APT repository that is
 # published on the branch gh-pages of GitHub, adds the new package to it,

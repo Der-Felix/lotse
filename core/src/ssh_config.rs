@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Read-only parser for ~/.ssh/config, limited to what the session tree needs:
 //! host aliases and a few descriptive options. Connection settings are always
 //! resolved by ssh itself.

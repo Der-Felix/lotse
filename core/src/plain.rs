@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Sessions that are neither an SSH host nor an RDP profile: telnet, a serial
 //! line, and files over SFTP without a terminal. One file each in
 //! ~/.config/lotse/sessions.d/.

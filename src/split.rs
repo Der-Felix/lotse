@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The split view: a second pane beside the tab view, in a GtkPaned. It shows
 //! the content of one other tab, which stays a tab; nothing is detached, so a
 //! tab in the second pane keeps its session, its connection and its place.

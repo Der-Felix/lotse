@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! RDP and VNC sessions. Each one runs in its own worker process
 //! (`lotse --rdp-worker`), so that a crash there ends a single tab only.
 

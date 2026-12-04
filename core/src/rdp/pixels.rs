@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Sizes of images and other shared data.
 
 /// Largest clipboard text, as UTF-8 and as the UTF-16 of the protocol.

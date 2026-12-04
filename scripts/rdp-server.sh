@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Test server: freerdp-shadow-cli3 on a virtual display, on 127.0.0.1:3390 only,
 # with NLA and a throwaway account. Usage: rdp-server.sh WORKDIR; runs until it
 # is killed. WORKDIR gets the password (file "password") and the server's HOME.

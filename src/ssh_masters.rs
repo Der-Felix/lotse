@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The shared ssh connections of this process, whichever window opened them. All
 //! functions run on the main thread; what blocks gets a thread of its own, so that
 //! other work cannot hold it up.

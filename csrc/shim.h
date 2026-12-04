@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Narrow interface between the Rust worker and libfreerdp3. All strings are
  * UTF-8 and NUL-terminated. */
 #ifndef LOTSE_SHIM_H

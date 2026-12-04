@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Declarations for csrc/shim.h. Keep both in step: the layouts and signatures
 //! must be identical.
 

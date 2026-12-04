@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 core/src/askpass.rs
 core/src/chain.rs
 core/src/document.rs

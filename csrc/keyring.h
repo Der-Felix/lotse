@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Passwords in the Secret Service. All strings are UTF-8 and NUL-terminated. */
 #ifndef LOTSE_KEYRING_H
 #define LOTSE_KEYRING_H

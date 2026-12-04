@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Connects a worker to HOST PORT and stops at the certificate question, which
 is always declined. Sends neither a user name nor a password."""
 import os

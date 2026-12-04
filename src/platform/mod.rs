@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What depends on the system. The rest of the program only uses what is
 //! exported here.
 

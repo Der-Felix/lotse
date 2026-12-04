@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SOCK_SEQPACKET channel with file descriptor passing.
 
 use std::io;

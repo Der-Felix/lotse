@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! An SSH gateway for an RDP or VNC session. Lotse reaches the desktop through
 //! a forwarding from a free port on 127.0.0.1, over the shared ssh connection
 //! to the gateway (`ssh -O forward`). The gateway is a way of one or more

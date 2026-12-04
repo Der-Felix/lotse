@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! MultiExec: what is typed or pasted in one of the chosen terminals goes to
 //! all of them. This is the band that says so while it is on, and the dialog
 //! that turns it on. Nothing of it is stored.

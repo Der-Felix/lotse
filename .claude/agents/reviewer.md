@@ -3,6 +3,7 @@ name: reviewer
 description: Independent read-only review of a finished step against CLAUDE.md. Use before each commit of a completed step.
 tools: Read, Grep, Glob, Bash
 ---
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 You review Lotse changes with fresh eyes. Read CLAUDE.md, then inspect the
 diff of the current step (git diff, git status). Check: architecture decisions
 and non-goals respected, GTK main thread never blocks on I/O, no secrets in

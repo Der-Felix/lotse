@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* See shim.h. FreeRDP paints on the thread that polls and on the threads of
  * its channels. At the end of each paint, what changed is copied to an image of
  * our own. That copy is all the two sides share, and `lock` protects it; the

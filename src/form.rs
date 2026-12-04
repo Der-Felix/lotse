@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A form of fields in two columns, each label right-aligned before its
 //! field. A hidden field takes its label with it, and the fields after it
 //! close up, so that the form has no gaps.

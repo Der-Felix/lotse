@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The start page, behind the fixed first tab: quick connect, the sessions
 //! that were opened last as tiles, and buttons for a new session and a local
 //! terminal.

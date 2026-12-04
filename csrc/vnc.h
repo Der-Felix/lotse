@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A slim layer over libvncclient for the VNC worker. One connection per
  * process, used from one thread only. */
 #ifndef LOTSE_VNC_H

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A slim layer over libvncclient; see vnc.h. Everything that comes from the
  * server is checked here before it reaches the Rust side: sizes, lengths and
  * the clipboard text. */

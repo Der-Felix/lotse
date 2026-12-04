@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Copies files and whole folders between this computer and a server. Runs on the
 //! runtime of `crate::io`; whoever started it hears of it through events.
 //!

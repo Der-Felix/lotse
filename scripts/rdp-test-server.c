@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Test server for what freerdp-shadow-cli3 does not offer: display control, the
  * clipboard, input reports and redirection. F9, F10, F7 and F8 make it copy a
  * text, a long text, something that is neither text nor a picture, and paste

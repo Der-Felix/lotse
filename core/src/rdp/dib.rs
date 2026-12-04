@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Pictures of the clipboard as Windows has them (CF_DIB): a BITMAPINFOHEADER
 //! followed by the pixels. What the server sends is taken apart here with every
 //! size checked; nothing in it is trusted.

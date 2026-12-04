@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What runs inside a terminal tab.
 
 /// A process to run inside a terminal tab.

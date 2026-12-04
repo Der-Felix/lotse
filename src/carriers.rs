@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The shared connections that carry the tunnels of the overview, without a
 //! tab: one per session. If a tab of the session has one already, that is
 //! used; otherwise Lotse logs in with ssh -N and asks what ssh asks in a

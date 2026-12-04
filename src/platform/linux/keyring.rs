@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Passwords in the keyring (Secret Service), through libsecret. All functions
 //! block and run outside the main thread.
 

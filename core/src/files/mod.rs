@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What the file system has to offer beyond the standard library: private files,
 //! opening without blocking, and questions about ownership. The only part of
 //! this crate that uses functions of one system.

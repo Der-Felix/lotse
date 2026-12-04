@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The worker process: `lotse --rdp-worker`, with a channel to the main process.
 
 use std::io;

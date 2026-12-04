@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A list of SSH stations in their order: the jump hosts of an SSH session,
 //! the gateway of an RDP or VNC session. A station is an SSH session of the
 //! tree or a host with port and user; it is added below, moved up or down

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Session tree in the sidebar: favorites, folders and optionally all hosts
 //! from the SSH configuration.
 

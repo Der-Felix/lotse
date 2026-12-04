@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Copies whole files with several requests in flight, so that the round trip
 //! time does not limit the speed.
 

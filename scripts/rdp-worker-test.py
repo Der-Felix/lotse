@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Checks how a worker ends: EOF, death of the parent, invalid input, SIGSEGV.
 
 Usage: scripts/rdp-worker-test.py [BINARY]

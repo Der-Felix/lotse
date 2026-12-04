@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Configuration files
 
 Lotse keeps its configuration in plain text files that you can read and change

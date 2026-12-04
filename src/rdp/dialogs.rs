@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Questions of an RDP connection to the user.
 
 use adw::prelude::*;

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Porting Lotse to macOS and Windows
 
 State: 2026-11-30, research only. Nothing was built or run on macOS or Windows.

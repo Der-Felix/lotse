@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Starts a binary under Xvfb in a throwaway HOME and runtime directory, and
 # fails on a crash or on any GTK/GLib critical or warning of that process.
 # Usage: scripts/smoke-test.sh [BINARY] [SECONDS]

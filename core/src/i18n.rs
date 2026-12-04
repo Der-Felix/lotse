@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Translations. This crate does not know how they are looked up; the program
 //! tells it at startup.
 

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Lotse UI design
 
 Target look: dark, dense, MobaXterm-like. (The mockups of the design round stay

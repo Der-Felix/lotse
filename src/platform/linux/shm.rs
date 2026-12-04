@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Pixel buffers shared between the main process and a worker.
 
 use std::ffi::c_void;

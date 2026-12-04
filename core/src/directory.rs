@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The directory that a shell reports with OSC 7.
 
 /// A directory, usually on another machine, with `/` between its parts whatever

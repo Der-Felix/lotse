@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Changing what is in the session tree: sessions are edited, copied, moved and
 //! deleted, folders are made, renamed and deleted. Every function blocks and
 //! runs outside the main thread. ~/.ssh/config itself is never touched: hosts

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Buttons that show a symbol and a text. A button with a symbol alone is for
 //! places without room, and carries a tooltip.
 

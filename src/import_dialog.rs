@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The preview of an import: one row for each session of the file, with a
 //! check box, its name, type, host, folder and notes; a name that is taken
 //! gets a choice to skip (the default), rename or replace it. Lines that

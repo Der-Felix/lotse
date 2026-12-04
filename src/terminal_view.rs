@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What a terminal tab shows around its terminal: the offer to connect again,
 //! the search bar and the note that the output is recorded.
 

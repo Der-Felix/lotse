@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Status
 
 ## Round 1.4.0 (steps 51 to 53)

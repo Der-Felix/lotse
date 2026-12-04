@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Messages between the main process and an RDP worker. One message is one
 //! SOCK_SEQPACKET datagram: a type byte followed by little-endian fields. Every
 //! decoder rejects short, long or out-of-range input instead of panicking.

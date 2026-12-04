@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! RDP connection profiles: one TOML file each in ~/.config/lotse/rdp.d/.
 
 use std::fs;

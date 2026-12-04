@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Names and texts that a server sent. They are bytes of unknown meaning and may be
 //! chosen to mislead.
 
