@@ -834,8 +834,7 @@ pub fn still_possible(found: &Found, changes: &[Change]) -> bool {
 /// Whether a copy of the file was made in this run already, so that the
 /// next write makes none.
 pub fn copied_already(found: &Found) -> bool {
-    let copied = COPIED.lock().unwrap_or_else(PoisonError::into_inner);
-    copied.as_ref().is_some_and(|set| set.contains(&found.real))
+    copied(&found.real)
 }
 
 /// What the changes write, for the question before: the lines of the block
@@ -1078,8 +1077,19 @@ pub fn plan_delete(found: &Found) -> Result<Plan, String> {
     })
 }
 
-/// Files that were copied in this run of the program.
+/// Files that were copied in this run of the program. Only looked at and
+/// changed under the lock, never held during I/O: the window asks it.
 static COPIED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+/// Held by a worker for a whole write, copy included, so that a second one
+/// waits: it then sees the copy made, or makes it itself, or fails as the
+/// first one did. A file is never written without its copy.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn copied(real: &Path) -> bool {
+    let copied = COPIED.lock().unwrap_or_else(PoisonError::into_inner);
+    copied.as_ref().is_some_and(|set| set.contains(real))
+}
 
 /// How writing went.
 #[derive(Debug, PartialEq, Eq)]
@@ -1105,6 +1115,8 @@ pub fn write(found: &Found, plan: &Plan, stamp: &str) -> Result<Written, String>
     if plan.new == found.bytes {
         return Ok(Written::Done(None));
     }
+    // One write at a time, from reading to renaming.
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let now = read_regular_bytes(&found.real)?;
     if now != found.bytes {
         return Ok(Written::Changed);
@@ -1113,27 +1125,23 @@ pub fn write(found: &Found, plan: &Plan, stamp: &str) -> Result<Written, String>
     if !meta.is_file() || !files::is_replaceable(&meta) {
         return Err(lock_text(Lock::Foreign));
     }
-    // Only the list is locked, not the copying: the window asks it.
-    let first = {
-        let mut copied = COPIED.lock().unwrap_or_else(PoisonError::into_inner);
-        let set = copied.get_or_insert_with(HashSet::new);
-        set.insert(found.real.clone())
-    };
     let mut backup = None;
-    if first {
-        let copy = backup_path(&found.path, stamp).and_then(|copy| {
-            crate::store::write_new(&copy, &found.bytes, Access::PRIVATE).map(|()| copy)
-        });
-        let copy = match copy {
-            Ok(copy) => copy,
-            Err(err) => {
-                let mut copied = COPIED.lock().unwrap_or_else(PoisonError::into_inner);
-                if let Some(set) = copied.as_mut() {
-                    set.remove(&found.real);
-                }
-                return Err(failed(err));
-            }
-        };
+    if !copied(&found.real) {
+        // Without the copy nothing is written.
+        let copy = backup_path(&found.path, stamp)
+            .and_then(|copy| {
+                crate::store::write_new(&copy, &found.bytes, Access::PRIVATE).map(|()| copy)
+            })
+            .map_err(|err| {
+                gettext("No copy of {file} could be made, so nothing was written: {reason}")
+                    .replace("{file}", &found.path.display().to_string())
+                    .replace("{reason}", &err.to_string())
+            })?;
+        COPIED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashSet::new)
+            .insert(found.real.clone());
         prune(&found.path);
         backup = Some(copy);
     }
@@ -1535,6 +1543,71 @@ mod tests {
         assert_eq!(
             write(&found, &plan, "2026-12-03-120001"),
             Ok(Written::Done(None))
+        );
+    }
+
+    #[test]
+    fn without_a_copy_nothing_is_written_in_any_order() {
+        let home = Home::new("nocopy");
+        let ssh = home.0.join(".ssh");
+        // The file itself in a folder that can be written, ~/.ssh not: the
+        // new file and the rename would work, the copy cannot be made.
+        let target = home.0.join("dotfiles-config");
+        let start = "Host a\n    HostName x\n";
+        fs::write(&target, start).expect("write");
+        symlink(&target, ssh.join("config")).expect("link");
+        fs::set_permissions(&ssh, fs::Permissions::from_mode(0o500)).expect("mode");
+        // Writable again at the end, also after a failure, so that the
+        // folder of the test can be removed.
+        struct Writable<'a>(&'a Path);
+        impl Drop for Writable<'_> {
+            fn drop(&mut self) {
+                let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(0o700));
+            }
+        }
+        let writable = Writable(&ssh);
+        let found = find(&home.0, "a", true).expect("found");
+        let plans: Vec<Plan> = ["2200", "2300"]
+            .iter()
+            .map(|port| {
+                let session = NewSession {
+                    port: (*port).into(),
+                    ..found.session.clone()
+                };
+                super::plan(&found, &super::changes(&found, &session).expect("changes"))
+                    .expect("plan")
+            })
+            .collect();
+        // Two dialogs at once, many times: neither writes.
+        for round in 0..300 {
+            let barrier = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                let runs: Vec<_> = plans
+                    .iter()
+                    .map(|plan| {
+                        let (found, barrier) = (&found, &barrier);
+                        scope.spawn(move || {
+                            barrier.wait();
+                            write(found, plan, "2026-12-03-120000")
+                        })
+                    })
+                    .collect();
+                for run in runs {
+                    let result = run.join().expect("thread");
+                    assert!(result.is_err(), "round {round}: {result:?}");
+                }
+            });
+            assert_eq!(fs::read_to_string(&target).expect("read"), start);
+        }
+        assert!(!copied_already(&found));
+        // Once the copy can be made, it is made and the file written.
+        drop(writable);
+        let written = write(&found, &plans[0], "2026-12-03-120000").expect("write");
+        assert!(matches!(written, Written::Done(Some(_))), "{written:?}");
+        assert!(
+            fs::read_to_string(&target)
+                .expect("read")
+                .contains("Port 2200")
         );
     }
 

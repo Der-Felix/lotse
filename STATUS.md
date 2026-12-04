@@ -54,8 +54,11 @@ decision 291.
 
 Not checked: a file below ~/.ssh other than ~/.ssh/config itself in the UI
 (unit test only); the question with a very long block (it scrolls); the
-dialog in the Wayland session (Xvfb only). Open point: tunnels saved for a
-deleted host stay in tunnels.toml.
+dialog in the Wayland session (Xvfb only).
+
+Follow-up of step 48: decision 292. No write without its copy, whatever the
+order of two dialogs (test with ~/.ssh not writable, two threads at once);
+delete asks whether the saved tunnels of the host go as well.
 
 ## Publication (branch main, without history)
 

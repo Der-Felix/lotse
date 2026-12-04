@@ -1042,26 +1042,38 @@ fn set_config_extras(
 }
 
 /// Deletes the block of a host of ~/.ssh/config, as the plan that was shown
-/// says, and then its places, favorite mark and look in sessions.toml.
-/// `stamp` names a copy that is made first (once per run and file).
+/// says, and then its places, favorite mark and look in sessions.toml, and
+/// its saved tunnels where `tunnels` says so. `stamp` names a copy that is
+/// made first (once per run and file).
 pub fn delete_config_host(
     config_dir: &Path,
     found: &ssh_config_edit::Found,
     plan: &ssh_config_edit::Plan,
     stamp: &str,
+    tunnels: bool,
 ) -> Result<ssh_config_edit::Written, String> {
     let _guard = store::lock();
-    check_followers(config_dir, false)?;
+    check_followers(config_dir, tunnels)?;
     let written = ssh_config_edit::write(found, plan, stamp)?;
     if written == ssh_config_edit::Written::Changed {
         return Ok(written);
     }
     let alias = &found.alias;
+    if tunnels {
+        tunnels::follow(config_dir, alias, None)?;
+    }
     refer(config_dir, &Names::ssh(alias), None, true, true)?;
     edit_tree(config_dir, false, |document| {
         set_config_extras(document.as_table_mut(), alias, None)
     })?;
     Ok(written)
+}
+
+/// How many tunnels are saved for the session `alias`.
+pub fn tunnel_count(config_dir: &Path, alias: &str) -> usize {
+    tunnels::load(config_dir)
+        .map(|saved| saved.iter().filter(|s| s.session == alias).count())
+        .unwrap_or(0)
 }
 
 /// The sessions that go through `alias` as a jump host or SSH gateway, by
@@ -1446,7 +1458,9 @@ mod tests {
         assert_eq!(jump_references(&home.0, &config, "legacy"), ["web1"]);
         // Deleted: the block, then its entries in sessions.toml.
         let plan = ssh_config_edit::plan_delete(&again).expect("plan");
-        let written = delete_config_host(&config, &again, &plan, "2026-12-03-120000");
+        // Its saved tunnel goes only when asked to.
+        assert_eq!(tunnel_count(&config, "legacy"), 1);
+        let written = delete_config_host(&config, &again, &plan, "2026-12-03-120000", true);
         assert!(
             matches!(written, Ok(ssh_config_edit::Written::Done(Some(_)))),
             "{written:?}"
@@ -1458,6 +1472,20 @@ mod tests {
         let tree = home.tree();
         assert!(!tree.contains("legacy"), "{tree}");
         assert!(read_config_host(&home.0, &config, "legacy", true).is_err());
+        assert_eq!(tunnel_count(&config, "legacy"), 0);
+        assert_eq!(tunnel_count(&config, "web1"), 1);
+        // Not asked to: its own tunnels stay as well.
+        fs::write(&ssh_config, "Host other\n    HostName o.example.org\n").expect("write");
+        let saved = fs::read_to_string(home.config().join("lotse/tunnels.toml")).expect("read");
+        let saved =
+            format!("{saved}\n[[tunnel]]\nsession = 'other'\nkind = 'dynamic'\nlisten = 1082\n");
+        fs::write(home.config().join("lotse/tunnels.toml"), saved).expect("write");
+        assert_eq!(tunnel_count(&config, "other"), 1);
+        let other = read_config_host(&home.0, &config, "other", true).expect("read");
+        let plan = ssh_config_edit::plan_delete(&other).expect("plan");
+        delete_config_host(&config, &other, &plan, "2026-12-03-120001", false).expect("delete");
+        assert_eq!(tunnel_count(&config, "other"), 1);
+        assert_eq!(tunnel_count(&config, "web1"), 1);
     }
 
     #[test]

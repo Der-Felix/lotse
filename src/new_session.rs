@@ -2136,6 +2136,25 @@ pub fn question_lines(dialog: &adw::AlertDialog) -> String {
         .unwrap_or_default()
 }
 
+/// The check box that a question holds, if any.
+#[cfg(test)]
+pub fn question_check(dialog: &adw::AlertDialog) -> Option<gtk::CheckButton> {
+    fn check_in(widget: &gtk::Widget) -> Option<gtk::CheckButton> {
+        if let Some(check) = widget.downcast_ref::<gtk::CheckButton>() {
+            return Some(check.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(inner) = child {
+            if let Some(check) = check_in(&inner) {
+                return Some(check);
+            }
+            child = inner.next_sibling();
+        }
+        None
+    }
+    check_in(&dialog.extra_child()?)
+}
+
 #[cfg(test)]
 impl NewSessionDialog {
     pub fn fill(self: &Rc<Self>, session: &NewSession) {

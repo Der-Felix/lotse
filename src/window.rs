@@ -9096,6 +9096,10 @@ mod tests {
         let listed =
             format!("{listed}\n[[folder]]\nname = \"Lab\"\nhosts = [\"twice\", \"via\"]\n");
         std::fs::write(&sessions, listed).expect("write");
+        // A saved tunnel of web1, and one of another host.
+        let tunnels = home.join(".config/lotse/tunnels.toml");
+        let saved = "[[tunnel]]\nsession = \"web1\"\nkind = \"dynamic\"\nlisten = 1080\n\n[[tunnel]]\nsession = \"via\"\nkind = \"dynamic\"\nlisten = 1081\n";
+        std::fs::write(&tunnels, saved).expect("write");
         let read = || std::fs::read_to_string(&target).expect("read");
         let copies = || -> Vec<String> {
             let names = std::fs::read_dir(&ssh).expect("dir").flatten();
@@ -9271,6 +9275,11 @@ mod tests {
         assert!(body.contains("via"), "{body}");
         let lines = question_lines(&question);
         assert!(lines.contains("Host web1 # main"), "{lines}");
+        // Its tunnels go only when asked to: the box is unchecked at first.
+        let check = crate::new_session::question_check(&question).expect("check box");
+        assert!(check.label().is_some_and(|l| l.contains("(1)")));
+        assert!(!check.is_active());
+        check.set_active(true);
         question.emit_by_name::<()>("response", &[&"delete"]);
         question.force_close();
         wait_until("deleted", || !has("web1"));
@@ -9284,6 +9293,8 @@ mod tests {
         assert!(read().contains("# the web server\n"));
         let listed = std::fs::read_to_string(&sessions).expect("sessions.toml");
         assert!(!listed.contains("web1"), "{listed}");
+        let saved = std::fs::read_to_string(&tunnels).expect("tunnels.toml");
+        assert!(!saved.contains("web1") && saved.contains("via"), "{saved}");
         assert_eq!(copies().len(), 1);
         window.window.close();
         settle(200);

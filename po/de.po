@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.2.1\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-03 16:04+0100\n"
+"POT-Creation-Date: 2026-12-03 16:33+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -356,11 +356,11 @@ msgid "The file of this session holds further hosts. Delete it by hand."
 msgstr ""
 "Die Datei dieser Sitzung enthält weitere Hosts. Löschen Sie sie von Hand."
 
-#: core/src/manage.rs:1124
+#: core/src/manage.rs:1136
 msgid "A folder of this name exists already."
 msgstr "Einen Ordner mit diesem Namen gibt es schon."
 
-#: core/src/manage.rs:1151 src/helpers.rs:436
+#: core/src/manage.rs:1163 src/helpers.rs:436
 msgid "The folder does not exist."
 msgstr "Den Ordner gibt es nicht."
 
@@ -638,34 +638,34 @@ msgstr "Der Block bindet andere Dateien ein."
 msgid "The file is not text that Lotse can read."
 msgstr "Die Datei ist kein Text, den Lotse lesen kann."
 
-#: core/src/ssh_config_edit.rs:503
+#: core/src/ssh_config_edit.rs:525
 msgid "The host {alias} is not in ~/.ssh/config."
 msgstr "Der Host {alias} steht nicht in ~/.ssh/config."
 
-#: core/src/ssh_config_edit.rs:512
+#: core/src/ssh_config_edit.rs:534
 msgid "The file of this host could not be read."
 msgstr "Die Datei dieses Hosts konnte nicht gelesen werden."
 
-#: core/src/ssh_config_edit.rs:570
+#: core/src/ssh_config_edit.rs:592
 msgid "written in a way that Lotse cannot show"
 msgstr "in einer Schreibweise, die Lotse nicht darstellen kann"
 
-#: core/src/ssh_config_edit.rs:571
+#: core/src/ssh_config_edit.rs:593
 msgid "set more than once in the block"
 msgstr "im Block mehrfach gesetzt"
 
-#: core/src/ssh_config_edit.rs:631
+#: core/src/ssh_config_edit.rs:653
 msgid ""
 "a jump host that Lotse cannot take as a station, such as an ssh:// address"
 msgstr ""
 "ein Jumphost, den Lotse nicht als Station übernehmen kann, etwa eine ssh://-"
 "Adresse"
 
-#: core/src/ssh_config_edit.rs:868
+#: core/src/ssh_config_edit.rs:889
 msgid "A value holds a line break or a control character."
 msgstr "Ein Wert enthält einen Zeilenumbruch oder ein Steuerzeichen."
 
-#: core/src/ssh_config_edit.rs:882
+#: core/src/ssh_config_edit.rs:903
 msgid ""
 "{key} is set before, in {place}, for this host; ssh uses that value, not the "
 "new one."
@@ -673,7 +673,7 @@ msgstr ""
 "{key} ist für diesen Host schon vorher gesetzt, in {place}; ssh nimmt diesen "
 "Wert, nicht den neuen."
 
-#: core/src/ssh_config_edit.rs:886
+#: core/src/ssh_config_edit.rs:907
 msgid ""
 "{key} may be set before, in {place} (a Match block); ssh would then use that "
 "value."
@@ -681,25 +681,33 @@ msgstr ""
 "{key} ist vielleicht schon vorher gesetzt, in {place} (ein Match-Block); ssh "
 "nähme dann diesen Wert."
 
-#: core/src/ssh_config_edit.rs:904
+#: core/src/ssh_config_edit.rs:925
 msgid "A line of the block cannot be changed."
 msgstr "Eine Zeile des Blocks kann nicht geändert werden."
 
-#: core/src/ssh_config_edit.rs:1012
+#: core/src/ssh_config_edit.rs:1033
 msgid ""
 "{alias} is named again in a later Host line ({places}); ssh still knows it "
 "from there after this block is deleted."
-msgstr "{alias} steht noch einmal in einer späteren Host-Zeile ({places}); ssh kennt den Host von dort auch nach dem Löschen dieses Blocks."
+msgstr ""
+"{alias} steht noch einmal in einer späteren Host-Zeile ({places}); ssh kennt "
+"den Host von dort auch nach dem Löschen dieses Blocks."
 
-#: core/src/ssh_config_edit.rs:1016
+#: core/src/ssh_config_edit.rs:1037
 msgid ""
 "{alias} is named again in a later Host line ({places}); ssh takes from there "
 "what this block does not set."
-msgstr "{alias} steht noch einmal in einer späteren Host-Zeile ({places}); ssh nimmt von dort, was dieser Block nicht setzt."
+msgstr ""
+"{alias} steht noch einmal in einer späteren Host-Zeile ({places}); ssh nimmt "
+"von dort, was dieser Block nicht setzt."
 
-#: core/src/ssh_config_edit.rs:1076
+#: core/src/ssh_config_edit.rs:1108
 msgid "{file} could not be written: {reason}"
 msgstr "{file} konnte nicht geschrieben werden: {reason}"
+
+#: core/src/ssh_config_edit.rs:1136
+msgid "No copy of {file} could be made, so nothing was written: {reason}"
+msgstr "Von {file} konnte keine Sicherung angelegt werden, deshalb wurde nichts geschrieben: {reason}"
 
 #: core/src/ssh_file.rs:227
 msgid "The file of this session was changed in a way that Lotse cannot edit."
@@ -763,7 +771,7 @@ msgstr "Es gibt keine Sitzungen zum Exportieren."
 #: src/export_dialog.rs:117 src/ftp_tab.rs:197 src/helpers.rs:542
 #: src/import_dialog.rs:161 src/multi_exec.rs:104 src/new_session.rs:412
 #: src/new_session.rs:2043 src/new_session.rs:2078 src/rdp/dialogs.rs:79
-#: src/rdp/dialogs.rs:167 src/tree_actions.rs:73 src/tree_actions.rs:328
+#: src/rdp/dialogs.rs:167 src/tree_actions.rs:73 src/tree_actions.rs:339
 #: src/window.rs:1598 src/window.rs:2237 src/window.rs:2500
 msgid "_Cancel"
 msgstr "_Abbrechen"
@@ -1723,7 +1731,7 @@ msgstr ""
 msgid "Lotse changes these lines of {file}; everything else stays as it is."
 msgstr "Lotse ändert diese Zeilen von {file}; alles andere bleibt, wie es ist."
 
-#: src/new_session.rs:2027 src/tree_actions.rs:302
+#: src/new_session.rs:2027 src/tree_actions.rs:303
 msgid ""
 "A copy of the file is made first, beside it, as .{name}.lotse-backup-DATE. "
 "The last five copies are kept."
@@ -3047,11 +3055,11 @@ msgstr "Die Zwischendatei „{name}“ konnte nicht vom Server entfernt werden."
 msgid "no temporary file could be created"
 msgstr "es konnte keine temporäre Datei angelegt werden"
 
-#: src/tree_actions.rs:53 src/tree_actions.rs:351
+#: src/tree_actions.rs:53 src/tree_actions.rs:363
 msgid "The change could not be made."
 msgstr "Die Änderung konnte nicht ausgeführt werden."
 
-#: src/tree_actions.rs:121 src/tree_actions.rs:136 src/tree_actions.rs:285
+#: src/tree_actions.rs:121 src/tree_actions.rs:136 src/tree_actions.rs:286
 msgid "The session could not be read."
 msgstr "Die Sitzung konnte nicht gelesen werden."
 
@@ -3071,7 +3079,7 @@ msgstr "Ordner, z. B. Büro/Etage 1. Leer lassen für keinen Ordner."
 msgid "_Move"
 msgstr "_Verschieben"
 
-#: src/tree_actions.rs:183 src/tree_actions.rs:323
+#: src/tree_actions.rs:183 src/tree_actions.rs:324
 msgid "Delete {name}?"
 msgstr "{name} löschen?"
 
@@ -3095,7 +3103,7 @@ msgstr ""
 msgid "The file of the session is deleted. Open tabs stay open."
 msgstr "Die Datei der Sitzung wird gelöscht. Offene Tabs bleiben offen."
 
-#: src/tree_actions.rs:203 src/tree_actions.rs:262 src/tree_actions.rs:329
+#: src/tree_actions.rs:203 src/tree_actions.rs:262 src/tree_actions.rs:340
 msgid "_Delete"
 msgstr "_Löschen"
 
@@ -3139,18 +3147,18 @@ msgstr ""
 "Der Ordner und die Ordner darin werden gelöscht. Es wird keine Sitzung "
 "gelöscht: Die Sitzungen rücken einen Ordner nach oben."
 
-#: src/tree_actions.rs:288
+#: src/tree_actions.rs:289
 msgid "{name} cannot be deleted: {reason}"
 msgstr "{name} kann nicht gelöscht werden: {reason}"
 
-#: src/tree_actions.rs:296
+#: src/tree_actions.rs:297
 msgid ""
 "These lines are removed from {file}. Comments above and below them stay."
 msgstr ""
 "Diese Zeilen werden aus {file} entfernt. Kommentare darüber und darunter "
 "bleiben stehen."
 
-#: src/tree_actions.rs:307
+#: src/tree_actions.rs:308
 msgid ""
 "Its folder, favorite mark, symbol and comment in sessions.toml are removed "
 "as well."
@@ -3158,21 +3166,25 @@ msgstr ""
 "Ordner, Favoritenmarkierung, Symbol und Kommentar in sessions.toml werden "
 "ebenfalls entfernt."
 
-#: src/tree_actions.rs:314
+#: src/tree_actions.rs:315
 msgid ""
 "These sessions go through {name} as a jump host or SSH gateway: {sessions}"
 msgstr ""
 "Diese Sitzungen gehen über {name} als Jumphost oder SSH-Gateway: {sessions}"
 
-#: src/tree_actions.rs:353
+#: src/tree_actions.rs:332
+msgid "Also remove its saved tunnels from tunnels.toml ({count})"
+msgstr "Auch die gespeicherten Tunnel aus tunnels.toml entfernen ({count})"
+
+#: src/tree_actions.rs:365
 msgid "{name} was deleted from {file}."
 msgstr "{name} wurde aus {file} gelöscht."
 
-#: src/tree_actions.rs:359
+#: src/tree_actions.rs:371
 msgid "A copy is at {file}."
 msgstr "Eine Sicherung liegt unter {file}."
 
-#: src/tree_actions.rs:367
+#: src/tree_actions.rs:379
 msgid ""
 "The file was changed meanwhile. It was read again; nothing was deleted yet."
 msgstr ""

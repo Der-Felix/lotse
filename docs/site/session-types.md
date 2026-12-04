@@ -102,7 +102,9 @@ cannot be changed here. Symbol, comment, terminal look and folder are kept in
   is written: Lotse reads it again, shows it with your changes and asks again.
 - "Delete…" removes the block, after a question that shows its lines and
   names the sessions that use the host as a jump host or gateway. Comments
-  above and below it stay.
+  above and below it stay. Its saved tunnels are removed only if you tick
+  the box for them in that question.
+- If no copy of the file can be made, nothing is written.
 - "Edit Hosts of ~/.ssh/config" in Settings (`edit_ssh_config` in
   settings.toml) switches this off; the dialog then only shows the values.
 

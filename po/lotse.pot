@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-03 16:04+0100\n"
+"POT-Creation-Date: 2026-12-03 16:33+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -332,11 +332,11 @@ msgstr ""
 msgid "The file of this session holds further hosts. Delete it by hand."
 msgstr ""
 
-#: core/src/manage.rs:1124
+#: core/src/manage.rs:1136
 msgid "A folder of this name exists already."
 msgstr ""
 
-#: core/src/manage.rs:1151 src/helpers.rs:436
+#: core/src/manage.rs:1163 src/helpers.rs:436
 msgid "The folder does not exist."
 msgstr ""
 
@@ -605,61 +605,65 @@ msgstr ""
 msgid "The file is not text that Lotse can read."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:503
+#: core/src/ssh_config_edit.rs:525
 msgid "The host {alias} is not in ~/.ssh/config."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:512
+#: core/src/ssh_config_edit.rs:534
 msgid "The file of this host could not be read."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:570
+#: core/src/ssh_config_edit.rs:592
 msgid "written in a way that Lotse cannot show"
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:571
+#: core/src/ssh_config_edit.rs:593
 msgid "set more than once in the block"
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:631
+#: core/src/ssh_config_edit.rs:653
 msgid ""
 "a jump host that Lotse cannot take as a station, such as an ssh:// address"
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:868
+#: core/src/ssh_config_edit.rs:889
 msgid "A value holds a line break or a control character."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:882
+#: core/src/ssh_config_edit.rs:903
 msgid ""
 "{key} is set before, in {place}, for this host; ssh uses that value, not the "
 "new one."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:886
+#: core/src/ssh_config_edit.rs:907
 msgid ""
 "{key} may be set before, in {place} (a Match block); ssh would then use that "
 "value."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:904
+#: core/src/ssh_config_edit.rs:925
 msgid "A line of the block cannot be changed."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:1012
+#: core/src/ssh_config_edit.rs:1033
 msgid ""
 "{alias} is named again in a later Host line ({places}); ssh still knows it "
 "from there after this block is deleted."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:1016
+#: core/src/ssh_config_edit.rs:1037
 msgid ""
 "{alias} is named again in a later Host line ({places}); ssh takes from there "
 "what this block does not set."
 msgstr ""
 
-#: core/src/ssh_config_edit.rs:1076
+#: core/src/ssh_config_edit.rs:1108
 msgid "{file} could not be written: {reason}"
+msgstr ""
+
+#: core/src/ssh_config_edit.rs:1136
+msgid "No copy of {file} could be made, so nothing was written: {reason}"
 msgstr ""
 
 #: core/src/ssh_file.rs:227
@@ -719,7 +723,7 @@ msgstr ""
 #: src/export_dialog.rs:117 src/ftp_tab.rs:197 src/helpers.rs:542
 #: src/import_dialog.rs:161 src/multi_exec.rs:104 src/new_session.rs:412
 #: src/new_session.rs:2043 src/new_session.rs:2078 src/rdp/dialogs.rs:79
-#: src/rdp/dialogs.rs:167 src/tree_actions.rs:73 src/tree_actions.rs:328
+#: src/rdp/dialogs.rs:167 src/tree_actions.rs:73 src/tree_actions.rs:339
 #: src/window.rs:1598 src/window.rs:2237 src/window.rs:2500
 msgid "_Cancel"
 msgstr ""
@@ -1641,7 +1645,7 @@ msgstr ""
 msgid "Lotse changes these lines of {file}; everything else stays as it is."
 msgstr ""
 
-#: src/new_session.rs:2027 src/tree_actions.rs:302
+#: src/new_session.rs:2027 src/tree_actions.rs:303
 msgid ""
 "A copy of the file is made first, beside it, as .{name}.lotse-backup-DATE. "
 "The last five copies are kept."
@@ -2902,11 +2906,11 @@ msgstr ""
 msgid "no temporary file could be created"
 msgstr ""
 
-#: src/tree_actions.rs:53 src/tree_actions.rs:351
+#: src/tree_actions.rs:53 src/tree_actions.rs:363
 msgid "The change could not be made."
 msgstr ""
 
-#: src/tree_actions.rs:121 src/tree_actions.rs:136 src/tree_actions.rs:285
+#: src/tree_actions.rs:121 src/tree_actions.rs:136 src/tree_actions.rs:286
 msgid "The session could not be read."
 msgstr ""
 
@@ -2926,7 +2930,7 @@ msgstr ""
 msgid "_Move"
 msgstr ""
 
-#: src/tree_actions.rs:183 src/tree_actions.rs:323
+#: src/tree_actions.rs:183 src/tree_actions.rs:324
 msgid "Delete {name}?"
 msgstr ""
 
@@ -2946,7 +2950,7 @@ msgstr ""
 msgid "The file of the session is deleted. Open tabs stay open."
 msgstr ""
 
-#: src/tree_actions.rs:203 src/tree_actions.rs:262 src/tree_actions.rs:329
+#: src/tree_actions.rs:203 src/tree_actions.rs:262 src/tree_actions.rs:340
 msgid "_Delete"
 msgstr ""
 
@@ -2988,35 +2992,39 @@ msgid ""
 "move one folder up."
 msgstr ""
 
-#: src/tree_actions.rs:288
+#: src/tree_actions.rs:289
 msgid "{name} cannot be deleted: {reason}"
 msgstr ""
 
-#: src/tree_actions.rs:296
+#: src/tree_actions.rs:297
 msgid ""
 "These lines are removed from {file}. Comments above and below them stay."
 msgstr ""
 
-#: src/tree_actions.rs:307
+#: src/tree_actions.rs:308
 msgid ""
 "Its folder, favorite mark, symbol and comment in sessions.toml are removed "
 "as well."
 msgstr ""
 
-#: src/tree_actions.rs:314
+#: src/tree_actions.rs:315
 msgid ""
 "These sessions go through {name} as a jump host or SSH gateway: {sessions}"
 msgstr ""
 
-#: src/tree_actions.rs:353
+#: src/tree_actions.rs:332
+msgid "Also remove its saved tunnels from tunnels.toml ({count})"
+msgstr ""
+
+#: src/tree_actions.rs:365
 msgid "{name} was deleted from {file}."
 msgstr ""
 
-#: src/tree_actions.rs:359
+#: src/tree_actions.rs:371
 msgid "A copy is at {file}."
 msgstr ""
 
-#: src/tree_actions.rs:367
+#: src/tree_actions.rs:379
 msgid ""
 "The file was changed meanwhile. It was read again; nothing was deleted yet."
 msgstr ""

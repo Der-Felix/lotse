@@ -2940,7 +2940,8 @@ Each entry: decision, alternatives, reason.
       comments below its last option stay. The question shows the lines and
       names the sessions that go through the host as a jump host or SSH
       gateway; then its folder, favorite mark and entry in `[ssh-host]` of
-      sessions.toml go. Saved tunnels of the alias in tunnels.toml stay.
+      sessions.toml go. Saved tunnels of the alias in tunnels.toml stay
+      (changed in decision 292: the question asks about them).
     - Symbol, comment, terminal look and recording folder of such a host are
       kept in sessions.toml, `[ssh-host.ALIAS]` (the maintainer's answer
       "in sessions.toml speichern wie die Ordner"), never in ~/.ssh/config;
@@ -2993,3 +2994,33 @@ Each entry: decision, alternatives, reason.
       ProxyCommand written meanwhile, and the setting is read anew. A later
       Host line with the same name is named in both questions, since ssh
       would still take options from there, or know the host after delete.
+292. **Step 48, follow-up: no write without its copy; tunnels on delete.**
+    - The maintainer's request after the acceptance of step 48: "Schlägt das
+      Anlegen der Sicherung fehl, wird nicht geschrieben, egal aus welchem
+      Grund und in welcher Reihenfolge zwei Dialoge speichern." Before, the
+      file was entered as copied before the copy was made; a second dialog
+      writing in that moment saw "copied" and wrote, and if the copy then
+      failed, the file was changed without one (the review's remainder a).
+      Now a lock (`WRITING`) is held by the worker for the whole write, from
+      reading the file again to the rename; the file is entered as copied
+      only after its copy is written. A second dialog waits, then sees the
+      copy, or tries it itself, or fails alike. The list of copied files
+      keeps its own lock, never held during I/O, which the window asks.
+      Test `without_a_copy_nothing_is_written_in_any_order`: ~/.ssh not
+      writable, ~/.ssh/config a link into a writable folder (so the new file
+      and the rename would work, only the copy cannot), two threads at once
+      fifty times: both fail, the file stays; once ~/.ssh is writable again
+      the copy is made and the file written. Mutation probe: the order of
+      before (entered first, removed after a failure) fails the test.
+    - Delete asks whether the saved tunnels of the host are removed from
+      tunnels.toml as well: a check box below the lines of the block, shown
+      only where tunnels are saved, with their number, unchecked at first.
+      Checked, `delete_config_host(.., tunnels: true)` removes them as the
+      delete of a session of Lotse does (`tunnels::follow`), and only after
+      the file was written. The open point in STATUS is closed. Mutation
+      probe (found missing in the review): tunnels removed always
+      (`if true || tunnels`) fails
+      `a_host_of_the_ssh_configuration_is_edited_placed_and_deleted`, whose
+      host deleted without consent now has a tunnel of its own. The test of
+      the copy runs 300 rounds (the review saw the old order caught only in
+      round 44 once) and makes ~/.ssh writable again also after a failure.

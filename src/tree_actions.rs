@@ -278,10 +278,11 @@ fn delete_config(parent: gtk::Widget, alias: String, hooks: Rc<Hooks>, note: Opt
             let found = manage::read_config_host(&home, &config, &name, editing)?;
             let plan = ssh_config_edit::plan_delete(&found)?;
             let through = manage::jump_references(&home, &config, &name);
-            Ok::<_, String>((found, plan, through))
+            let tunnels = manage::tunnel_count(&config, &name);
+            Ok::<_, String>((found, plan, through, tunnels))
         });
         let read = read.await;
-        let (found, plan, through) =
+        let (found, plan, through, tunnels) =
             match read.unwrap_or_else(|_| Err(gettext("The session could not be read."))) {
                 Ok(read) => read,
                 Err(reason) => {
@@ -324,7 +325,17 @@ fn delete_config(parent: gtk::Widget, alias: String, hooks: Rc<Hooks>, note: Opt
             )
             .body(printable(&body.join("\n\n")))
             .build();
-        dialog.set_extra_child(Some(&lines_view(&numbered(&plan.before, '-'))));
+        let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        extra.append(&lines_view(&numbered(&plan.before, '-')));
+        // Its saved tunnels only with consent: unchecked at first.
+        let with_tunnels = (tunnels > 0).then(|| {
+            let text = gettext("Also remove its saved tunnels from tunnels.toml ({count})")
+                .replace("{count}", &tunnels.to_string());
+            let check = gtk::CheckButton::with_label(&text);
+            extra.append(&check);
+            check
+        });
+        dialog.set_extra_child(Some(&extra));
         dialog.add_response("cancel", &gettext("_Cancel"));
         dialog.add_response("delete", &gettext("_Delete"));
         dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
@@ -339,13 +350,14 @@ fn delete_config(parent: gtk::Widget, alias: String, hooks: Rc<Hooks>, note: Opt
             if response != "delete" {
                 return;
             }
+            let tunnels = with_tunnels.as_ref().is_some_and(|c| c.is_active());
             let (parent, hooks, alias) = (again.clone(), hooks_answer.clone(), alias.clone());
             glib::spawn_future_local(async move {
                 let config = paths().config();
                 let file = found.path.clone();
                 let stamp = stamp();
                 let work = gio::spawn_blocking(move || {
-                    manage::delete_config_host(&config, &found, &plan, &stamp)
+                    manage::delete_config_host(&config, &found, &plan, &stamp, tunnels)
                 });
                 let done = work.await;
                 match done.unwrap_or_else(|_| Err(gettext("The change could not be made."))) {

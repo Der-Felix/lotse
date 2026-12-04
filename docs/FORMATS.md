@@ -394,7 +394,8 @@ shown read-only, with the reason.
 - Deleting removes the block from its `Host` line to its last option;
   comments above and below stay. The question names the sessions that go
   through the host as a jump host or gateway. Its entries in `sessions.toml`
-  go as well; saved tunnels in `tunnels.toml` stay.
+  go as well; its saved tunnels in `tunnels.toml` go only if you tick the
+  box for that in the question. If no copy can be made, nothing is written.
 - `edit_ssh_config = false` in settings.toml switches all of this off.
 
 ## ~/.ssh/lotse_config.d/ALIAS.conf
