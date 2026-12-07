@@ -608,10 +608,7 @@ impl MainWindow {
             let call = call.clone();
             move |tree| {
                 // Every name of a Host line can be typed.
-                let ssh = tree
-                    .ssh_hosts
-                    .iter()
-                    .flat_map(|h| std::iter::once(&h.alias).chain(&h.also).cloned());
+                let ssh = tree.ssh_hosts.iter().flat_map(|h| h.names().cloned());
                 // Only names that can be typed as well.
                 let typable = |p: &&Profile| {
                     let parsed = Profile::from_url(&format!("rdp://{}", p.id));
@@ -1801,6 +1798,10 @@ impl MainWindow {
                         if let Some(view) = &session.view {
                             view.offer_reconnect(true);
                         }
+                        // Not started: its connection is let go again.
+                        if let Some(id) = session.master.filter(|_| session.kind == Kind::Ssh) {
+                            ssh_masters::idle(id);
+                        }
                     }
                     if let Some(this) = weak.upgrade() {
                         this.update_status();
@@ -2233,7 +2234,7 @@ impl MainWindow {
             .tree()
             .ssh_hosts
             .iter()
-            .flat_map(|h| std::iter::once(&h.alias).chain(&h.also).cloned())
+            .flat_map(|h| h.names().cloned())
             .filter(|alias| lotse_core::chain::station_ok(alias))
             .collect();
         aliases.sort();
@@ -2994,9 +2995,15 @@ impl MainWindow {
     /// A connection stands: starts the tunnels that the user set to start with
     /// every connection of this session.
     fn start_tunnels(self: &Rc<Self>, path: PathBuf, alias: String) {
+        // Also those saved under a further name of its Host line, as an
+        // older version kept them (GitHub issue 4).
+        let names = self.sessions.ssh_names(&alias);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let failed = forwards::start_automatic(&path, &alias).await;
+            let mut failed = Vec::new();
+            for name in &names {
+                failed.extend(forwards::start_automatic(&path, name).await);
+            }
             let Some(this) = weak.upgrade() else { return };
             this.update_status();
             for (tunnel, reason) in failed {
@@ -3312,8 +3319,10 @@ impl MainWindow {
                     explain_way(&session);
                     // The shared connection ends unless a tab still runs on
                     // it: the next login is a whole one, with what the
-                    // server says before it (GitHub issue 5).
-                    if let Some(id) = session.master {
+                    // server says before it (GitHub issue 5). Not for an
+                    // SFTP tab, whose ssh leaves once the connection
+                    // stands: the connection is all it has.
+                    if let Some(id) = session.master.filter(|_| session.kind == Kind::Ssh) {
                         ssh_masters::idle(id);
                     }
                 }
@@ -6611,7 +6620,10 @@ mod tests {
         );
         let file = home.join(".ssh/config");
         let mut text = std::fs::read_to_string(&file).expect("config");
-        text.push_str(&format!("\nHost {}\n", aliases.join(" ")));
+        // A Host line each: the names of one line are one session.
+        for alias in aliases {
+            text.push_str(&format!("\nHost {alias}\n"));
+        }
         std::fs::write(&file, text).expect("write");
         window.sessions.reload();
         until("in the tree", || {
@@ -12827,6 +12839,11 @@ mod tests {
                     window.status_details.label().starts_with("SFTP")
                 })
                 .await;
+                // The login process ends once the connection stands; the
+                // shared connection stays for the files (GitHub issue 5
+                // ends it only for terminal tabs).
+                glib::timeout_future(Duration::from_secs(2)).await;
+                assert_eq!(control_sockets(false).len(), 1, "master of the files");
                 assert!(window.side.browsers.first_child().is_none());
                 // Two columns, this computer and the server; the sidebar
                 // shows the sessions. The divider starts where it was left.

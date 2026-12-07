@@ -123,12 +123,20 @@ impl Target {
 
 /// A user or host part of a target. A leading "-" could be read as an
 /// option; shell metacharacters could reach a shell through a ProxyCommand
-/// with %h or %r.
+/// with %h or %r. Invisible marks that turn or hide text would make the tab
+/// title and the status bar show another name.
 fn plain(s: &str) -> bool {
+    let invisible = |c: char| {
+        matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
     !s.is_empty()
         && !s.starts_with('-')
         && !s.contains(|c: char| {
-            c.is_whitespace() || c.is_control() || "'\"`$\\;&<>|(){}!*?#/".contains(c)
+            c.is_whitespace()
+                || c.is_control()
+                || invisible(c)
+                || "'\"`$\\;&<>|(){}!*?#/".contains(c)
         })
 }
 
@@ -749,7 +757,17 @@ mod tests {
         for user in ["root", "admin@corp.example", "jürgen", "a.b_c-d"] {
             assert!(Target::valid_user(user), "{user}");
         }
-        for user in ["", "-oProxyCommand=x", "a b", "$(id)", "a;b", "a\nb", "a/b"] {
+        for user in [
+            "",
+            "-oProxyCommand=x",
+            "a b",
+            "$(id)",
+            "a;b",
+            "a\nb",
+            "a/b",
+            "toor\u{202e}",
+            "ro\u{200b}ot",
+        ] {
             assert!(!Target::valid_user(user), "{user:?}");
         }
     }

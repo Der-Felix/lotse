@@ -400,6 +400,14 @@ impl SessionList {
         host.map_or_else(|| name.to_owned(), |h| h.alias.clone())
     }
 
+    /// Every name of the SSH session `alias`, it first; `alias` alone for
+    /// any other.
+    pub fn ssh_names(&self, alias: &str) -> Vec<String> {
+        let tree = self.0.tree.borrow();
+        let host = tree.ssh_hosts.iter().find(|h| h.alias == alias);
+        host.map_or_else(|| vec![alias.to_owned()], |h| h.names().cloned().collect())
+    }
+
     /// The user that the configuration sets for `alias`.
     pub fn user_of(&self, alias: &str) -> Option<String> {
         let tree = self.0.tree.borrow();

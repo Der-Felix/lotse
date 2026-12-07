@@ -32,6 +32,18 @@ pub struct SshHost {
     pub port: Option<String>,
 }
 
+impl SshHost {
+    /// Every name of the session, the alias first.
+    pub fn names(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.alias).chain(&self.also)
+    }
+
+    /// Whether `name` is one of its names.
+    pub fn is_named(&self, name: &str) -> bool {
+        self.names().any(|n| n == name)
+    }
+}
+
 /// Parse result. Problems are reported instead of failing the whole parse.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SshConfig {
@@ -219,7 +231,12 @@ impl Parser<'_> {
                 continue;
             }
             if let Some(&known) = self.index.get(alias) {
-                if !indices.contains(&known) {
+                // A further name alone: its options are not those of the
+                // session, which ssh reaches by the first name.
+                let first = &self.config.hosts[known].alias;
+                let reached = first == alias
+                    || (list_matches(patterns, first) && admits(scope.matched, outer, first));
+                if reached && !indices.contains(&known) {
                     indices.push(known);
                 }
                 continue;
@@ -434,7 +451,8 @@ mod tests {
             (Some("one"), Some("192.0.2.2"))
         );
         assert_eq!(config.hosts[1].hostname.as_deref(), Some("192.0.2.2"));
-        assert_eq!(config.hosts[2].port.as_deref(), Some("2200"));
+        // A block of a further name alone: `ssh d` does not reach it.
+        assert_eq!(config.hosts[2].port, None);
     }
 
     #[test]

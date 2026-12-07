@@ -231,6 +231,18 @@ impl Names {
         }
     }
 
+    /// A host of ~/.ssh/config, by every name of its Host line (GitHub
+    /// issue 4): sessions.toml of an older version may name it by another.
+    fn config_host(home: &Path, alias: &str) -> Self {
+        Self {
+            exact: further_names(home, alias)
+                .into_iter()
+                .chain([alias.to_owned()])
+                .collect(),
+            loose: Vec::new(),
+        }
+    }
+
     /// A profile is meant by its name or file name, unless an SSH host is
     /// called so, and always with "rdp:" in front.
     fn rdp(home: &Path, found: &Profile, file_name: bool) -> Self {
@@ -239,7 +251,10 @@ impl Names {
         let id = file_name.then_some(&found.id);
         for name in std::iter::once(&found.name).chain(id) {
             loose.push(format!("rdp:{name}"));
-            if !hosts.iter().any(|host| same_name(&host.alias, name)) {
+            if !hosts
+                .iter()
+                .any(|host| host.names().any(|n| same_name(n, name)))
+            {
                 loose.push(name.clone());
             }
         }
@@ -257,7 +272,9 @@ impl Names {
         let (profiles, _) = profile::load_all(config_dir);
         let (others, _) = plain::load_all(config_dir);
         let elsewhere = |name: &str| {
-            hosts.iter().any(|host| same_name(&host.alias, name))
+            hosts
+                .iter()
+                .any(|host| host.names().any(|n| same_name(n, name)))
                 || profiles
                     .iter()
                     .any(|p| same_name(&p.name, name) || same_name(&p.id, name))
@@ -458,6 +475,13 @@ fn taken() -> String {
     gettext("A session of this name exists already.")
 }
 
+/// The further names of the Host line of `alias` in ~/.ssh/config.
+fn further_names(home: &Path, alias: &str) -> Vec<String> {
+    let hosts = ssh_config::load(&home.join(".ssh"), home).hosts;
+    let host = hosts.into_iter().find(|h| h.alias == alias);
+    host.map(|h| h.also).unwrap_or_default()
+}
+
 fn ssh_name_is_free(home: &Path, config_dir: &Path, alias: &str) -> bool {
     let known = ssh_config::load(&home.join(".ssh"), home);
     let (profiles, _) = profile::load_all(config_dir);
@@ -466,7 +490,9 @@ fn ssh_name_is_free(home: &Path, config_dir: &Path, alias: &str) -> bool {
         .any(|p| same_name(&p.name, alias) || same_name(&p.id, alias));
     !profile
         && !store::plain_has(config_dir, alias)
-        && !known.hosts.iter().any(|h| h.alias == alias)
+        // Also a further name of a Host line, which a session file of
+        // lotse_config.d would take over for ssh.
+        && !known.hosts.iter().any(|h| h.is_named(alias))
         && ssh_file_of(home, alias).symlink_metadata().is_err()
 }
 
@@ -862,7 +888,7 @@ pub fn move_to(
             refer(config_dir, &Names::ssh(alias), None, false, true)
         }
         Target::Ssh(alias) => {
-            let names = Names::ssh(alias);
+            let names = Names::config_host(home, alias);
             let change = |name: &str| names.mean(name).then_some(None);
             edit_tree(config_dir, !path.is_empty(), |document| {
                 in_folders(document.as_table_mut(), &change)?;
@@ -998,12 +1024,24 @@ pub fn place_config_host(
                 Ok(())
             })?;
         } else {
-            refer(config_dir, &Names::ssh(alias), None, true, false)?;
+            refer(
+                config_dir,
+                &Names::config_host(home, alias),
+                None,
+                true,
+                false,
+            )?;
         }
     }
     if old.extras != new.extras {
         let none = new.extras.pairs().is_empty() && new.extras.mobaxterm_icon.is_none();
+        // Entries by a further name would count again without one by the
+        // first name: they go.
+        let further = further_names(home, alias);
         edit_tree(config_dir, !none, |document| {
+            for name in &further {
+                set_config_extras(document.as_table_mut(), name, None)?;
+            }
             set_config_extras(document.as_table_mut(), alias, Some(&new.extras))
         })?;
     }
@@ -1090,10 +1128,13 @@ pub fn tunnel_count(config_dir: &Path, alias: &str) -> usize {
 /// their names.
 pub fn jump_references(home: &Path, config_dir: &Path, alias: &str) -> Vec<String> {
     let tree = sessions::load(home, config_dir);
+    // By any name of its Host line (GitHub issue 4).
+    let mut meant = further_names(home, alias);
+    meant.push(alias.to_owned());
     let through = |stations: &[String]| {
         stations
             .iter()
-            .any(|station| crate::chain::target(station).host == alias)
+            .any(|station| meant.contains(&crate::chain::target(station).host))
     };
     let mut names = Vec::new();
     for host in &tree.ssh_hosts {
@@ -1488,6 +1529,60 @@ mod tests {
         delete_config_host(&config, &other, &plan, "2026-12-03-120001", false).expect("delete");
         assert_eq!(tunnel_count(&config, "other"), 1);
         assert_eq!(tunnel_count(&config, "web1"), 1);
+    }
+
+    /// A Host line of several names is one session (GitHub issue 4): no
+    /// name of it is free, and what sessions.toml holds by a further name
+    /// belongs to it.
+    #[test]
+    fn every_name_of_a_host_line_is_its_session() {
+        let home = Home::new("further");
+        let config = home.config();
+        let ssh_config =
+            "Include lotse_config.d/*.conf\n\nHost db1 db2\n    HostName db.example.org\n";
+        fs::write(home.0.join(".ssh/config"), ssh_config).expect("write");
+        // As an older version kept it: by the further name.
+        let tree = "favorites = ['db2']\n\n[[folder]]\nname = 'Prod'\nhosts = ['db2']\n\n\
+                    [ssh-host.db2]\ncomment = 'old'\n";
+        fs::write(sessions_file(&config), tree).expect("write");
+        // Neither name is free for another session.
+        let web = Target::Ssh("web1".into());
+        let mut session = read(&home.0, &config, &web).expect("read");
+        for name in ["db1", "db2"] {
+            session.name = name.into();
+            assert_eq!(update(&home.0, &config, &web, &session), Err(taken()));
+            assert!(!home.ssh(name).exists());
+        }
+        assert_eq!(fs::read_to_string(home.ssh("web1")).expect("read"), WEB);
+        // Place, mark and extras by the further name are found.
+        let found = read_config_host(&home.0, &config, "db1", true).expect("read");
+        assert_eq!(found.session.folder, "Prod");
+        assert!(found.session.favorite);
+        assert_eq!(found.session.extras.comment, "old");
+        // And go when changed: the entries are then by the first name.
+        let mut new = found.session.clone();
+        new.favorite = false;
+        new.extras.comment = "new".into();
+        place_config_host(&home.0, &config, "db1", &found.session, &new).expect("place");
+        let tree = home.tree();
+        assert!(!tree.contains("[ssh-host.db2]"), "{tree}");
+        assert!(tree.contains("[ssh-host.db1]"), "{tree}");
+        assert!(home.favorites().is_empty(), "{tree}");
+        move_to(&home.0, &config, &Target::Ssh("db1".into()), "Lab").expect("move");
+        let tree = home.tree();
+        assert!(!tree.contains("'db2'"), "{tree}");
+        let again = read_config_host(&home.0, &config, "db1", true).expect("read");
+        assert_eq!(again.session.folder, "Lab");
+        assert_eq!(again.session.extras.comment, "new");
+        assert_eq!(home.shown(), "Prod(Web(web1) Desk(Office PC)) Lab(db1)");
+        // Who goes through it by the further name goes through it.
+        let web = WEB.replace("Compression yes", "ProxyJump db2");
+        fs::write(home.ssh("web1"), web).expect("write");
+        assert_eq!(jump_references(&home.0, &config, "db1"), ["web1"]);
+        assert_eq!(
+            fs::read_to_string(home.0.join(".ssh/config")).expect("read"),
+            ssh_config
+        );
     }
 
     #[test]

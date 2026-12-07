@@ -567,7 +567,8 @@ fn save_ssh(
         .any(|p| same_name(&p.name, alias) || same_name(&p.id, alias));
     // So may it mean a telnet, serial or SFTP session.
     let is_plain = plain_has(config_dir, alias);
-    if is_profile || is_plain || known.hosts.iter().any(|h| h.alias == *alias) {
+    // Also a further name of a Host line, which this file would take over.
+    if is_profile || is_plain || known.hosts.iter().any(|h| h.is_named(alias)) {
         return Err(gettext("A session of this name exists already."));
     }
     let empty = format!("{}\nHost {alias}\n", ssh_file::HEADER);
@@ -1300,6 +1301,21 @@ mod tests {
         fs::write(dir.join("C-D.toml"), "name = 'other'\nhost = 'h'\n").expect("write");
         assert!(save("a/b").expect("save").file.ends_with("a-b-2.toml"));
         assert!(save("c/d").expect("save").file.ends_with("c-d-2.toml"));
+    }
+
+    /// A further name of a Host line is a session already (GitHub issue 4):
+    /// a file of lotse_config.d by that name would take it over for ssh.
+    #[test]
+    fn further_names_of_a_host_line_are_taken() {
+        let home = Home::new("further");
+        fs::create_dir_all(home.ssh("")).expect("dir");
+        let config = "Host db1 db2\n    HostName db.example.org\n";
+        fs::write(home.ssh("config"), config).expect("write");
+        let taken = Err(gettext("A session of this name exists already."));
+        assert_eq!(home.save(&ssh("db1")).map(|_| ()), taken);
+        assert_eq!(home.save(&ssh("db2")).map(|_| ()), taken);
+        assert!(!home.ssh("lotse_config.d/db2.conf").exists());
+        assert_eq!(home.read("config"), config);
     }
 
     #[test]

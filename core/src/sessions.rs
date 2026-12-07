@@ -124,7 +124,10 @@ pub struct Tree {
 impl Tree {
     /// The session with this key (see `Host::key`), wherever it is.
     pub fn host_by_key(&self, key: &str) -> Option<Host> {
+        // A further name of a Host line, as an older version kept it in the
+        // recent sessions, means its session.
         let ssh = self.ssh_hosts.iter().find(|h| h.alias == key);
+        let ssh = ssh.or_else(|| self.ssh_hosts.iter().find(|h| h.is_named(key)));
         if let Some(host) = ssh {
             return Some(Host::Ssh(host.clone()));
         }
@@ -367,7 +370,7 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
                     let session = config
                         .hosts
                         .iter()
-                        .find(|h| h.alias == *alias || h.also.contains(alias))
+                        .find(|h| h.is_named(alias))
                         .map(|h| h.alias.clone());
                     match value.as_table() {
                         _ if session.is_none() => {
@@ -380,7 +383,10 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
                         Some(entry) => {
                             let session = session.unwrap_or_default();
                             let found = Extras::from_table(entry);
-                            let first = session == *alias || !table.contains_key(&session);
+                            // By the first name, else by the first further
+                            // name that has one.
+                            let first = session == *alias
+                                || !(table.contains_key(&session) || extras.contains_key(&session));
                             if found != Extras::default() && first {
                                 extras.insert(session, found);
                             }
@@ -534,9 +540,9 @@ fn find<'a>(hosts: &'a [Host], name: &str) -> Option<&'a Host> {
         .and_then(rdp)
         .or_else(|| {
             // Any name of its Host line (GitHub issue 4).
-            hosts.iter().find(|host| {
-                matches!(host, Host::Ssh(h) if h.alias == name || h.also.iter().any(|a| a == name))
-            })
+            hosts
+                .iter()
+                .find(|host| matches!(host, Host::Ssh(h) if h.is_named(name)))
         })
         .or_else(|| rdp(name))
         .or_else(|| other(name))

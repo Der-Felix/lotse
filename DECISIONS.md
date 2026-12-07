@@ -4354,6 +4354,10 @@ Each entry: decision, alternatives, reason.
       a shell would read through a ProxyCommand with `%r`.
     - Only for SSH sessions. RDP and the others have their user in the
       profile, with its password in the keyring.
+    - Characters that are not seen are refused as well (soft hyphen, the
+      zero widths, the marks of writing direction, U+2060 to U+2069,
+      U+FEFF): "root" with one of them would read as root in the tab title
+      and log in as someone else.
 
 315. **A master ends when no tab runs on it (GitHub issue 5).**
     - The report: the message that the server shows before the login
@@ -4373,6 +4377,14 @@ Each entry: decision, alternatives, reason.
       tunnels of the session, end with the master, not with the tab. Both
       need a running session to be of use; tunnels without a tab are held
       by their carrier and stay.
+    - Only terminal tabs of SSH let go. The `ssh -N` of an SFTP tab ends
+      by design once the connection stands; its master is the connection
+      of the files and stays until the tab is closed (review of the
+      change; the SFTP test checks that the master answers).
+    - Accepted: a tab that opens while a master is told to end waits for
+      that `ssh -O exit`, as before when a tab was closed (`wait_until_idle`
+      counts all of them, not only the one of its path). It takes a few
+      milliseconds and keeps the order simple.
     - Left as it is: the message of a second tab beside the first. Showing
       the first tab's message again would mean reading it out of that
       terminal, and it is not known which lines were the banner.
@@ -4384,14 +4396,26 @@ Each entry: decision, alternatives, reason.
       shows the count of a folder) and in its tooltip.
     - A name known from an earlier line keeps its own session, and a line
       `Host b a c` after `Host a` puts c to b, not to a: both blocks reach
-      b and c, not necessarily a. What a later line says for a further
-      name alone still lands on the session; the parser shows configured
-      values only, ssh -G decides.
+      b and c, not necessarily a. A later block for a further name alone
+      (`Host db` after `Host db.example.org db`) does not count for the
+      session: `ssh db.example.org` does not read it. A block of the first
+      name, or a pattern that matches it, does.
     - Every name is still found: by the filter, in sessions.toml (a folder
       that lists two names of one session shows it once), in [ssh-host]
       while there is no entry by the first name, in the suggestions of
       quick connect and in the list of stations. A tab opened by a further
       name counts for the session: dot, tunnels (`SessionList::ssh_key`).
+    - No name of the line is free: a new session, a renamed or copied one
+      by a further name is refused, as its file in lotse_config.d would
+      take that name over for ssh.
+    - Entries of an older version by a further name go with the session:
+      moving it, turning the favorite off and new extras clear them, and
+      the question before deleting a host lists the sessions that jump
+      through any of its names. Of two [ssh-host] entries by further names
+      the first counts.
+    - Automatic tunnels saved by a further name start with the session.
+      The tunnel list of the session dialog shows only those of the first
+      name; the tunnel overview shows all.
     - Opened and edited by the first name. Such a block names more than
       one host and could already only be read in the dialog (decision 291).
 
