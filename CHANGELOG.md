@@ -19,6 +19,10 @@ published; none of them was uploaded.
   when the last tab is closed. Connecting again in a tab whose session
   ended logs in anew, with the message that the server shows before the
   login.
+- The names of one `Host` line of the SSH configuration, such as
+  `Host db.example.org db`, are one entry in the tree, with the further
+  names beside the first. Filter, quick connect and sessions.toml still
+  know every name.
 
 ## [1.4.1] - 2026-12-07
 

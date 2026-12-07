@@ -607,7 +607,11 @@ impl MainWindow {
         this.sessions.connect_loaded({
             let call = call.clone();
             move |tree| {
-                let ssh = tree.ssh_hosts.iter().map(|h| h.alias.clone());
+                // Every name of a Host line can be typed.
+                let ssh = tree
+                    .ssh_hosts
+                    .iter()
+                    .flat_map(|h| std::iter::once(&h.alias).chain(&h.also).cloned());
                 // Only names that can be typed as well.
                 let typable = |p: &&Profile| {
                     let parsed = Profile::from_url(&format!("rdp://{}", p.id));
@@ -2229,7 +2233,7 @@ impl MainWindow {
             .tree()
             .ssh_hosts
             .iter()
-            .map(|h| h.alias.clone())
+            .flat_map(|h| std::iter::once(&h.alias).chain(&h.also).cloned())
             .filter(|alias| lotse_core::chain::station_ok(alias))
             .collect();
         aliases.sort();
@@ -2874,9 +2878,10 @@ impl MainWindow {
             let weak = Rc::downgrade(&this);
             // A typed SFTP address marks no row and starts no tunnels of
             // an SSH session that has the same name.
+            // A further name of a Host line stands for its session.
             let alias = match kind {
                 Kind::Sftp => key,
-                _ => Some(key.unwrap_or_else(|| target.host.clone())),
+                _ => Some(key.unwrap_or_else(|| this.sessions.ssh_key(&target.host))),
             };
             let mut command = platform::ssh().command(&target, shared.as_deref());
             if kind == Kind::Sftp {
@@ -10677,14 +10682,14 @@ mod tests {
             enabled(Some("web1")),
             [true, true, false, true, true, true, true]
         );
-        assert_eq!(enabled(Some("Databases 2")), [true; 5]);
-        let labels: Vec<String> = menu(Some("Databases 2")).into_iter().map(|e| e.0).collect();
+        assert_eq!(enabled(Some("Databases 1")), [true; 5]);
+        let labels: Vec<String> = menu(Some("Databases 1")).into_iter().map(|e| e.0).collect();
         assert_eq!(labels.last().map(String::as_str), Some("Open All Sessions"));
         assert_eq!(menu(None).len(), 2);
         assert!(window.sessions.menu_by_key("web1"));
 
         // A new session in a folder, with what only ssh knows.
-        menu(Some("Databases 2"));
+        menu(Some("Databases 1"));
         window.sessions.pick("new-session");
         let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
         assert_eq!(dialog.title(), "New Session");
@@ -11206,11 +11211,11 @@ mod tests {
             (None, own(kind_icon(Kind::Rdp)))
         );
         assert_eq!(
-            window.sessions.icons_of("Databases 2"),
+            window.sessions.icons_of("Databases 1"),
             (own("folder"), None)
         );
         // A symbol for a folder, from the Tools menu.
-        window.sessions.select("Databases 2");
+        window.sessions.select("Databases 1");
         WidgetExt::activate_action(&window.window, "win.folder-symbol-selected", None)
             .expect("action");
         let question = window.tree_question.upgrade().expect("question");
@@ -11228,7 +11233,7 @@ mod tests {
             std::fs::read_to_string(&tree).is_ok_and(|t| t.contains("icon = \"database\""))
         });
         wait_until("folder symbol", || {
-            window.sessions.icons_of("Databases 2")
+            window.sessions.icons_of("Databases 1")
                 == (own("folder"), own(symbol_icon(Icon::Database)))
         });
         // A symbol written for a session stands for its kind in the tree.

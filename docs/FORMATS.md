@@ -106,6 +106,9 @@ line.
 Puts hosts into folders and marks favorites. A host is the alias of a `Host`
 block of your ssh configuration, or the name of an RDP profile. If both exist
 under one name, the ssh host is meant; `rdp:NAME` means the profile.
+The names of one `Host` line, as in `Host db.example.org db`, are one
+session in the tree, shown by the first name; any of them
+means it here, and it is listed once in a folder.
 
     favorites = ["web1", "rdp:Office PC"]
 
@@ -141,7 +144,9 @@ never in that file (since 1.3):
     terminal-colors = "solarized-dark"
     record-to = "~/recordings"
 
-A name that is no host of the configuration is reported with its line. A
+A name that is no host of the configuration is reported with its line. An
+entry under a further name of a `Host` line counts for its session while
+there is none under the first name; Lotse writes it under the first name. A
 session made in Lotse says these things in its own file; an entry here for
 it is ignored.
 

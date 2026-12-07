@@ -389,6 +389,17 @@ impl SessionList {
         self.0.tree.borrow().folder_icons.get(path).copied()
     }
 
+    /// The key of the SSH session that `name` means: its first name, also
+    /// for a further name of its Host line. Any other name stays as it is.
+    pub fn ssh_key(&self, name: &str) -> String {
+        let tree = self.0.tree.borrow();
+        let host = tree
+            .ssh_hosts
+            .iter()
+            .find(|h| h.also.iter().any(|a| a == name));
+        host.map_or_else(|| name.to_owned(), |h| h.alias.clone())
+    }
+
     /// The user that the configuration sets for `alias`.
     pub fn user_of(&self, alias: &str) -> Option<String> {
         let tree = self.0.tree.borrow();
@@ -972,7 +983,14 @@ fn setup_row(item: &gtk::ListItem) {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build(),
     );
-    content.append(&gtk::Label::builder().css_classes(["count"]).build());
+    // The number of a folder, or the further names of an SSH host.
+    content.append(
+        &gtk::Label::builder()
+            .css_classes(["count"])
+            .max_width_chars(16)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build(),
+    );
     content.append(
         &gtk::Label::builder()
             .label("●")
@@ -1072,6 +1090,13 @@ fn bind_row(item: &gtk::ListItem, running: &HashSet<String>, tree: &Tree) {
             parts.dot.set_visible(running.contains(&host.key()));
             // Configured values only: ssh may override them, e.g. by Match.
             let mut tip = gettext("Configured: {target}").replace("{target}", &host.describe());
+            // The further names of its Host line, dim behind the first.
+            if let Some(names) = also_named(&host) {
+                parts.count.set_label(&names);
+                parts.count.set_visible(true);
+                let also = gettext("Also named: {names}").replace("{names}", &names);
+                tip = format!("{tip}\n{also}");
+            }
             // The comment of the user, below.
             if let Some(extras) = tree.extras.get(&host.key()) {
                 if !extras.comment.is_empty() {
@@ -1080,6 +1105,14 @@ fn bind_row(item: &gtk::ListItem, running: &HashSet<String>, tree: &Tree) {
             }
             expander.set_tooltip_text(Some(&tip));
         }
+    }
+}
+
+/// The further names of an SSH session's Host line, for its row.
+fn also_named(host: &Host) -> Option<String> {
+    match host {
+        Host::Ssh(ssh) if !ssh.also.is_empty() => Some(ssh.also.join(", ")),
+        _ => None,
     }
 }
 
@@ -1179,29 +1212,36 @@ mod tests {
                 "rds1",
                 "Desk PC",
                 "[User sessions]",
-                "Databases 2",
+                // db1 and db2 are one Host line: one session (GitHub issue 4).
+                "Databases 1",
                 "db1",
-                "db2",
                 "Office 1",
                 "Floor 1 1",
                 "Desk PC",
                 "loose"
             ]
         );
+        let tree = sessions::load(&home, &home.join(".config"));
+        let beside = |name: &str| tree.host_named(name).and_then(|h| also_named(&h));
+        assert_eq!(beside("db1").as_deref(), Some("db2"));
+        assert_eq!(beside("web1"), None);
 
         // Folders open and close; headings and folders never open a session.
-        for expected in [10, 12] {
+        for expected in [10, 11] {
             list.0.list.emit_by_name::<()>("activate", &[&5u32]);
             assert_eq!(list.texts().len(), expected);
         }
         list.0.list.emit_by_name::<()>("activate", &[&0u32]);
         assert!(opened.borrow().is_empty());
-        list.0.list.emit_by_name::<()>("activate", &[&7u32]);
-        list.0.list.emit_by_name::<()>("activate", &[&10u32]);
-        assert_eq!(*opened.borrow(), ["db2", "rdp:desk"]);
+        list.0.list.emit_by_name::<()>("activate", &[&6u32]);
+        list.0.list.emit_by_name::<()>("activate", &[&9u32]);
+        assert_eq!(*opened.borrow(), ["db1", "rdp:desk"]);
 
-        list.set_filter("db1");
-        assert_eq!(list.texts(), ["[User sessions]", "Databases 1", "db1"]);
+        // Found by each of its names.
+        for name in ["db1", "db2"] {
+            list.set_filter(name);
+            assert_eq!(list.texts(), ["[User sessions]", "Databases 1", "db1"]);
+        }
         list.set_filter("zzz");
         assert!(list.is_empty_state());
         assert!(!list.0.first_steps.get_visible());
@@ -1217,8 +1257,8 @@ mod tests {
         list.0.list.emit_by_name::<()>("activate", &[&5u32]);
 
         list.set_show_ssh_hosts(true);
-        assert_eq!(list.texts().len(), 18);
-        assert_eq!(list.texts()[12], "[SSH configuration]");
+        assert_eq!(list.texts().len(), 16);
+        assert_eq!(list.texts()[11], "[SSH configuration]");
 
         // Empty state, with its button only while the switch is off; the
         // first steps always.

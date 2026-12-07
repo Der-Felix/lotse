@@ -215,8 +215,7 @@ mod tests {
         let ssh = Host::Ssh(SshHost {
             alias: "web".into(),
             hostname: Some("10.0.0.1".into()),
-            user: None,
-            port: None,
+            ..SshHost::default()
         });
         assert_eq!(place_of(&ssh), Some(Place::Ssh(Target::alias("web"))));
         let rdp = Host::Rdp(Profile {

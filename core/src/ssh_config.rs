@@ -23,6 +23,10 @@ const MAX_PROBLEMS: usize = 50;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SshHost {
     pub alias: String,
+    /// Further names of the same `Host` line that first came up there, as
+    /// in `Host db.example.org db`: one session, shown by its first name
+    /// (GitHub issue 4).
+    pub also: Vec<String>,
     pub hostname: Option<String>,
     pub user: Option<String>,
     pub port: Option<String>,
@@ -191,6 +195,8 @@ impl Parser<'_> {
 
     fn add_hosts(&mut self, patterns: &[String], scope: &Scope) -> Vec<usize> {
         let mut indices = Vec::new();
+        // The session of the first name that is new in this line.
+        let mut first_new: Option<usize> = None;
         let negated: Vec<&str> = patterns
             .iter()
             .filter_map(|p| p.strip_prefix('!'))
@@ -212,14 +218,26 @@ impl Parser<'_> {
             {
                 continue;
             }
-            let next = self.config.hosts.len();
-            let index = *self.index.entry(alias.clone()).or_insert(next);
-            if index == next {
-                self.config.hosts.push(SshHost {
-                    alias: alias.clone(),
-                    ..SshHost::default()
-                });
+            if let Some(&known) = self.index.get(alias) {
+                if !indices.contains(&known) {
+                    indices.push(known);
+                }
+                continue;
             }
+            // Further new names join the first new one; names known from an
+            // earlier line keep their own session.
+            if let Some(index) = first_new {
+                self.config.hosts[index].also.push(alias.clone());
+                self.index.insert(alias.clone(), index);
+                continue;
+            }
+            let index = self.config.hosts.len();
+            self.config.hosts.push(SshHost {
+                alias: alias.clone(),
+                ..SshHost::default()
+            });
+            self.index.insert(alias.clone(), index);
+            first_new = Some(index);
             indices.push(index);
         }
         indices
@@ -366,17 +384,57 @@ mod tests {
     #[test]
     fn basic_file() {
         let config = fixture("basic");
-        assert_eq!(aliases(&config), ["web1", "db1", "db2", "quoted", "eq"]);
+        assert_eq!(aliases(&config), ["web1", "db1", "quoted", "eq"]);
         assert_eq!(config.problems, Vec::<String>::new());
         let web = &config.hosts[0];
         assert_eq!(web.hostname.as_deref(), Some("192.0.2.10"));
         assert_eq!(web.user.as_deref(), Some("admin"));
         assert_eq!(web.port.as_deref(), Some("2222"));
-        // Both aliases of one Host line share its options.
-        assert_eq!(config.hosts[1].user, config.hosts[2].user);
-        assert_eq!(config.hosts[4].hostname.as_deref(), Some("192.0.2.30"));
+        // Both names of one Host line are one session; the pattern is none.
+        assert_eq!(config.hosts[1].also, ["db2"]);
+        assert!(config.hosts[1].user.is_some());
+        assert_eq!(config.hosts[3].hostname.as_deref(), Some("192.0.2.30"));
         // The Match block at the end changes no host.
-        assert_eq!(config.hosts[4].user, None);
+        assert_eq!(config.hosts[3].user, None);
+    }
+
+    #[test]
+    fn names_of_one_host_line_are_one_session() {
+        let dir = crate::testdir::TestDir::new("names");
+        let text = "Host a.example.org a\n  User one\n\
+                    Host b a.example.org c\n  HostName 192.0.2.2\n\
+                    Host d d e\n\
+                    Host e\n  Port 2200\n";
+        std::fs::write(dir.join("config"), text).expect("write");
+        let config = load(&dir, &dir);
+        let shown: Vec<(&str, Vec<&str>)> = config
+            .hosts
+            .iter()
+            .map(|h| {
+                (
+                    h.alias.as_str(),
+                    h.also.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        // A name known from an earlier line keeps its session; the new ones
+        // of a line join the first new one.
+        assert_eq!(
+            shown,
+            [
+                ("a.example.org", vec!["a"]),
+                ("b", vec!["c"]),
+                ("d", vec!["e"]),
+            ]
+        );
+        // The options of a line reach every session that it names.
+        let a = &config.hosts[0];
+        assert_eq!(
+            (a.user.as_deref(), a.hostname.as_deref()),
+            (Some("one"), Some("192.0.2.2"))
+        );
+        assert_eq!(config.hosts[1].hostname.as_deref(), Some("192.0.2.2"));
+        assert_eq!(config.hosts[2].port.as_deref(), Some("2200"));
     }
 
     #[test]

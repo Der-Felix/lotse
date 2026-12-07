@@ -4377,3 +4377,21 @@ Each entry: decision, alternatives, reason.
       the first tab's message again would mean reading it out of that
       terminal, and it is not known which lines were the banner.
 
+316. **The names of one Host line are one session (GitHub issue 4).**
+    - `Host db.example.org db` was two rows. Now the names that are new in
+      a Host line are one session: the first one is its alias and key, the
+      others are `SshHost::also`, dim beside it in the tree (the label that
+      shows the count of a folder) and in its tooltip.
+    - A name known from an earlier line keeps its own session, and a line
+      `Host b a c` after `Host a` puts c to b, not to a: both blocks reach
+      b and c, not necessarily a. What a later line says for a further
+      name alone still lands on the session; the parser shows configured
+      values only, ssh -G decides.
+    - Every name is still found: by the filter, in sessions.toml (a folder
+      that lists two names of one session shows it once), in [ssh-host]
+      while there is no entry by the first name, in the suggestions of
+      quick connect and in the list of stations. A tab opened by a further
+      name counts for the session: dot, tunnels (`SessionList::ssh_key`).
+    - Opened and edited by the first name. Such a block names more than
+      one host and could already only be read in the dialog (decision 291).
+

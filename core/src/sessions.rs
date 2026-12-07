@@ -74,7 +74,12 @@ impl Host {
                 Link::Serial(serial) => Some(serial.device.as_str()),
             },
         };
+        let also = match self {
+            Self::Ssh(host) => host.also.as_slice(),
+            Self::Rdp(_) | Self::Plain(_) => &[],
+        };
         self.name().to_lowercase().contains(filter)
+            || also.iter().any(|a| a.to_lowercase().contains(filter))
             || address.is_some_and(|a| a.to_lowercase().contains(filter))
     }
 }
@@ -295,6 +300,7 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
                         continue;
                     };
                     match find(&hosts, alias) {
+                        Some(host) if favorites.contains(host) => {}
                         Some(host) => favorites.push(host.clone()),
                         None => {
                             let text =
@@ -356,19 +362,27 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
             Some(table) => {
                 for (alias, value) in table {
                     let place = at(&[key, Step::Key(alias.as_str())]);
-                    let known = config.hosts.iter().any(|h| h.alias == *alias);
+                    // Also by a further name of its Host line (GitHub issue
+                    // 4), unless there is an entry by its first name.
+                    let session = config
+                        .hosts
+                        .iter()
+                        .find(|h| h.alias == *alias || h.also.contains(alias))
+                        .map(|h| h.alias.clone());
                     match value.as_table() {
-                        _ if !known => {
+                        _ if session.is_none() => {
                             let text =
                                 gettext("unknown host {host}").replace("{host}", &printable(alias));
                             problems.push(format!("{place}: {text}"));
                         }
                         // A session of Lotse says these itself.
                         Some(_) if own.contains_key(alias) => {}
-                        Some(table) => {
-                            let found = Extras::from_table(table);
-                            if found != Extras::default() {
-                                extras.insert(alias.clone(), found);
+                        Some(entry) => {
+                            let session = session.unwrap_or_default();
+                            let found = Extras::from_table(entry);
+                            let first = session == *alias || !table.contains_key(&session);
+                            if found != Extras::default() && first {
+                                extras.insert(session, found);
                             }
                         }
                         None => problems.push(format!(
@@ -519,9 +533,10 @@ fn find<'a>(hosts: &'a [Host], name: &str) -> Option<&'a Host> {
     name.strip_prefix("rdp:")
         .and_then(rdp)
         .or_else(|| {
-            hosts
-                .iter()
-                .find(|host| matches!(host, Host::Ssh(h) if h.alias == name))
+            // Any name of its Host line (GitHub issue 4).
+            hosts.iter().find(|host| {
+                matches!(host, Host::Ssh(h) if h.alias == name || h.also.iter().any(|a| a == name))
+            })
         })
         .or_else(|| rdp(name))
         .or_else(|| other(name))
@@ -647,7 +662,10 @@ fn folders_at(
             };
             match find(hosts, alias) {
                 Some(host) => {
-                    children.push(Node::Host(host.clone()));
+                    // Once, also where two names of one Host line are listed.
+                    if !children.contains(&Node::Host(host.clone())) {
+                        children.push(Node::Host(host.clone()));
+                    }
                 }
                 None => {
                     let text = gettext("unknown host {host}").replace("{host}", &printable(alias));
@@ -719,7 +737,8 @@ mod tests {
         std::fs::create_dir_all(home.join(".ssh")).expect("dir");
         std::fs::create_dir_all(config.join("lotse/rdp.d")).expect("dir");
         std::fs::create_dir_all(config.join("lotse/sessions.d")).expect("dir");
-        std::fs::write(home.join(".ssh/config"), "Host web db\n").expect("write");
+        let ssh = "Host web\nHost db\nHost www.example.org www\n";
+        std::fs::write(home.join(".ssh/config"), ssh).expect("write");
         std::fs::write(
             config.join("lotse/rdp.d/desk.toml"),
             "name = 'Desk'\nhost = 'ts'\nfolder = 'Office/Floor'\n",
@@ -742,6 +761,8 @@ mod tests {
         assert_eq!(key(tree.host_named("Desk")), Some("rdp:desk".into()));
         assert_eq!(key(tree.host_named("rdp:desk")), Some("rdp:desk".into()));
         assert_eq!(tree.host_named("nothing"), None);
+        // Each name of a Host line means its one session.
+        assert_eq!(key(tree.host_named("www")), Some("www.example.org".into()));
         // A folder with its folders, each host once.
         let names = |path: &[&str]| -> Vec<String> {
             let path: Vec<String> = path.iter().map(|p| (*p).to_owned()).collect();
@@ -753,6 +774,28 @@ mod tests {
         assert_eq!(names(&["Office", "Floor"]), ["rdp:desk"]);
         assert!(names(&["Lab"]).is_empty());
         assert!(names(&[]).is_empty());
+    }
+
+    #[test]
+    fn extras_of_a_further_name_belong_to_its_session() {
+        let home = crate::testdir::TestDir::new("sess-also");
+        let config = home.join(".config");
+        std::fs::create_dir_all(home.join(".ssh")).expect("dir");
+        std::fs::create_dir_all(config.join("lotse/rdp.d")).expect("dir");
+        std::fs::create_dir_all(config.join("lotse/sessions.d")).expect("dir");
+        let ssh = "Host a.example.org a\nHost b.example.org b\n";
+        std::fs::write(home.join(".ssh/config"), ssh).expect("write");
+        let text = "[ssh-host.a]\ncomment = 'by the short name'\n\n\
+                    [ssh-host.b]\ncomment = 'short'\n\n\
+                    [ssh-host.'b.example.org']\ncomment = 'first'\n";
+        std::fs::write(config.join("lotse/sessions.toml"), text).expect("write");
+        let tree = load(&home, &config);
+        assert!(tree.problems.is_empty(), "{:?}", tree.problems);
+        let comment = |key: &str| tree.extras.get(key).map(|e| e.comment.as_str());
+        assert_eq!(comment("a.example.org"), Some("by the short name"));
+        // The entry by its first name wins.
+        assert_eq!(comment("b.example.org"), Some("first"));
+        assert_eq!(tree.extras.len(), 2);
     }
 
     #[test]
@@ -823,10 +866,12 @@ mod tests {
         assert_eq!(tree.problems, Vec::<String>::new());
         let names: Vec<_> = tree.favorites.iter().map(Host::name).collect();
         assert_eq!(names, ["web1", "rds1", "Desk PC"]);
-        assert_eq!(tree.ssh_hosts.len(), 5);
+        // db1 and db2 share a Host line: one session, listed once in its
+        // folder although sessions.toml names both.
+        assert_eq!(tree.ssh_hosts.len(), 4);
         assert!(
-            matches!(&tree.folders[0], Node::Folder { name, count: 2, .. }
-            if name == "Databases")
+            matches!(&tree.folders[0], Node::Folder { name, count: 1, children }
+            if name == "Databases" && children.len() == 1)
         );
         // From the folder of the profile, and one without any place.
         let Node::Folder { name, children, .. } = &tree.folders[1] else {
@@ -856,10 +901,12 @@ mod tests {
 
     #[test]
     fn filter_drops_folders_without_hits() {
+        // A further name of a Host line matches too.
         let tree = fixture().filtered("DB2");
         assert!(tree.favorites.is_empty());
         assert!(matches!(&tree.folders[..], [Node::Folder { count: 1, .. }]));
         assert_eq!(tree.ssh_hosts.len(), 1);
+        assert_eq!(tree.ssh_hosts[0].alias, "db1");
         // Host names match as well as aliases.
         assert_eq!(fixture().filtered("192.0.2.10").favorites.len(), 1);
         assert!(fixture().filtered("nothing").is_empty());
