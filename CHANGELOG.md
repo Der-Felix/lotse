@@ -11,6 +11,8 @@ published; none of them was uploaded.
 ## [Unreleased]
 
 ### Changed
+- The session dialog is as high as the tab in front needs, without an empty
+  area below its fields.
 - A click beside a dialog closes it. A dialog with input stays open once
   something in it was changed; questions stay until answered.
 

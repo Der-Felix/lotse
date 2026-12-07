@@ -11859,8 +11859,9 @@ mod tests {
         settle(300);
         let dialog = window.new_session();
         settle(100);
-        let (size, buttons) = dialog.size_and_buttons();
-        assert_eq!(size, (860, 640));
+        let (width, buttons) = dialog.width_and_buttons();
+        // The height is that of what is shown (another test).
+        assert_eq!(width, 860);
         assert_eq!(buttons, ["_OK", "_Cancel"]);
         assert_eq!(dialog.heading(), "Basic SSH settings");
         // Fields 28 px with their border, tabs as high, and room for the two
@@ -12094,6 +12095,53 @@ mod tests {
             next = child.next_sibling();
         }
         None
+    }
+
+    /// Run with: scripts/ui-test.sh. GitHub issue 2: the dialog is as high as
+    /// the tab in front needs, with no empty area in its block, and the same
+    /// again when that tab is back.
+    #[test]
+    #[ignore = "needs a display"]
+    fn session_dialog_is_as_high_as_its_tab() {
+        let window = rdp_window();
+        settle(300);
+        window.new_session();
+        settle(600);
+        let dialog = window.window.visible_dialog().expect("new session");
+        let child = dialog.child().expect("content");
+        let tabs = find_below::<adw::ViewStack>(&child).expect("tabs");
+        let shown = |name: &str| {
+            tabs.set_visible_child_name(name);
+            settle(600);
+            let page = tabs.visible_child().expect("page");
+            let needed = page.measure(gtk::Orientation::Vertical, tabs.width()).1;
+            assert_eq!(tabs.height(), needed, "{name}: empty area");
+            (child.height(), tabs.height())
+        };
+        let bookmark = shown("bookmark");
+        let network = shown("network");
+        assert!(network.1 > bookmark.1, "{network:?} {bookmark:?}");
+        assert_eq!(network.0 - bookmark.0, network.1 - bookmark.1);
+        assert_eq!(shown("bookmark"), bookmark);
+        // A window lower than the form: the dialog fits in and scrolls.
+        window.window.set_default_size(1100, 420);
+        tabs.set_visible_child_name("network");
+        wait_until("lower", || window.window.height() <= 420);
+        settle(600);
+        let scrolled = tabs
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .expect("scrolled");
+        let range = scrolled.vadjustment();
+        assert!(
+            child.height() <= window.window.height(),
+            "{}",
+            child.height()
+        );
+        assert!(range.upper() > range.page_size(), "{}", range.upper());
+        dialog.force_close();
+        window.window.close();
+        settle(200);
     }
 
     /// Run with: scripts/ui-test.sh. The kinds are tiles, the rest is in tabs

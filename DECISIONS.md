@@ -4303,3 +4303,16 @@ Each entry: decision, alternatives, reason.
     - Checked with real input (xdotool, X11) by hand; the test in the suite
       emits the signals of the gesture. Not checked: Wayland, touch, and a
       drop of text from another program.
+
+311. **The height of the session dialog follows its tab (GitHub issue 2).**
+    - Replaces the fixed height of decision 284. The tab "Network" is the
+      highest, so every other tab showed an empty area in its block, and a
+      smaller fixed height was not possible. Chosen by the user over
+      keeping the size and ending only the frame after the fields.
+    - The price: the dialog changes its height with tab and kind, and as it
+      is centered, the tiles move by half of that.
+    - `follows-content-size`: without it libadwaita measures once, before
+      the block of basic settings has its height, and keeps that. It takes
+      the natural width too, so an `AdwClamp` holds the 860 px. The view
+      stack of the tabs is not homogeneous in height, and the scrolled
+      window passes the natural height on; in a low window it still scrolls.

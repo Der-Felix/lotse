@@ -223,10 +223,12 @@ MobaXterm.
 - The sidebar shows "Sessions" for these tabs.
 
 ## Session dialog ("Session settings" in MobaXterm; titled "New Session" or "Edit Session")
-- Fixed, generous size (860 x 640 px); nothing jumps when another kind is
-  chosen: the block of basic settings has the same height for every kind
-  (that of the serial line), and what a kind says about itself stands
-  beside its heading.
+- Fixed, generous width (860 px). The height is that of what is shown: the
+  block of the tab in front ends after its fields, so the dialog grows and
+  shrinks with tab and kind. The block of basic settings has the same
+  height for every kind (that of the serial line), and what a kind says
+  about itself stands beside its heading, so the rows above the tabs keep
+  their places within the dialog.
 - Top: one row of equal tiles, 48 px symbol above its text: SSH, SFTP, FTP,
   RDP, VNC, Telnet, Serial. The chosen tile is clearly backed with the
   accent. FTP has a switch "Encrypted (FTPS)", on by default. Editing keeps

@@ -124,6 +124,9 @@ fn choice(values: &[&str]) -> gtk::DropDown {
         .build()
 }
 
+/// The width of the dialog, if its fields allow it.
+const WIDTH: i32 = 860;
+
 fn switch() -> gtk::Switch {
     gtk::Switch::builder()
         .halign(gtk::Align::Start)
@@ -521,8 +524,9 @@ impl NewSessionDialog {
                 } else {
                     gettext("New Session")
                 })
-                .content_width(860)
-                .content_height(640)
+                // The height of what is shown, also when that changes;
+                // the width is held by a clamp around the content.
+                .follows_content_size(true)
                 .build(),
             tiles,
             basic_heading: gtk::Label::builder()
@@ -546,7 +550,8 @@ impl NewSessionDialog {
                 .vhomogeneous(true)
                 .hhomogeneous(false)
                 .build(),
-            pages: adw::ViewStack::new(),
+            // As high as the tab in front, not as the highest one.
+            pages: adw::ViewStack::builder().vhomogeneous(false).build(),
             tabs: RefCell::default(),
             forms: RefCell::default(),
             labels: RefCell::default(),
@@ -1023,8 +1028,6 @@ impl NewSessionDialog {
         content.append(&this.config_note);
         content.append(&basic);
         content.append(&switcher);
-        // The tab in front fills the rest: no empty area below its block.
-        this.pages.set_vexpand(true);
         content.append(&this.pages);
         content.append(&this.error);
         let buttons = gtk::Box::builder()
@@ -1041,10 +1044,17 @@ impl NewSessionDialog {
         // For windows that are lower than the form.
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .propagate_natural_width(true)
             .child(&content)
             .build();
         view.set_content(Some(&scrolled));
-        this.dialog.set_child(Some(&view));
+        let width = adw::Clamp::builder()
+            .maximum_size(WIDTH)
+            .tightening_threshold(WIDTH)
+            .child(&view)
+            .build();
+        this.dialog.set_child(Some(&width));
         // What would be saved, too: jump hosts, forwardings and the own
         // font are no fields.
         let weak = Rc::downgrade(&this);
@@ -2579,9 +2589,9 @@ impl NewSessionDialog {
         (marked, fields)
     }
 
-    /// The size the dialog asks for, and the order of its buttons.
-    pub fn size_and_buttons(&self) -> ((i32, i32), Vec<String>) {
-        let size = (self.dialog.content_width(), self.dialog.content_height());
+    /// The width of the dialog, and the order of its buttons.
+    pub fn width_and_buttons(&self) -> (i32, Vec<String>) {
+        let width = self.dialog.child().map_or(0, |child| child.width());
         let mut texts = Vec::new();
         let mut at = self.save.parent().and_then(|row| row.first_child());
         while let Some(button) = at {
@@ -2590,7 +2600,7 @@ impl NewSessionDialog {
             }
             at = button.next_sibling();
         }
-        (size, texts)
+        (width, texts)
     }
 
     /// Whether the buttons to choose a key file and a folder for recordings
