@@ -1884,7 +1884,12 @@ mod tests {
         let new = vec![5u8; 200_000];
         std::fs::write(local.join("f.bin"), &new).expect("write");
         let mut seen = std::collections::BTreeSet::new();
-        for point in 0..40u64 {
+        // At least 40 points; on a slower machine on, until one was late
+        // enough for the replace to be done.
+        for point in 0..2000u64 {
+            if point >= 40 && seen.len() == 2 {
+                break;
+            }
             std::fs::write(server.join("f.bin"), b"old").expect("write");
             let request = Request::Upload {
                 files: vec![local.join("f.bin")],

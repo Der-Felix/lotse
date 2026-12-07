@@ -4331,3 +4331,13 @@ Each entry: decision, alternatives, reason.
       columns would move the output up when the terminal widens, and its
       first lines would be left out. What names the reason is at the end.
 
+313. **The test of a cancelled replace goes on until a replace was done.**
+    - `a_replace_cancelled_at_any_point_keeps_one_whole_file` cancels 150
+      microseconds later at each point and ends by checking that both the
+      old and the new content were seen. With 40 points the last one came
+      after 5.85 ms, and on a slower machine every point was cancelled
+      before the new file was there: red, though the file was whole at
+      every point.
+    - Now at least 40 points, then on until the new content was seen, 2000
+      at most. No assertion changed.
+
