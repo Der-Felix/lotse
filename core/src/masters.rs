@@ -23,6 +23,9 @@ enum Tab {
     /// Will not become known.
     Unclear,
     Uses(PathBuf),
+    /// Its process ended and the tab stays, to start again: it holds its
+    /// master no longer (GitHub issue 5).
+    Idle(PathBuf),
 }
 
 #[derive(Debug, Default)]
@@ -74,9 +77,34 @@ impl Masters {
             Some(Tab::Unknown { .. }) => {
                 self.tabs.insert(id, Tab::Unknown { open: false });
             }
-            Some(Tab::Unclear) | None => {}
+            // An idle tab let go of its master when its process ended.
+            Some(Tab::Unclear | Tab::Idle(_)) | None => {}
         }
         self.due()
+    }
+
+    /// The process of a tab ended; the tab stays and may start it again.
+    /// Returns the masters to end now: a master without a running process
+    /// in any tab ends, so that the next login is a whole one again.
+    pub fn idle(&mut self, id: u64) -> Vec<PathBuf> {
+        if let Some(tab) = self.tabs.get_mut(&id) {
+            if let Tab::Uses(path) = tab {
+                let path = path.clone();
+                self.ended.insert(path.clone());
+                *tab = Tab::Idle(path);
+            }
+        }
+        self.due()
+    }
+
+    /// An idle tab starts its process again, with the same control path:
+    /// from here on its master does not end, or the next one it starts.
+    pub fn resumed(&mut self, id: u64) {
+        if let Some(tab) = self.tabs.get_mut(&id) {
+            if let Tab::Idle(path) = tab {
+                *tab = Tab::Uses(path.clone());
+            }
+        }
     }
 
     /// All tabs are gone.
@@ -89,7 +117,7 @@ impl Masters {
     pub fn all(&self) -> Vec<PathBuf> {
         let used = self.tabs.values().filter_map(|tab| match tab {
             Tab::Uses(path) => Some(path.clone()),
-            Tab::Unknown { .. } | Tab::Unclear => None,
+            Tab::Unknown { .. } | Tab::Unclear | Tab::Idle(_) => None,
         });
         let all: BTreeSet<_> = used.chain(self.ended.iter().cloned()).collect();
         all.into_iter().collect()
@@ -147,6 +175,44 @@ mod tests {
         assert_eq!(masters.closed(c), [PathBuf::from("/y")]);
         assert_eq!(masters.closed(b), [PathBuf::from("/x")]);
         assert!(masters.closed(b).is_empty() && masters.all().is_empty());
+    }
+
+    #[test]
+    fn a_master_ends_when_no_tab_runs_on_it() {
+        let mut masters = Masters::default();
+        let (a, b) = (masters.add(), masters.add());
+        for tab in [a, b] {
+            assert!(masters.resolved(tab, path("/x")).is_empty());
+        }
+        // The process of one tab ended: the other one still runs on it.
+        assert!(masters.idle(a).is_empty());
+        assert_eq!(masters.path(a), None);
+        assert_eq!(masters.idle(b), [PathBuf::from("/x")]);
+        assert!(masters.all().is_empty());
+        // Started again: the next master of the same path is held, and
+        // closing an idle tab ends nothing that was let go of already.
+        masters.resumed(a);
+        assert_eq!(masters.path(a), Some(&PathBuf::from("/x")));
+        assert!(masters.closed(b).is_empty());
+        assert_eq!(masters.all(), [PathBuf::from("/x")]);
+        assert_eq!(masters.idle(a), [PathBuf::from("/x")]);
+        // Resumed twice, and a tab that is not known.
+        masters.resumed(a);
+        masters.resumed(a);
+        masters.resumed(99);
+        assert_eq!(masters.closed(a), [PathBuf::from("/x")]);
+        assert!(masters.idle(a).is_empty() && masters.all().is_empty());
+    }
+
+    #[test]
+    fn an_idle_tab_ends_nothing_while_another_is_not_known() {
+        let mut masters = Masters::default();
+        let a = masters.add();
+        assert!(masters.resolved(a, path("/x")).is_empty());
+        let b = masters.add();
+        // b might be using /x.
+        assert!(masters.idle(a).is_empty());
+        assert_eq!(masters.resolved(b, path("/y")), [PathBuf::from("/x")]);
     }
 
     #[test]

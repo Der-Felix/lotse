@@ -14,6 +14,12 @@ published; none of them was uploaded.
 - "Log In as Another User…" in the menu of an SSH session opens it once
   with a user typed there; the session itself stays as it is.
 
+### Changed
+- A shared SSH connection ends once no tab runs a session on it, not only
+  when the last tab is closed. Connecting again in a tab whose session
+  ended logs in anew, with the message that the server shows before the
+  login.
+
 ## [1.4.1] - 2026-12-07
 
 ### Changed

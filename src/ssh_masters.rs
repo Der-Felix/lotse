@@ -54,6 +54,18 @@ pub fn closed(id: u64) {
     end(MASTERS.with_borrow_mut(|m| m.closed(id)));
 }
 
+/// The process of a tab ended, the tab stays: a master that no other tab
+/// uses ends.
+pub fn idle(id: u64) {
+    end(MASTERS.with_borrow_mut(|m| m.idle(id)));
+}
+
+/// The tab starts its process again. Like a new tab it waits for a master
+/// that is ending (`wait_until_idle`).
+pub fn resumed(id: u64) {
+    MASTERS.with_borrow_mut(|m| m.resumed(id));
+}
+
 /// A master that is about to end would take a new tab with it.
 pub async fn wait_until_idle() {
     while BUSY.get() > 0 || SHUTTING_DOWN.get() {

@@ -1778,6 +1778,11 @@ impl MainWindow {
                 term.feed(format!("\r\n{notice}").as_bytes());
             }
         }
+        // Its connection was let go when the process ended; from here on it
+        // is held again.
+        if let Some(id) = session.master {
+            ssh_masters::resumed(id);
+        }
         let (term, command) = (term.clone(), command.clone());
         let (weak, session) = (Rc::downgrade(self), Rc::downgrade(session));
         glib::spawn_future_local(async move {
@@ -1816,6 +1821,11 @@ impl MainWindow {
                     this.set_connected(master, session.connected.get().map(|_| false));
                 }
                 this.check_connections();
+                // Its connection may be a new one, which takes a login:
+                // asked again soon, as for a new tab.
+                if let Some(master) = session.master.filter(|_| session.connected.get().is_some()) {
+                    this.check_until_up(master);
+                }
             }
         });
     }
@@ -3295,6 +3305,12 @@ impl MainWindow {
                 if let Some(session) = session.upgrade() {
                     session.running.set(false);
                     explain_way(&session);
+                    // The shared connection ends unless a tab still runs on
+                    // it: the next login is a whole one, with what the
+                    // server says before it (GitHub issue 5).
+                    if let Some(id) = session.master {
+                        ssh_masters::idle(id);
+                    }
                 }
                 if let Some(window) = window.upgrade() {
                     // Goes through an action to avoid a strong reference here.
@@ -6452,19 +6468,41 @@ mod tests {
                 term.send(b"\x04");
                 until("end", || view.reconnect_offered()).await;
                 assert!(window.sessions.running_aliases().is_empty());
+                // No other tab runs on its connection, so that ends too, at
+                // once: the next login is a whole one (GitHub issue 5).
+                let start = Instant::now();
+                until("master ends", || control_sockets(false).is_empty()).await;
+                assert!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "not by ControlPersist"
+                );
                 let before = text().matches("ready").count();
                 view.press_reconnect();
                 until("again", || text().matches("ready").count() > before).await;
                 assert!(!view.reconnect_offered());
-                assert_eq!(window.sessions.running_aliases(), ["reports"]);
+                assert_eq!(control_sockets(false).len(), 1);
+                // A new connection: its dot comes with the next check.
+                until("row dot", || {
+                    window.sessions.running_aliases() == ["reports"]
+                })
+                .await;
                 assert_eq!(window.tabs.n_pages(), 2);
                 until("dot", || {
                     window.status_details.label().contains("shared connection")
                 })
                 .await;
                 // It is a session like the first one: it takes input and ends.
+                // A second tab runs on the same connection and keeps it.
+                let second = open_shared(&window, "reports").await;
+                assert_eq!(control_sockets(false).len(), 1);
                 term.send(b"\x04");
                 until("end", || view.reconnect_offered()).await;
+                glib::timeout_future(Duration::from_millis(500)).await;
+                assert_eq!(control_sockets(false).len(), 1);
+                let text = platform::select_text(&shown(&second));
+                assert!(!text.contains("Process ended"), "{text}");
+                close_tab(&window, &second);
+                until("closed", || control_sockets(false).is_empty()).await;
                 flag.set(true);
                 window.window.close();
             });

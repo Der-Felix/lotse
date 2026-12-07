@@ -41,8 +41,9 @@ becomes the master and moves to the background; later tabs to the same host
 reuse it. Lotse adds no other options (decision 36). Which master a tab uses is
 found with `ssh -G` (`src/platform/linux/ssh.rs`, `control_path`) and tracked in
 `core/src/masters.rs` and `src/ssh_masters.rs`. Masters are ended with
-`ssh -O exit` when their last tab closes, at the end of the program and at the
-next start after a crash (decisions 93 to 96). A lock file in the control
+`ssh -O exit` when no tab runs on them any more (their last tab closes, or
+its session ends and the tab stays, decision 315), at the end of the program
+and at the next start after a crash (decisions 93 to 96). A lock file in the control
 directory, with open file description locks, tells whether another instance is
 running; only an instance that is alone ends masters.
 

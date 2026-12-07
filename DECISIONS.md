@@ -4355,3 +4355,25 @@ Each entry: decision, alternatives, reason.
     - Only for SSH sessions. RDP and the others have their user in the
       profile, with its password in the keyring.
 
+315. **A master ends when no tab runs on it (GitHub issue 5).**
+    - The report: the message that the server shows before the login
+      (sshd `Banner`, often /etc/issue.net) came only now and then. ssh
+      shows it only at a real login. A second tab on the same master logs
+      in on the connection that stands and gets none; that stays so, it is
+      what ControlMaster is. But a master also stood after the sessions of
+      all its tabs had ended, until the last tab was closed, so connecting
+      again in such a tab showed no message either.
+    - Now a tab whose process ended lets go of its master
+      (`Masters::idle`); the master ends at once when no other tab, and no
+      carrier of tunnels, uses it. Connecting again in the tab holds the
+      path again (`resumed`) before it waits for a master that is ending,
+      as a new tab does, and asks every quarter second until the new
+      connection stands, for the dot.
+    - The price: the file browser of the ended tab, and the automatic
+      tunnels of the session, end with the master, not with the tab. Both
+      need a running session to be of use; tunnels without a tab are held
+      by their carrier and stay.
+    - Left as it is: the message of a second tab beside the first. Showing
+      the first tab's message again would mean reading it out of that
+      terminal, and it is not known which lines were the banner.
+
