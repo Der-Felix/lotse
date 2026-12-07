@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.4.0</span>
+  <span class="version">1.4.1</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -596,7 +596,9 @@ Only what is known for sure is read:</p>
   match one, so folders get none.</li>
 <li>Every other line of such a section is a session:
   <code>Name= #symbol#fields#terminal#number#comment#-1</code>, the fields divided by
-  <code>%</code>. Field 0 is the type: <code>0</code> SSH, <code>4</code> RDP. Other types are left out.</li>
+  <code>%</code>. Field 0 is the type: <code>0</code> SSH, <code>4</code> RDP. Other types are left out.
+  Some lines have <code>;  logout</code> between <code>=</code> and the first <code>#</code>; it is skipped.
+  A line with any other text there is left out.</li>
 <li>SSH: field 1 host, 2 port, 3 user, 7 command at the start, 8/9/10 the jump
   hosts with their ports and users, several divided by <code>__PIPE__</code>. They
   become <code>ProxyJump</code> in the same order, <code>user@host:port</code> each.</li>

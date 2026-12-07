@@ -4,19 +4,19 @@ Hash: SHA512
 Architectures: amd64
 Codename: trixie
 Components: main
-Date: Fri, 04 Dec 2026 22:41:22 +0000
+Date: Mon, 07 Dec 2026 15:01:41 +0000
 Description: Lotse for Debian trixie
 Label: Lotse
 Origin: Lotse
 Suite: trixie
 SHA256:
- 0774946aef1a715282e29820ff52f874a56cda7295aaffb056655a540e8ac7b0             1947 main/binary-amd64/Packages
- 828c28c97f2b2d9461bf2484991a4d9ecc46e929e4eabd89785ebd0900680994             1124 main/binary-amd64/Packages.gz
- a002bf62ee7df8602f30fb1195cc6021128c87679bf6051b5eb9c0372a282202             1220 main/binary-amd64/Packages.xz
+ c7d4c8859ef7375f282b6b7c71cebb9e2a4046bb690b91f14fa0199bcb951fd5             3894 main/binary-amd64/Packages
+ 9a5d8e16b7d168352e85ddaaef94ec0d32f0b7157ef95eecca84b6ba259fabcf             1355 main/binary-amd64/Packages.gz
+ c25c37941410c1a9c26bab73c9a8b9894c6a6d237a4d472400980beba555a605             1416 main/binary-amd64/Packages.xz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQS++H3nEP0a0gfj58JxFiKOTWBx/AUCaxNBlwAKCRBxFiKOTWBx
-/KijAPsHVDg9T4Cbg5YhQeZZ0PDI1WwukgVUSsUnuo0gDjk0ZwEApRGQPiX2n0F3
-CXzy9eb2CAl2U09NUkn/4d1ozw8c+Q4=
-=QeU9
+iHUEARYKAB0WIQS++H3nEP0a0gfj58JxFiKOTWBx/AUCaxbKVgAKCRBxFiKOTWBx
+/PKtAQDw4xAbria9v9ifCzXRz2oqebFFwhSV5gPdOgLnmui7dgD+IaVAUrxyZunB
+FkC4s6uwPSAab9IXK+ApPmdMsNKjhgc=
+=HbYS
 -----END PGP SIGNATURE-----

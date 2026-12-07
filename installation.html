@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.4.0</span>
+  <span class="version">1.4.1</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -95,7 +95,7 @@ in step 1 above, check and install:</p>
 <pre><code>gpg --dearmor &lt; /etc/apt/keyrings/lotse-archive-keyring.asc &gt; lotse-key.gpg
 gpgv --keyring ./lotse-key.gpg SHA256SUMS.asc SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-sudo apt install ./lotse_1.4.0-1_amd64.deb
+sudo apt install ./lotse_1.4.1-1_amd64.deb
 </code></pre>
 <p>A package installed this way is not updated by apt; use the repository for
 that.</p>
