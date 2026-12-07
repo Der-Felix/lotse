@@ -2,6 +2,20 @@
 
 # Status
 
+## Release preparation of 1.4.1
+
+GitHub issues 1 to 3: the MobaXterm import reads lines with `;  logout`,
+the session dialog follows the height of its tab (DECISIONS 311), a click
+beside a dialog closes it (310). Found while preparing: a failed login to
+an SSH gateway lost its reason once its terminal had been shown (312), and
+a test of cancelled transfers needed a longer run on a slower machine
+(313).
+
+Tested in Debian 13 under WSL 2 on Windows, Xvfb, no graphics card, with
+`fonts-noto-core` and `GSK_RENDERER=cairo`. Not checked: the changed
+dialogs on a real screen, Wayland, and the release itself (signing and
+publishing come from the maintainer).
+
 ## Release preparation of 1.4.0
 
 The version stays 1.4.0, as nothing is published yet. Licence: an SPDX
