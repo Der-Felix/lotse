@@ -145,8 +145,8 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
         return Err(gettext("The session has no name."));
     }
     let parts: Vec<&str> = value.trim_start().split('#').collect();
-    // "", symbol, fields, terminal, number, comment ..., "-1"
-    if parts.len() < 7 || !parts[0].is_empty() {
+    // "" or ";  logout", symbol, fields, terminal, number, comment ..., "-1"
+    if parts.len() < 7 || !(parts[0].is_empty() || is_logout(parts[0])) {
         return Err(gettext("The line is cut off or cannot be read."));
     }
     let fields: Vec<&str> = parts[2].split('%').collect();
@@ -240,6 +240,13 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
     }
     candidate.session = session;
     Ok(candidate)
+}
+
+/// `;  logout`, which MobaXterm writes before the symbol of some sessions.
+/// It says nothing that Lotse keeps; any other text there is not known.
+fn is_logout(text: &str) -> bool {
+    text.strip_prefix(';')
+        .is_some_and(|rest| rest.trim() == "logout")
 }
 
 /// The jump hosts as ProxyJump, in the same order: `[user@]host[:port]`,
@@ -1386,6 +1393,34 @@ mod tests {
             "{:?}",
             parsed.skipped
         );
+    }
+
+    /// The two lines of GitHub issue 1, with made-up names: one with
+    /// `;  logout` and two gateway stations, one without a gateway.
+    #[test]
+    fn a_line_with_logout_before_the_symbol_is_read() {
+        let terminal = "#MobaFont%10%0%0%0%15#0# #-1";
+        let text = format!(
+            "[Bookmarks]\r\nSubRep=\r\n\
+             desk=;  logout#91#4%desk.example.org%3389%me@example.org%0%0%0%0%-1%0%0%-1%%j1.example.org__PIPE__j2.example.org%22__PIPE__22%alice__PIPE__bob%0%0%__PIPE__%-1{terminal}\r\n\
+             lab.example.org (me@example.org)=#91#4%lab.example.org%3389%me@example.org%0%0%0%0%-1%0%0%-1%%%22%%0%0%%-1{terminal}\r\n"
+        );
+        let parsed = parse(text.as_bytes());
+        assert!(parsed.skipped.is_empty(), "{:?}", parsed.skipped);
+        assert_eq!(parsed.sessions[0].session.name, "desk");
+        assert_eq!(parsed.sessions[0].session.host, "desk.example.org");
+        assert_eq!(
+            parsed.sessions[0].session.gateway,
+            ["alice@j1.example.org:22", "bob@j2.example.org:22"]
+        );
+        assert_eq!(parsed.sessions[1].session.host, "lab.example.org");
+        assert!(parsed.sessions[1].session.gateway.is_empty());
+        // Other text there is still not read.
+        for before in [";  reboot", "logout", ";"] {
+            let line = format!("[Bookmarks]\nx={before}#91#4%a%1%u{terminal}\n");
+            let parsed = parse(line.as_bytes());
+            assert!(parsed.sessions.is_empty(), "{before}");
+        }
     }
 
     #[test]

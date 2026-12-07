@@ -8,6 +8,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
+## [Unreleased]
+
+### Fixed
+- Import from MobaXterm: sessions with `;  logout` before their settings are
+  no longer left out as unreadable.
+
 ## [1.4.0] - 2026-12-04
 
 Tunnels without a terminal tab, help in the program, and guides.

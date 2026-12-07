@@ -529,6 +529,8 @@ Only what is known for sure is read:
 - Every other line of such a section is a session:
   `Name= #symbol#fields#terminal#number#comment#-1`, the fields divided by
   `%`. Field 0 is the type: `0` SSH, `4` RDP. Other types are left out.
+  Some lines have `;  logout` between `=` and the first `#`; it is skipped.
+  A line with any other text there is left out.
 - SSH: field 1 host, 2 port, 3 user, 7 command at the start, 8/9/10 the jump
   hosts with their ports and users, several divided by `__PIPE__`. They
   become `ProxyJump` in the same order, `user@host:port` each.
