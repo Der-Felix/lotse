@@ -21,6 +21,8 @@ published; none of them was uploaded.
 ### Fixed
 - Import from MobaXterm: sessions with `;  logout` before their settings are
   no longer left out as unreadable.
+- A failed login to an SSH gateway names the reason again when it took long
+  enough for its terminal to be shown, instead of ending after "failed:".
 
 ## [1.4.0] - 2026-12-04
 

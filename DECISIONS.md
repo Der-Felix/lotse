@@ -4316,3 +4316,18 @@ Each entry: decision, alternatives, reason.
       the natural width too, so an `AdwClamp` holds the 860 px. The view
       stack of the tabs is not homogeneous in height, and the scrolled
       window passes the natural height on; in a low window it still scrolls.
+
+312. **The login to an SSH gateway is not read from a recording.**
+    - The login terminal is 80 columns wide while it is not shown. A login
+      that has not ended after the second check is shown, and takes the
+      width of the window. `take_output` hands out nothing that was written
+      before the width changed (meant for session logs, where lines must
+      not come twice), so the reason of a failed login was lost and the
+      message ended after "failed:". Found by
+      `sshd_chain_wrong_ways_name_the_station`, which failed on a slower
+      machine at the third station.
+    - Read with `since_start` instead, as for the stations of an SSH tab.
+    - Left as it is: a station name long enough to wrap in the notice at 80
+      columns would move the output up when the terminal widens, and its
+      first lines would be left out. What names the reason is at the end.
+

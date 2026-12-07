@@ -7,6 +7,8 @@ lotse (1.4.1-1) trixie; urgency=medium
       something in it was changed; questions stay until answered.
     - Import from MobaXterm: sessions with ";  logout" before their settings
       are no longer left out as unreadable.
+    - A failed login to an SSH gateway names the reason again when it took
+      long enough for its terminal to be shown.
 
  -- Felix <212129953+Der-Felix@users.noreply.github.com>  Mon, 07 Dec 2026 14:20:00 +0100
 

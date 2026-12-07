@@ -2108,12 +2108,11 @@ impl MainWindow {
                     let notice = lotse_core::chain::notice(link.gateway.stations(), &link.target());
                     let fed = Instant::now();
                     term.feed(notice.as_bytes());
-                    // Recorded from below the notice, once it is shown.
+                    // ssh writes from below the notice, once it is shown.
                     login.shown_since(fed, NOTICE_TIME).await;
                     if link.is_closed() {
                         return;
                     }
-                    term.start_output();
                     let ended = login.ended.clone();
                     term.connect_ended(Box::new(move || ended.set(true)));
                     let ended = login.ended.clone();
@@ -2150,7 +2149,10 @@ impl MainWindow {
                     return;
                 }
                 if ended {
-                    let said = login.term.take_output(true).unwrap_or_default();
+                    // Not a recording of the output: that gives up what it
+                    // has when the width changes, and a login that takes
+                    // a while is shown, which widens its terminal.
+                    let said = login.term.since_start(usize::MAX);
                     link.forget_login();
                     let later = link.gateway.stations()[1..].to_vec();
                     let levels = gateway_link::log_levels(later).await;
