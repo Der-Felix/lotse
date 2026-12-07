@@ -10,6 +10,8 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-07
+
 ### Changed
 - The session dialog is as high as the tab in front needs, without an empty
   area below its fields.

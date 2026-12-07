@@ -1,3 +1,15 @@
+lotse (1.4.1-1) trixie; urgency=medium
+
+  * New upstream version 1.4.1.
+    - The session dialog is as high as the tab in front needs, without an
+      empty area below its fields.
+    - A click beside a dialog closes it. A dialog with input stays open once
+      something in it was changed; questions stay until answered.
+    - Import from MobaXterm: sessions with ";  logout" before their settings
+      are no longer left out as unreadable.
+
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Mon, 07 Dec 2026 14:20:00 +0100
+
 lotse (1.4.0-1) trixie; urgency=medium
 
   * New upstream version 1.4.0.

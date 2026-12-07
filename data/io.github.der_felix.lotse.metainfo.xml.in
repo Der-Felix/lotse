@@ -55,6 +55,16 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.4.1" date="2026-12-07">
+      <description>
+        <p>Dialogs and the MobaXterm import:</p>
+        <ul>
+          <li>The session dialog is as high as the tab in front needs</li>
+          <li>A click beside a dialog closes it, unless something in it was changed</li>
+          <li>Sessions from MobaXterm with "logout" before their settings are imported</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-12-04">
       <description>
         <p>Tunnels and help in the program:</p>
