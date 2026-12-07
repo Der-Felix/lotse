@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.4.1</span>
+  <span class="version">1.4.2</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -216,7 +216,10 @@ line.</p>
 <h2 id="configlotsesessionstoml">~/.config/lotse/sessions.toml</h2>
 <p>Puts hosts into folders and marks favorites. A host is the alias of a <code>Host</code>
 block of your ssh configuration, or the name of an RDP profile. If both exist
-under one name, the ssh host is meant; <code>rdp:NAME</code> means the profile.</p>
+under one name, the ssh host is meant; <code>rdp:NAME</code> means the profile.
+The names of one <code>Host</code> line, as in <code>Host db.example.org db</code>, are one
+session in the tree, shown by the first name; any of them
+means it here, and it is listed once in a folder.</p>
 <pre><code>favorites = ["web1", "rdp:Office PC"]
 
 [[folder]]
@@ -248,7 +251,9 @@ terminal-font = "Hack 12"
 terminal-colors = "solarized-dark"
 record-to = "~/recordings"
 </code></pre>
-<p>A name that is no host of the configuration is reported with its line. A
+<p>A name that is no host of the configuration is reported with its line. An
+entry under a further name of a <code>Host</code> line counts for its session while
+there is none under the first name; Lotse writes it under the first name. A
 session made in Lotse says these things in its own file; an entry here for
 it is ignored.</p>
 <p>Lotse writes this file when you make, rename or delete a folder in the tree,
