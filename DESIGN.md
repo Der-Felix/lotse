@@ -256,6 +256,12 @@ MobaXterm.
 - Bottom, centered: "OK" and "Cancel", each with symbol and text.
 - Without a host "OK" is insensitive and the host field is marked.
 
+## Click beside a dialog
+- It closes the dialog, as Escape does: keyboard shortcuts, about, terminal
+  settings and the list of tunnels always; the session dialog, the tunnel
+  editor, import and export only while nothing was changed by hand.
+- Questions (alert dialogs) are only answered by their buttons or Escape.
+
 ## Import and export
 - Import: a file is chosen first, then a dialog shows one row per session:
   check box, name in bold, below it "type · host · folder" and notes in a

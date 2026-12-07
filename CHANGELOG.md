@@ -10,6 +10,10 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Changed
+- A click beside a dialog closes it. A dialog with input stays open once
+  something in it was changed; questions stay until answered.
+
 ### Fixed
 - Import from MobaXterm: sessions with `;  logout` before their settings are
   no longer left out as unreadable.

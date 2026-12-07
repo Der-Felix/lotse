@@ -1045,6 +1045,13 @@ impl NewSessionDialog {
             .build();
         view.set_content(Some(&scrolled));
         this.dialog.set_child(Some(&view));
+        // What would be saved, too: jump hosts, forwardings and the own
+        // font are no fields.
+        let weak = Rc::downgrade(&this);
+        widgets::close_beside_unchanged(&this.dialog, move || {
+            let input = weak.upgrade().map(|this| this.input());
+            format!("{input:?}")
+        });
         this.dialog.set_default_widget(Some(&this.save));
         this.dialog.set_focus(Some(&this.host));
         // The check box names the field of the user.

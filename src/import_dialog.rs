@@ -186,6 +186,7 @@ impl ImportDialog {
             .content_height(560)
             .child(&view)
             .build();
+        crate::widgets::close_beside_unchanged(&dialog, String::new);
         let this = Rc::new(Self {
             dialog,
             parsed,

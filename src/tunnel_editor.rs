@@ -477,6 +477,7 @@ impl TunnelEditor {
         view.add_bottom_bar(&buttons);
         view.set_content(Some(&scroller));
         self.dialog.set_child(Some(&view));
+        crate::widgets::close_beside_unchanged(&self.dialog, String::new);
         self.dialog.set_default_widget(Some(&self.save));
         let dialog = self.dialog.downgrade();
         cancel.connect_clicked(move |_| {

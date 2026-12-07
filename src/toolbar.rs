@@ -522,15 +522,17 @@ pub fn shortcuts_dialog() -> adw::Dialog {
             .child(&content)
             .build(),
     ));
-    adw::Dialog::builder()
+    let dialog = adw::Dialog::builder()
         .title(gettext("Keyboard Shortcuts"))
         .content_width(460)
         .child(&view)
-        .build()
+        .build();
+    crate::widgets::close_beside(&dialog);
+    dialog
 }
 
 pub fn about_dialog() -> adw::AboutDialog {
-    adw::AboutDialog::builder()
+    let dialog = adw::AboutDialog::builder()
         .application_name("Lotse")
         .application_icon(crate::APP_ID)
         .version(env!("CARGO_PKG_VERSION"))
@@ -538,7 +540,9 @@ pub fn about_dialog() -> adw::AboutDialog {
             "Remote client for SSH with a file browser, SFTP, FTP, RDP, VNC, telnet and serial lines",
         ))
         .license_type(gtk::License::Gpl30)
-        .build()
+        .build();
+    crate::widgets::close_beside(&dialog);
+    dialog
 }
 
 /// Used by the tests and by nothing else: the menus, to check their actions.

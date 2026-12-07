@@ -95,6 +95,7 @@ impl TerminalSettings {
             .content_width(460)
             .child(&view)
             .build();
+        crate::widgets::close_beside(&dialog);
         let this = Rc::new(Self {
             dialog,
             colors,

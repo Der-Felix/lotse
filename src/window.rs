@@ -11957,6 +11957,145 @@ mod tests {
         settle(200);
     }
 
+    /// Run with: scripts/ui-test.sh. A click beside a dialog closes it, as
+    /// Escape does, but not once something in it was changed by hand.
+    #[test]
+    #[ignore = "needs a display"]
+    fn a_click_beside_a_dialog_closes_it_unless_it_was_changed() {
+        /// A click of the primary button on a point of the dialog.
+        fn click(dialog: &adw::Dialog, x: f64, y: f64) {
+            let controllers = dialog.observe_controllers();
+            let gesture = (0..controllers.n_items())
+                .filter_map(|i| controllers.item(i).and_downcast::<gtk::GestureClick>())
+                .find(|c| c.name().as_deref() == Some(crate::widgets::BESIDE))
+                .expect("gesture");
+            for signal in ["pressed", "released"] {
+                gesture.emit_by_name::<()>(signal, &[&1i32, &x, &y]);
+            }
+            settle(400);
+        }
+        let window = rdp_window();
+        settle(300);
+        let open = || window.window.visible_dialog();
+        let inside = |dialog: &adw::Dialog| {
+            let (x, y) = (dialog.width() / 2, dialog.height() / 2);
+            click(dialog, f64::from(x), f64::from(y));
+        };
+
+        // Untouched: a click inside keeps it, one beside closes it.
+        window.new_session();
+        settle(400);
+        let dialog = open().expect("new session");
+        assert_eq!(dialog.width(), window.window.width());
+        inside(&dialog);
+        assert!(open().is_some());
+        click(&dialog, 5.0, 5.0);
+        assert!(open().is_none());
+
+        // Changed after a click inside: it stays, until changed back.
+        window.new_session();
+        settle(400);
+        let dialog = open().expect("new session");
+        inside(&dialog);
+        let host = dialog.focus().and_downcast::<gtk::Text>().expect("host");
+        host.set_text("web.example.org");
+        click(&dialog, 5.0, 5.0);
+        assert!(open().is_some(), "the input was lost");
+        host.set_text("");
+        click(&dialog, 5.0, 5.0);
+        assert!(open().is_none());
+
+        // Another tab in front is no change.
+        window.new_session();
+        settle(400);
+        let dialog = open().expect("new session");
+        inside(&dialog);
+        let tabs = dialog
+            .child()
+            .and_then(|child| find_below::<adw::ViewStack>(&child))
+            .expect("tabs");
+        tabs.set_visible_child_name("advanced");
+        click(&dialog, 5.0, 5.0);
+        assert!(open().is_none());
+
+        // Jump hosts are no fields: one added, which empties its line again,
+        // and one removed both count.
+        let session = window.new_session();
+        settle(400);
+        let dialog = open().expect("new session");
+        let jumps = session.jump_list();
+        jumps.type_host("jump.example.org", "", "");
+        jumps.press_add();
+        click(&dialog, 5.0, 5.0);
+        assert!(open().is_some(), "the added jump host was lost");
+        session.close();
+        settle(200);
+        let with_jump = crate::store::NewSession {
+            name: "web1".into(),
+            host: "192.0.2.20".into(),
+            ssh: crate::store::SshOptions {
+                jump: "jump.example.org".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let target = crate::manage::Target::Ssh("web1".into());
+        let edit = NewSessionDialog::edit(target, &with_jump, |_| {});
+        edit.present(&window.window);
+        settle(400);
+        let dialog = open().expect("edit session");
+        // The third button of a station removes it.
+        edit.jump_list().press(0, 2);
+        click(&dialog, 5.0, 5.0);
+        assert!(open().is_some(), "the removed jump host came back");
+        edit.close();
+        settle(200);
+
+        // Untouched, the dialogs with input close too.
+        let target = crate::manage::Target::Ssh("web1".into());
+        let edit = NewSessionDialog::edit(target, &with_jump, |_| {});
+        edit.present(&window.window);
+        settle(600);
+        click(&open().expect("edit session"), 5.0, 5.0);
+        assert!(open().is_none(), "edit session");
+        let editor = crate::tunnel_editor::TunnelEditor::new(&window.ssh_sessions(), None, None);
+        editor.present(&window.window);
+        settle(600);
+        click(&open().expect("tunnel editor"), 5.0, 5.0);
+        assert!(open().is_none(), "tunnel editor");
+        window.export_sessions();
+        wait_until("export", || open().is_some());
+        settle(600);
+        click(&open().expect("export"), 5.0, 5.0);
+        assert!(open().is_none(), "export");
+
+        // A dialog without input closes whatever was done in it.
+        let shortcuts = crate::toolbar::shortcuts_dialog();
+        shortcuts.present(Some(&window.window));
+        settle(400);
+        inside(&shortcuts);
+        assert!(open().is_some());
+        click(&shortcuts, 5.0, 5.0);
+        assert!(open().is_none());
+        window.window.close();
+        settle(200);
+    }
+
+    /// The first widget of the type below one.
+    fn find_below<T: IsA<gtk::Widget>>(widget: &gtk::Widget) -> Option<T> {
+        if let Some(found) = widget.downcast_ref::<T>() {
+            return Some(found.clone());
+        }
+        let mut next = widget.first_child();
+        while let Some(child) = next {
+            if let Some(found) = find_below(&child) {
+                return Some(found);
+            }
+            next = child.next_sibling();
+        }
+        None
+    }
+
     /// Run with: scripts/ui-test.sh. The kinds are tiles, the rest is in tabs
     /// that only the kinds that need them show. What the tabs hold is stored,
     /// shown again for a change, and used by the tabs of the session.

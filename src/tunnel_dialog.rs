@@ -81,6 +81,8 @@ impl TunnelList {
             .visible(false)
             .build();
         let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        // Rows change what they do at once, and come as tunnels run.
+        root.add_css_class(crate::widgets::SAVED_AT_ONCE);
         root.append(&add);
         root.append(&empty);
         root.append(&list);
@@ -462,6 +464,7 @@ impl TunnelDialog {
             .content_height(480)
             .child(&view)
             .build();
+        crate::widgets::close_beside(&dialog);
         let this = Rc::new(Self { dialog, list });
         // The dialog lives as long as it is shown.
         let keep = RefCell::new(Some(this.clone()));

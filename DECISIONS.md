@@ -4282,3 +4282,24 @@ Each entry: decision, alternatives, reason.
       the place was found by the stack and the hang reproduced in 7 of 7
       runs at 1024 before. Not checked: a machine with a GPU or Wayland,
       where GTK may not give dmabufs at all.
+
+310. **A click beside a dialog closes it (GitHub issue 3).**
+    - libadwaita does this for bottom sheets only, so `widgets` adds a
+      gesture to each dialog. It calls `close()`, so `can-close` holds as
+      for Escape (import and export while they work).
+    - No input is lost by a stray click: a dialog with input keeps what its
+      fields held when it was shown and compares at the click. The session
+      dialog also compares what would be saved: jump hosts, gateway,
+      forwardings and the own font are no fields. Escape and "Cancel"
+      discard as before.
+    - The tunnel list inside the session dialog is saved at once and fills
+      as tunnels load, so it is left out (class `saved-at-once`).
+    - The state is taken at `map`, not in an idle after it: while a dialog
+      moved in, the idle did not run for 400 ms.
+    - Dialogs with input are always floating: as a bottom sheet libadwaita
+      would close them itself without asking the fields.
+    - Only a click of the primary button that begins and ends beside the
+      dialog counts. Alert dialogs get no gesture.
+    - Checked with real input (xdotool, X11) by hand; the test in the suite
+      emits the signals of the gesture. Not checked: Wayland, touch, and a
+      drop of text from another program.
