@@ -681,7 +681,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lotse"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "lotse-core"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "libc",
  "toml",

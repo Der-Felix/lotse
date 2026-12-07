@@ -2,6 +2,22 @@
 
 # Status
 
+## Release preparation of 1.4.2
+
+GitHub issues 4 to 6: the names of one Host line are one session
+(DECISIONS 316), a shared connection ends when no tab runs a session on it
+(315), and a session can be opened once as another user (314). A review
+of the three changes found that SFTP tabs would have lost their connection
+and that further names were still free as new session names; both are
+fixed and tested.
+
+Tested in Debian 13 under WSL 2 on Windows, Xvfb, no graphics card, with
+`fonts-noto-core` and `GSK_RENDERER=cairo`: 239 unit tests of the core,
+142 of 142 UI tests. Not checked: the new menu entry and dialog on a real
+screen, Wayland, a real server banner (the tests check that the master
+ends and a new one is made), and the release itself (signing and
+publishing come from the maintainer).
+
 ## Release preparation of 1.4.1
 
 GitHub issues 1 to 3: the MobaXterm import reads lines with `;  logout`,

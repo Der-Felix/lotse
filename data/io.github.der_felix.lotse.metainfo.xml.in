@@ -55,6 +55,16 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.4.2" date="2026-12-07">
+      <description>
+        <p>SSH sessions:</p>
+        <ul>
+          <li>Log in once as another user from the menu of a session</li>
+          <li>Connecting again logs in anew and shows the message of the server</li>
+          <li>The names of one Host line are one entry in the session tree</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.1" date="2026-12-07">
       <description>
         <p>Dialogs and the MobaXterm import:</p>

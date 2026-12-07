@@ -10,6 +10,8 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-07
+
 ### Added
 - "Log In as Another User…" in the menu of an SSH session opens it once
   with a user typed there; the session itself stays as it is.

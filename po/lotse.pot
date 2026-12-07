@@ -7,9 +7,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: lotse 1.4.1\n"
+"Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-07 21:20+0100\n"
+"POT-Creation-Date: 2026-12-07 23:29+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -226,7 +226,7 @@ msgstr ""
 msgid "Port"
 msgstr ""
 
-#: core/src/import.rs:76 core/src/ssh.rs:226 src/rdp/dialogs.rs:135
+#: core/src/import.rs:76 core/src/ssh.rs:234 src/rdp/dialogs.rs:135
 #: src/stations.rs:45 src/tree_actions.rs:134
 msgid "User"
 msgstr ""
@@ -275,9 +275,10 @@ msgstr ""
 msgid "Comment"
 msgstr ""
 
-#: core/src/import.rs:256 core/src/manage.rs:458 core/src/store.rs:454
-#: core/src/store.rs:490 core/src/store.rs:550 core/src/store.rs:571
-#: core/src/store.rs:582 core/src/store.rs:606 src/import_dialog.rs:413
+#: core/src/import.rs:256 core/src/manage.rs:475 core/src/store.rs:454
+#: core/src/store.rs:490 core/src/store.rs:550 core/src/store.rs:572
+#: core/src/store.rs:583 core/src/store.rs:607 core/src/store.rs:1314
+#: src/import_dialog.rs:413
 msgid "A session of this name exists already."
 msgstr ""
 
@@ -323,64 +324,64 @@ msgid ""
 "was removed meanwhile."
 msgstr ""
 
-#: core/src/manage.rs:95 core/src/manage.rs:761
+#: core/src/manage.rs:95 core/src/manage.rs:787
 msgid "This profile cannot be read; repair its file first."
 msgstr ""
 
-#: core/src/manage.rs:103 core/src/manage.rs:797
+#: core/src/manage.rs:103 core/src/manage.rs:823
 msgid "This session cannot be read; repair its file first."
 msgstr ""
 
-#: core/src/manage.rs:288
+#: core/src/manage.rs:305
 msgid ""
 "sessions.toml lists folders in a way that Lotse cannot change; use "
 "[[folder]] tables."
 msgstr ""
 
-#: core/src/manage.rs:504 core/src/manage.rs:979 core/src/store.rs:387
+#: core/src/manage.rs:530 core/src/manage.rs:1005 core/src/store.rs:387
 msgid "The input is not valid."
 msgstr ""
 
-#: core/src/manage.rs:517 src/new_session.rs:1772
+#: core/src/manage.rs:543 src/new_session.rs:1772
 msgid ""
 "A jump host cannot be set next to the ProxyCommand that was set by hand."
 msgstr ""
 
-#: core/src/manage.rs:573 core/src/manage.rs:645 core/src/store.rs:524
+#: core/src/manage.rs:599 core/src/manage.rs:671 core/src/store.rs:524
 msgid "The SSH gateway is not valid."
 msgstr ""
 
-#: core/src/manage.rs:722
+#: core/src/manage.rs:748
 msgid "The kind of a session cannot be changed."
 msgstr ""
 
-#: core/src/manage.rs:744
+#: core/src/manage.rs:770
 msgid ""
 "The session cannot be copied: its name is too long, or its file holds values "
 "that Lotse does not accept."
 msgstr ""
 
-#: core/src/manage.rs:770 core/src/manage.rs:800
+#: core/src/manage.rs:796 core/src/manage.rs:826
 msgid "{name} (copy)"
 msgstr ""
 
-#: core/src/manage.rs:771 core/src/manage.rs:801
+#: core/src/manage.rs:797 core/src/manage.rs:827
 msgid "{name} (copy {number})"
 msgstr ""
 
-#: core/src/manage.rs:833 src/new_session.rs:1768
+#: core/src/manage.rs:859 src/new_session.rs:1768
 msgid "The folder cannot be used."
 msgstr ""
 
-#: core/src/manage.rs:921
+#: core/src/manage.rs:947
 msgid "The file of this session holds further hosts. Delete it by hand."
 msgstr ""
 
-#: core/src/manage.rs:1146
+#: core/src/manage.rs:1187
 msgid "A folder of this name exists already."
 msgstr ""
 
-#: core/src/manage.rs:1173 src/helpers.rs:437
+#: core/src/manage.rs:1214 src/helpers.rs:437
 msgid "The folder does not exist."
 msgstr ""
 
@@ -542,31 +543,31 @@ msgstr ""
 msgid "Disk / {percent} %"
 msgstr ""
 
-#: core/src/sessions.rs:298 core/src/sessions.rs:316
+#: core/src/sessions.rs:301 core/src/sessions.rs:319
 msgid "favorites must be a list of names"
 msgstr ""
 
-#: core/src/sessions.rs:307 core/src/sessions.rs:369 core/src/sessions.rs:663
+#: core/src/sessions.rs:310 core/src/sessions.rs:378 core/src/sessions.rs:677
 msgid "unknown host {host}"
 msgstr ""
 
-#: core/src/sessions.rs:382 core/src/sessions.rs:390
+#: core/src/sessions.rs:396 core/src/sessions.rs:404
 msgid "ssh-host must hold a table for each host"
 msgstr ""
 
-#: core/src/sessions.rs:542
+#: core/src/sessions.rs:556
 msgid "further problems are not shown"
 msgstr ""
 
-#: core/src/sessions.rs:615
+#: core/src/sessions.rs:629
 msgid "\"folder\" must be a list of tables ([[folder]])"
 msgstr ""
 
-#: core/src/sessions.rs:624
+#: core/src/sessions.rs:638
 msgid "a folder has no name"
 msgstr ""
 
-#: core/src/sessions.rs:638 core/src/sessions.rs:650
+#: core/src/sessions.rs:652 core/src/sessions.rs:664
 msgid "hosts of folder {name} must be a list of names"
 msgstr ""
 
@@ -622,83 +623,83 @@ msgstr ""
 msgid "This is not a valid target. Expected user@host:port."
 msgstr ""
 
-#: core/src/ssh.rs:220
+#: core/src/ssh.rs:228
 msgid "as ssh decides"
 msgstr ""
 
-#: core/src/ssh.rs:225 src/tunnel_editor.rs:71
+#: core/src/ssh.rs:233 src/tunnel_editor.rs:71
 msgid "Target"
 msgstr ""
 
-#: core/src/ssh.rs:228
+#: core/src/ssh.rs:236
 msgid "File browser"
 msgstr ""
 
-#: core/src/ssh.rs:230
+#: core/src/ssh.rs:238
 msgid "on, over the shared connection"
 msgstr ""
 
-#: core/src/ssh.rs:232
+#: core/src/ssh.rs:240
 msgid "off, it needs a shared connection"
 msgstr ""
 
-#: core/src/ssh.rs:236
+#: core/src/ssh.rs:244
 msgid "Shared connection"
 msgstr ""
 
-#: core/src/ssh.rs:238
+#: core/src/ssh.rs:246
 msgid "used"
 msgstr ""
 
-#: core/src/ssh.rs:240
+#: core/src/ssh.rs:248
 msgid "not used"
 msgstr ""
 
-#: core/src/ssh.rs:244
+#: core/src/ssh.rs:252
 msgid "Jump hosts"
 msgstr ""
 
-#: core/src/ssh.rs:246
+#: core/src/ssh.rs:254
 msgid "unknown, ssh -G did not answer"
 msgstr ""
 
-#: core/src/ssh.rs:247
+#: core/src/ssh.rs:255
 msgid "none set"
 msgstr ""
 
-#: core/src/ssh.rs:252
+#: core/src/ssh.rs:260
 msgid "Lotse: SSH connection"
 msgstr ""
 
-#: core/src/ssh_config.rs:108
+#: core/src/ssh_config.rs:120
 msgid "too many nested Include levels"
 msgstr ""
 
-#: core/src/ssh_config.rs:112
+#: core/src/ssh_config.rs:124
 msgid "too many included files"
 msgstr ""
 
-#: core/src/ssh_config.rs:118
+#: core/src/ssh_config.rs:130
 msgid "the file includes itself"
 msgstr ""
 
-#: core/src/ssh_config.rs:134
+#: core/src/ssh_config.rs:146
 msgid "unterminated quote"
 msgstr ""
 
-#: core/src/ssh_config.rs:253
+#: core/src/ssh_config.rs:270
 msgid "unsupported Include path {path}"
 msgstr ""
 
-#: core/src/ssh_config.rs:262
+#: core/src/ssh_config.rs:279
 msgid "too many files to search for Include"
 msgstr ""
 
-#: core/src/ssh_config.rs:297 core/src/store.rs:764
+#: core/src/ssh_config.rs:314 core/src/store.rs:765
 msgid "not a regular file"
 msgstr ""
 
-#: core/src/ssh_config.rs:304
+#: core/src/ssh_config.rs:321
 msgid "the file is too large"
 msgstr ""
 
@@ -802,23 +803,23 @@ msgstr ""
 msgid "The file of this session was changed in a way that Lotse cannot edit."
 msgstr ""
 
-#: core/src/store.rs:585 core/src/store.rs:693
+#: core/src/store.rs:586 core/src/store.rs:694
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr ""
 
-#: core/src/store.rs:614 src/import_dialog.rs:472 src/window.rs:2220
+#: core/src/store.rs:615 src/import_dialog.rs:472 src/window.rs:2221
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr ""
 
-#: core/src/store.rs:686
+#: core/src/store.rs:687
 msgid "the path cannot be displayed"
 msgstr ""
 
-#: core/src/store.rs:726
+#: core/src/store.rs:727
 msgid "the file is read-only, linked or belongs to somebody else"
 msgstr ""
 
-#: core/src/store.rs:774
+#: core/src/store.rs:775
 msgid "the file has just been changed"
 msgstr ""
 
@@ -950,8 +951,8 @@ msgstr ""
 #: src/new_session.rs:473 src/new_session.rs:1367 src/new_session.rs:2198
 #: src/new_session.rs:2234 src/rdp/dialogs.rs:82 src/rdp/dialogs.rs:174
 #: src/tree_actions.rs:74 src/tree_actions.rs:391 src/tunnel_dialog.rs:391
-#: src/tunnel_editor.rs:292 src/window.rs:1638 src/window.rs:2300
-#: src/window.rs:2567
+#: src/tunnel_editor.rs:292 src/window.rs:1635 src/window.rs:2301
+#: src/window.rs:2568
 msgid "_Cancel"
 msgstr ""
 
@@ -981,7 +982,7 @@ msgstr ""
 msgid "_Yes"
 msgstr ""
 
-#: src/askpass.rs:554 src/new_session.rs:471 src/window.rs:2301
+#: src/askpass.rs:554 src/new_session.rs:471 src/window.rs:2302
 msgid "_OK"
 msgstr ""
 
@@ -992,9 +993,9 @@ msgstr ""
 #: src/carriers.rs:207 src/carriers.rs:231 src/carriers.rs:238
 #: src/carriers.rs:259 src/carriers.rs:340 src/carriers.rs:440
 #: src/export_dialog.rs:453 src/import_dialog.rs:275 src/opened.rs:218
-#: src/opened.rs:224 src/rdp/tab.rs:1133 src/rdp/tab.rs:1191 src/window.rs:1742
-#: src/window.rs:2066 src/window.rs:2324 src/window.rs:2403 src/window.rs:2863
-#: src/window.rs:3737
+#: src/opened.rs:224 src/rdp/tab.rs:1133 src/rdp/tab.rs:1191 src/window.rs:1739
+#: src/window.rs:2067 src/window.rs:2325 src/window.rs:2404 src/window.rs:2864
+#: src/window.rs:3746
 msgid "internal error"
 msgstr ""
 
@@ -1022,7 +1023,7 @@ msgstr ""
 msgid "Left out: {count}"
 msgstr ""
 
-#: src/export_dialog.rs:77 src/window.rs:2442
+#: src/export_dialog.rs:77 src/window.rs:2443
 msgid "Sessions exported: {count}"
 msgstr ""
 
@@ -1598,7 +1599,7 @@ msgstr ""
 msgid "A serial line of this computer"
 msgstr ""
 
-#: src/new_session.rs:94 src/sidebar.rs:939
+#: src/new_session.rs:94 src/sidebar.rs:947
 msgid "No symbol"
 msgstr ""
 
@@ -1923,7 +1924,7 @@ msgstr ""
 msgid "Terminal"
 msgstr ""
 
-#: src/new_session.rs:994 src/sidebar.rs:963
+#: src/new_session.rs:994 src/sidebar.rs:971
 msgid "Network"
 msgstr ""
 
@@ -2877,67 +2878,67 @@ msgstr ""
 msgid "Configuration problems (see tooltip)"
 msgstr ""
 
-#: src/sidebar.rs:627
+#: src/sidebar.rs:635
 msgid ""
 "No sessions yet, and no hosts in ~/.ssh/config. Create a session, or take "
 "yours over from MobaXterm."
 msgstr ""
 
-#: src/sidebar.rs:629
+#: src/sidebar.rs:637
 msgid ""
 "No sessions yet. Create one, take yours over from MobaXterm, or show the "
 "hosts of ~/.ssh/config."
 msgstr ""
 
-#: src/sidebar.rs:638
+#: src/sidebar.rs:646
 msgid "No matches."
 msgstr ""
 
-#: src/sidebar.rs:664
+#: src/sidebar.rs:672
 msgid "Favorites"
 msgstr ""
 
-#: src/sidebar.rs:671
+#: src/sidebar.rs:679
 msgid "User sessions"
 msgstr ""
 
-#: src/sidebar.rs:678
+#: src/sidebar.rs:686
 msgid "SSH configuration"
 msgstr ""
 
-#: src/sidebar.rs:959
+#: src/sidebar.rs:967
 msgid "Linux"
 msgstr ""
 
-#: src/sidebar.rs:960
+#: src/sidebar.rs:968
 msgid "Windows"
 msgstr ""
 
-#: src/sidebar.rs:961
+#: src/sidebar.rs:969
 msgid "Database"
 msgstr ""
 
-#: src/sidebar.rs:962
+#: src/sidebar.rs:970
 msgid "Web"
 msgstr ""
 
-#: src/sidebar.rs:964
+#: src/sidebar.rs:972
 msgid "Container"
 msgstr ""
 
-#: src/sidebar.rs:965
+#: src/sidebar.rs:973
 msgid "Star"
 msgstr ""
 
-#: src/sidebar.rs:997 src/tunnel_dialog.rs:197
+#: src/sidebar.rs:1005 src/tunnel_dialog.rs:197
 msgid "Running"
 msgstr ""
 
-#: src/sidebar.rs:1092
+#: src/sidebar.rs:1100
 msgid "Configured: {target}"
 msgstr ""
 
-#: src/sidebar.rs:1097
+#: src/sidebar.rs:1105
 msgid "Also named: {names}"
 msgstr ""
 
@@ -3539,7 +3540,7 @@ msgid ""
 "session to a host behind it, or the other way. Create one with “New Tunnel…”."
 msgstr ""
 
-#: src/tunnel_dialog.rs:127 src/window.rs:1155
+#: src/tunnel_dialog.rs:127 src/window.rs:1152
 msgid "Not used: {problem}"
 msgstr ""
 
@@ -3771,211 +3772,211 @@ msgstr ""
 msgid "user@host:port or rdp://host, then Enter"
 msgstr ""
 
-#: src/window.rs:1167
+#: src/window.rs:1164
 msgid "settings.toml is unusable and will not be changed: {reason}"
 msgstr ""
 
-#: src/window.rs:1255
+#: src/window.rs:1252
 msgid "The settings could not be saved: {reason}"
 msgstr ""
 
-#: src/window.rs:1325
+#: src/window.rs:1322
 msgid "There is no tab to show beside this one."
 msgstr ""
 
-#: src/window.rs:1534
+#: src/window.rs:1531
 msgid "MultiExec needs at least two terminal tabs."
 msgstr ""
 
-#: src/window.rs:1580
+#: src/window.rs:1577
 msgid "MultiExec was stopped: one of its terminals has ended."
 msgstr ""
 
-#: src/window.rs:1624
+#: src/window.rs:1621
 msgid "Paste text with line breaks?"
 msgstr ""
 
-#: src/window.rs:1626
+#: src/window.rs:1623
 msgid ""
 "Lines: {count}. A program in the terminal may run each of them as a command "
 "at once."
 msgstr ""
 
-#: src/window.rs:1631
+#: src/window.rs:1628
 msgid "MultiExec is on: the text goes to {count} terminals."
 msgstr ""
 
-#: src/window.rs:1639
+#: src/window.rs:1636
 msgid "_Paste"
 msgstr ""
 
-#: src/window.rs:1672
+#: src/window.rs:1669
 msgid "Record the Output"
 msgstr ""
 
-#: src/window.rs:1739
+#: src/window.rs:1736
 msgid "The output cannot be recorded: {reason}"
 msgstr ""
 
-#: src/window.rs:1816 src/window.rs:3371
+#: src/window.rs:1817 src/window.rs:3380
 msgid "Could not start the process:"
 msgstr ""
 
-#: src/window.rs:1911
+#: src/window.rs:1912
 msgid "The RDP profiles could not be read."
 msgstr ""
 
-#: src/window.rs:1946
+#: src/window.rs:1947
 msgid "The RDP profile {name} has an error and is not used."
 msgstr ""
 
-#: src/window.rs:2075
+#: src/window.rs:2076
 msgid "The SSH gateway needs a shared connection, which is not possible here."
 msgstr ""
 
-#: src/window.rs:2108
+#: src/window.rs:2109
 msgid ""
 "The connection to the SSH gateway {gateway} cannot be shared, which it needs."
 msgstr ""
 
-#: src/window.rs:2204
+#: src/window.rs:2205
 msgid "The SSH gateway {gateway} did not forward to {target}: {reason}"
 msgstr ""
 
-#: src/window.rs:2260
+#: src/window.rs:2261
 msgid "There is no session named “{name}”."
 msgstr ""
 
-#: src/window.rs:2279
+#: src/window.rs:2280
 msgid "Select a folder in the session tree first."
 msgstr ""
 
-#: src/window.rs:2283
+#: src/window.rs:2284
 msgid "Select a session in the session tree first."
 msgstr ""
 
-#: src/window.rs:2296
+#: src/window.rs:2297
 msgid "Symbol of the Folder"
 msgstr ""
 
-#: src/window.rs:2361
+#: src/window.rs:2362
 msgid "MobaXterm sessions"
 msgstr ""
 
-#: src/window.rs:2368
+#: src/window.rs:2369
 msgid "Sessions exported by Lotse"
 msgstr ""
 
-#: src/window.rs:2408
+#: src/window.rs:2409
 msgid "The file cannot be imported: {reason}"
 msgstr ""
 
-#: src/window.rs:2444
+#: src/window.rs:2445
 msgid "Sessions exported: {count}; left out: {names}"
 msgstr ""
 
-#: src/window.rs:2454
+#: src/window.rs:2455
 msgid "The sessions were not exported: {reason}"
 msgstr ""
 
-#: src/window.rs:2463
+#: src/window.rs:2464
 msgid "Exported without what belongs to this computer: {names}"
 msgstr ""
 
-#: src/window.rs:2547
+#: src/window.rs:2548
 msgid "The folder has no sessions."
 msgstr ""
 
-#: src/window.rs:2558
+#: src/window.rs:2559
 msgid "Open All Sessions?"
 msgstr ""
 
-#: src/window.rs:2561
+#: src/window.rs:2562
 msgid ""
 "The folder {folder} holds {count} sessions. Each opens in a tab of its own."
 msgstr ""
 
-#: src/window.rs:2568
+#: src/window.rs:2569
 msgid "_Open All"
 msgstr ""
 
-#: src/window.rs:2594
+#: src/window.rs:2595
 msgid "A serial line has no host to check."
 msgstr ""
 
-#: src/window.rs:2675
+#: src/window.rs:2676
 msgid "A copy of the file was made first: {file}"
 msgstr ""
 
-#: src/window.rs:2872
+#: src/window.rs:2873
 msgid "The connection will not be shared: {reason}"
 msgstr ""
 
-#: src/window.rs:3003 src/window.rs:3034
+#: src/window.rs:3010 src/window.rs:3041
 msgid "Tunnel not started: {tunnel}: {reason}"
 msgstr ""
 
-#: src/window.rs:3133
+#: src/window.rs:3140
 msgid "Local"
 msgstr ""
 
-#: src/window.rs:3339
+#: src/window.rs:3348
 msgid "Process ended. Close the tab to dismiss it."
 msgstr ""
 
-#: src/window.rs:3544
+#: src/window.rs:3553
 msgid "Test pattern"
 msgstr ""
 
-#: src/window.rs:3792
+#: src/window.rs:3801
 msgid "Connected {time}"
 msgstr ""
 
-#: src/window.rs:3866
+#: src/window.rs:3875
 msgid "Server load not available"
 msgstr ""
 
-#: src/window.rs:3881
+#: src/window.rs:3890
 msgid "The server sent nothing that Lotse understands: it reads /proc and df."
 msgstr ""
 
-#: src/window.rs:3959
+#: src/window.rs:3968
 msgid "Through {way}"
 msgstr ""
 
-#: src/window.rs:3970
+#: src/window.rs:3979
 msgid "FTP · not encrypted"
 msgstr ""
 
-#: src/window.rs:3982
+#: src/window.rs:3991
 msgid "SSH · shared connection"
 msgstr ""
 
-#: src/window.rs:3983
+#: src/window.rs:3992
 msgid "SSH · ControlMaster gone"
 msgstr ""
 
-#: src/window.rs:3984
+#: src/window.rs:3993
 msgid "SSH · ControlMaster starting"
 msgstr ""
 
-#: src/window.rs:3985
+#: src/window.rs:3994
 msgid "SSH · not shared"
 msgstr ""
 
-#: src/window.rs:4002
+#: src/window.rs:4011
 msgid "Tunnels: {count}"
 msgstr ""
 
-#: src/window.rs:4011
+#: src/window.rs:4020
 msgid "SFTP follows: {path}"
 msgstr ""
 
-#: src/window.rs:4033
+#: src/window.rs:4042
 msgid "Open sessions: {count}"
 msgstr ""
 
-#: src/window.rs:4171
+#: src/window.rs:4180
 msgid "User {user}"
 msgstr ""
 
@@ -4057,189 +4058,205 @@ msgid "port forwarding"
 msgstr ""
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:60
-msgid "Dialogs and the MobaXterm import:"
+msgid "SSH sessions:"
 msgstr ""
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:62
-msgid "The session dialog is as high as the tab in front needs"
+msgid "Log in once as another user from the menu of a session"
 msgstr ""
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:63
-msgid "A click beside a dialog closes it, unless something in it was changed"
+msgid "Connecting again logs in anew and shows the message of the server"
 msgstr ""
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:64
+msgid "The names of one Host line are one entry in the session tree"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:70
+msgid "Dialogs and the MobaXterm import:"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:72
+msgid "The session dialog is as high as the tab in front needs"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:73
+msgid "A click beside a dialog closes it, unless something in it was changed"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:74
 msgid ""
 "Sessions from MobaXterm with \"logout\" before their settings are imported"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:70
+#: data/io.github.der_felix.lotse.metainfo.xml.in:80
 msgid "Tunnels and help in the program:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:72
+#: data/io.github.der_felix.lotse.metainfo.xml.in:82
 msgid ""
 "Tunneling lists all saved tunnels with their state, to start, stop, edit and "
 "delete; a new tunnel is made in a dialog that draws its way"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:73
+#: data/io.github.der_felix.lotse.metainfo.xml.in:83
 msgid ""
 "Tunnels run without a terminal tab, can start with Lotse, and Lotse asks for "
 "their passwords and host keys in a dialog"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:74
+#: data/io.github.der_felix.lotse.metainfo.xml.in:84
 msgid ""
 "Documentation with F1, a \"?\" in every dialog, an \"i\" next to settings, "
 "and first steps in the empty session tree"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:75
+#: data/io.github.der_felix.lotse.metainfo.xml.in:85
 msgid ""
 "The documentation pages are installed with the package, with ten guides, "
 "troubleshooting and security"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:76
+#: data/io.github.der_felix.lotse.metainfo.xml.in:86
 msgid ""
 "A login to an SSH gateway is no longer reported as failed when the computer "
 "is busy"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:82
+#: data/io.github.der_felix.lotse.metainfo.xml.in:92
 msgid "Jump hosts, ~/.ssh/config and MobaXterm:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:84
+#: data/io.github.der_felix.lotse.metainfo.xml.in:94
 msgid ""
 "Several jump hosts as an ordered list, also for the SSH gateway of RDP and "
 "VNC; the way is shown, and an error names the station"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:85
+#: data/io.github.der_felix.lotse.metainfo.xml.in:95
 msgid ""
 "Hosts of ~/.ssh/config edited and deleted in the session dialog, only the "
 "changed options written, after a question and with a copy"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:86
+#: data/io.github.der_felix.lotse.metainfo.xml.in:96
 msgid ""
 "Export into a file of MobaXterm and as a page of HTML with links for "
 "MobaXterm; the import also reads MobaXterm's page"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:87
+#: data/io.github.der_felix.lotse.metainfo.xml.in:97
 msgid "Hosts of ~/.ssh/config go into the export"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:88
+#: data/io.github.der_felix.lotse.metainfo.xml.in:98
 msgid "A shared connection over jump hosts no longer ends with its first tab"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:94
+#: data/io.github.der_felix.lotse.metainfo.xml.in:104
 msgid "Corrections to the symbols and the file browser:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:96
+#: data/io.github.der_felix.lotse.metainfo.xml.in:106
 msgid ""
 "Lotse's symbols are its own and no longer depend on the icon theme of the "
 "desktop, so none is missing with the icon theme Breeze"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:97
+#: data/io.github.der_felix.lotse.metainfo.xml.in:107
 msgid "Colored symbols for folders, file types and links in the file browser"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:98
+#: data/io.github.der_felix.lotse.metainfo.xml.in:108
 msgid "Tools of the file browser evenly spaced, locked ones visibly dimmed"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:99
+#: data/io.github.der_felix.lotse.metainfo.xml.in:109
 msgid "Sizes shown short, such as \"2.2 K\" or \"35 M\""
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:105
+#: data/io.github.der_felix.lotse.metainfo.xml.in:115
 msgid "A new layout of the window, after the model of MobaXterm:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:107
+#: data/io.github.der_felix.lotse.metainfo.xml.in:117
 msgid ""
 "A title bar of its own and a toolbar with large colored symbols, or a "
 "compact one"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:108
+#: data/io.github.der_felix.lotse.metainfo.xml.in:118
 msgid ""
 "Vertical tabs for sessions, tools and files at the window edge, a sidebar "
 "that collapses, and quick connect above the session tree"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:109
+#: data/io.github.der_felix.lotse.metainfo.xml.in:119
 msgid ""
 "A file browser in the sidebar, with a path field, that opens files with the "
 "program of the desktop and can follow the terminal folder"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:110
+#: data/io.github.der_felix.lotse.metainfo.xml.in:120
 msgid ""
 "Delete, new file, rename and permissions on the server, each only after a "
 "question; uploads replace files through a temporary file"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:111
+#: data/io.github.der_felix.lotse.metainfo.xml.in:121
 msgid ""
 "A start page tab with only a house symbol, a clearly marked active tab and a "
 "notice in the terminal before an SSH connection starts"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:112
+#: data/io.github.der_felix.lotse.metainfo.xml.in:122
 msgid ""
 "A status bar with fields for host, user, time and tunnels, and the load of "
 "the server if switched on"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:113
+#: data/io.github.der_felix.lotse.metainfo.xml.in:123
 msgid "The session dialog in two columns at a fixed size"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:119
+#: data/io.github.der_felix.lotse.metainfo.xml.in:129
 msgid "A new surface, without new protocols:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:121
+#: data/io.github.der_felix.lotse.metainfo.xml.in:131
 msgid "A start page with quick connect and the sessions opened last"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:122
+#: data/io.github.der_felix.lotse.metainfo.xml.in:132
 msgid ""
 "A status bar for SSH tabs with the state of the shared connection and the "
 "tunnels"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:123
+#: data/io.github.der_felix.lotse.metainfo.xml.in:133
 msgid "Own symbols for the kinds of sessions, and one look for all lists"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:124
+#: data/io.github.der_felix.lotse.metainfo.xml.in:134
 msgid ""
 "The file browser of an SSH tab in the sidebar, two columns in SFTP and FTP "
 "tabs"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:125
+#: data/io.github.der_felix.lotse.metainfo.xml.in:135
 msgid "RDP and VNC through an SSH gateway"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:126
+#: data/io.github.der_felix.lotse.metainfo.xml.in:136
 msgid "Import of sessions from MobaXterm, export and import of Lotse sessions"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:127
+#: data/io.github.der_felix.lotse.metainfo.xml.in:137
 msgid "A comment for each session"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:133
+#: data/io.github.der_felix.lotse.metainfo.xml.in:143
 msgid ""
 "SSH, SFTP, RDP, VNC, telnet, serial lines, FTP and FTPS in one window, with "
 "a session tree, tunnels, MultiExec and helpers such as ping, port check and "
