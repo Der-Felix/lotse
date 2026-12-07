@@ -57,6 +57,8 @@ pub enum Request {
     OpenAll(Vec<String>),
     Ping(Host),
     CheckPort(Host),
+    /// Opens an SSH session, by its alias, once as another user.
+    LogInAs(String),
 }
 
 /// What is selected in the tree.
@@ -82,8 +84,9 @@ enum Clicked {
 /// Names of the actions and their texts, for a session and for a folder.
 /// The helpers come last, so that the first entries of the free area are
 /// the first ones of a folder.
-fn host_menu() -> [(&'static str, String); 6] {
+fn host_menu() -> [(&'static str, String); 7] {
     [
+        ("log-in-as", gettext("Log In as Another User…")),
         ("edit", gettext("Edit…")),
         ("duplicate", gettext("Duplicate")),
         ("move", gettext("Move to Folder…")),
@@ -486,6 +489,7 @@ impl Inner {
                         let enabled = match e.0 {
                             "move" => true,
                             "ping" | "check-port" => checkable,
+                            "log-in-as" => matches!(host.as_ref(), Host::Ssh(_)),
                             // A host of ~/.ssh/config as well (decision 291).
                             "edit" | "delete" => own || matches!(host.as_ref(), Host::Ssh(_)),
                             _ => own,
@@ -555,6 +559,10 @@ impl Inner {
             ("delete-folder", Clicked::Folder(path)) => Request::DeleteFolder(path),
             ("ping", Clicked::Host(host, _)) => Request::Ping(*host),
             ("check-port", Clicked::Host(host, _)) => Request::CheckPort(*host),
+            ("log-in-as", Clicked::Host(host, _)) => {
+                let Host::Ssh(ssh) = *host else { return };
+                Request::LogInAs(ssh.alias)
+            }
             ("open-all", Clicked::Folder(path)) => Request::OpenAll(path),
             _ => return,
         };

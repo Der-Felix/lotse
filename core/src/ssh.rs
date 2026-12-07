@@ -89,15 +89,6 @@ impl Target {
             Some(_) => return Err(TargetError::Invalid),
             None => None,
         };
-        // A leading "-" could be read as an option; shell metacharacters could
-        // reach a shell through a ProxyCommand with %h or %r.
-        let plain = |s: &str| {
-            !s.is_empty()
-                && !s.starts_with('-')
-                && !s.contains(|c: char| {
-                    c.is_whitespace() || c.is_control() || "'\"`$\\;&<>|(){}!*?#/".contains(c)
-                })
-        };
         if !plain(host) || host.contains(['[', ']']) || user.is_some_and(|u| !plain(u)) {
             return Err(TargetError::Invalid);
         }
@@ -107,6 +98,12 @@ impl Target {
             port,
             jump: None,
         })
+    }
+
+    /// A user to log in as, typed apart from the host: what `parse` would
+    /// take before the "@".
+    pub fn valid_user(user: &str) -> bool {
+        plain(user)
     }
 
     /// Short form for the tab title.
@@ -122,6 +119,17 @@ impl Target {
         }
         text
     }
+}
+
+/// A user or host part of a target. A leading "-" could be read as an
+/// option; shell metacharacters could reach a shell through a ProxyCommand
+/// with %h or %r.
+fn plain(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && !s.contains(|c: char| {
+            c.is_whitespace() || c.is_control() || "'\"`$\\;&<>|(){}!*?#/".contains(c)
+        })
 }
 
 /// Where ssh connects to, as its configuration says (`ssh -G`): for the
@@ -733,6 +741,16 @@ mod tests {
             "h/../x",
         ] {
             assert_eq!(Target::parse(text), Err(TargetError::Invalid), "{text}");
+        }
+    }
+
+    #[test]
+    fn users_typed_apart_from_the_host() {
+        for user in ["root", "admin@corp.example", "jürgen", "a.b_c-d"] {
+            assert!(Target::valid_user(user), "{user}");
+        }
+        for user in ["", "-oProxyCommand=x", "a b", "$(id)", "a;b", "a\nb", "a/b"] {
+            assert!(!Target::valid_user(user), "{user:?}");
         }
     }
 

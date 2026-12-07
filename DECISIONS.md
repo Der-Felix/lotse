@@ -4341,3 +4341,17 @@ Each entry: decision, alternatives, reason.
     - Now at least 40 points, then on until the new content was seen, 2000
       at most. No assertion changed.
 
+314. **Log in once as another user (GitHub issue 6).**
+    - The menu of an SSH session in the tree has "Log In as Another User…"
+      first. A question asks for the user and opens the session with
+      `ssh -l USER ALIAS`, as a typed `USER@ALIAS` would: the row gets its
+      dot, the session's automatic tunnels start, the start page notes it.
+      Nothing is written, neither to sessions.toml nor to ~/.ssh/config.
+    - Its own connection: the control path `%C` hashes the remote user, so
+      the tab shares no master with the tabs of the configured user.
+    - "Connect" stays off until the user is one that a typed target takes
+      (`Target::valid_user`): no leading "-", no blank, no characters that
+      a shell would read through a ProxyCommand with `%r`.
+    - Only for SSH sessions. RDP and the others have their user in the
+      profile, with its password in the keyring.
+

@@ -100,6 +100,55 @@ fn ask(
     dialog
 }
 
+/// Asks for the user to log in to `alias` as, for one tab (GitHub issue 6).
+/// `configured` is the user that the session logs in as otherwise; `open`
+/// gets a user that `crate::ssh::Target::valid_user` takes.
+pub fn ask_user(
+    parent: &impl IsA<gtk::Widget>,
+    alias: &str,
+    configured: Option<&str>,
+    open: impl Fn(String) + 'static,
+) -> adw::AlertDialog {
+    let heading = gettext("Log In to {name} as Another User").replace("{name}", &printable(alias));
+    let body = match configured {
+        Some(user) => gettext("For this tab only. The session itself still logs in as {user}.")
+            .replace("{user}", &printable(user)),
+        None => gettext("For this tab only. The session itself stays as it is."),
+    };
+    let answer = move |user: String| {
+        if crate::ssh::Target::valid_user(&user) {
+            open(user);
+        }
+    };
+    let dialog = ask(
+        parent,
+        &heading,
+        &body,
+        &gettext("_Connect"),
+        false,
+        Some(""),
+        answer,
+    );
+    let entry = dialog.extra_child().and_downcast::<gtk::Entry>();
+    if let Some(entry) = entry {
+        entry.set_placeholder_text(Some(&gettext("User")));
+        dialog.set_response_enabled("yes", false);
+        let weak = dialog.downgrade();
+        entry.connect_changed(move |entry| {
+            let valid = crate::ssh::Target::valid_user(entry.text().trim());
+            if let Some(dialog) = weak.upgrade() {
+                dialog.set_response_enabled("yes", valid);
+            }
+            if valid || entry.text().is_empty() {
+                entry.remove_css_class("error");
+            } else {
+                entry.add_css_class("error");
+            }
+        });
+    }
+    dialog
+}
+
 /// Does what was picked. Returns the question, if one is asked first.
 pub fn run(
     parent: &impl IsA<gtk::Widget>,
@@ -109,7 +158,9 @@ pub fn run(
     let hooks = hooks.clone();
     match request {
         // The window does these itself.
-        Request::OpenAll(_) | Request::Ping(_) | Request::CheckPort(_) => None,
+        Request::OpenAll(_) | Request::Ping(_) | Request::CheckPort(_) | Request::LogInAs(_) => {
+            None
+        }
         Request::Edit(host) => {
             let target = target_of(&host);
             glib::spawn_future_local(async move {

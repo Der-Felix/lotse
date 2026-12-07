@@ -2589,6 +2589,28 @@ impl MainWindow {
                 self.tree_question.set(Some(&question));
                 return;
             }
+            Request::LogInAs(alias) => {
+                let configured = self.sessions.user_of(&alias);
+                let weak = Rc::downgrade(self);
+                let host = alias.clone();
+                let open = move |user: String| {
+                    let Some(this) = weak.upgrade() else { return };
+                    // As a typed user@alias: the row and its tunnels are the
+                    // session's, the connection is one of its own (%C).
+                    let target = Target {
+                        user: Some(user),
+                        host: host.clone(),
+                        ..Target::default()
+                    };
+                    // The key of an SSH session is its alias.
+                    this.note_recent(host.clone());
+                    this.open_ssh(&target);
+                };
+                let question =
+                    tree_actions::ask_user(&self.window, &alias, configured.as_deref(), open);
+                self.tree_question.set(Some(&question));
+                return;
+            }
             other => other,
         };
         let weak = Rc::downgrade(self);
@@ -4311,6 +4333,29 @@ mod tests {
         let master = ["-o", "ControlMaster=auto", "-o", &path];
         assert_eq!(calls[0][..4], master);
         assert_eq!(calls[0][4..], ["-o", "ControlPersist=10", "--", "web1"]);
+
+        // From the menu of the row, once as another user (GitHub issue 6).
+        window.sessions.menu_of(Some("web1"));
+        window.sessions.pick("log-in-as");
+        let question = window.tree_question.upgrade().expect("question");
+        assert_eq!(
+            question.heading().as_deref(),
+            Some("Log In to web1 as Another User")
+        );
+        let entry = question.extra_child().and_downcast::<gtk::Entry>();
+        let entry = entry.expect("entry");
+        assert!(!question.is_response_enabled("yes"));
+        entry.set_text("-oProxyCommand=id");
+        assert!(!question.is_response_enabled("yes"));
+        entry.set_text("root");
+        assert!(question.is_response_enabled("yes"));
+        question.emit_by_name::<()>("response", &[&"yes"]);
+        question.force_close();
+        let calls = wait_for_calls(&log, 2);
+        assert_eq!(calls[1][..4], master);
+        assert_eq!(calls[1][6..], ["-l", "root", "--", "web1"]);
+        let page = window.tabs.selected_page().expect("page");
+        assert_eq!(page.title(), "root@web1");
     }
 
     #[test]
@@ -10580,6 +10625,7 @@ mod tests {
         assert_eq!(
             labels,
             [
+                "Log In as Another User\u{2026}",
                 "Edit\u{2026}",
                 "Duplicate",
                 "Move to Folder\u{2026}",
@@ -10589,7 +10635,10 @@ mod tests {
             ]
         );
         // Since 1.3 it can be edited and deleted as well (decision 291).
-        assert_eq!(enabled(Some("web1")), [true, false, true, true, true, true]);
+        assert_eq!(
+            enabled(Some("web1")),
+            [true, true, false, true, true, true, true]
+        );
         assert_eq!(enabled(Some("Databases 2")), [true; 5]);
         let labels: Vec<String> = menu(Some("Databases 2")).into_iter().map(|e| e.0).collect();
         assert_eq!(labels.last().map(String::as_str), Some("Open All Sessions"));
@@ -10655,7 +10704,7 @@ mod tests {
             assert!(saved.contains(line), "{line} not in {saved}");
         }
         assert!(!saved.contains("ForwardAgent"));
-        assert_eq!(enabled(Some("fresh")), [true; 6]);
+        assert_eq!(enabled(Some("fresh")), [true; 7]);
 
         // Editing shows what the file says, and what was added by hand stays.
         std::fs::write(file("fresh"), format!("{saved}    IPQoS throughput\n")).expect("write");
@@ -13023,7 +13072,8 @@ mod tests {
             .iter()
             .map(|e| e.1)
             .collect();
-        assert_eq!(line[4..], [false, false]);
+        // Only SSH sessions log in as another user.
+        assert_eq!((line[0], &line[5..]), (false, &[false, false][..]));
         window.sessions.menu_of(Some("Big 11"));
         window.sessions.pick("open-all");
         let question = window
