@@ -567,7 +567,9 @@ impl RdpTab {
             self.pressed.borrow_mut().remove(&keycode);
         }
         if !self.vnc.get() {
-            self.send(&ToWorker::Key { keycode, pressed });
+            if let Some(keycode) = crate::platform::rdp_keycode(keycode, pressed) {
+                self.send(&ToWorker::Key { keycode, pressed });
+            }
             return;
         }
         let keysym = keysym_to_send(&mut self.keysyms.borrow_mut(), keycode, keysym, pressed);
@@ -583,9 +585,12 @@ impl RdpTab {
                     keysym: *keysym,
                     pressed: false,
                 },
-                _ => ToWorker::Key {
-                    keycode,
-                    pressed: false,
+                _ => match crate::platform::rdp_keycode(keycode, false) {
+                    Some(keycode) => ToWorker::Key {
+                        keycode,
+                        pressed: false,
+                    },
+                    None => continue,
                 },
             };
             self.send_input(&message);

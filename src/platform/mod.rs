@@ -28,6 +28,7 @@ use lotse_core::ssh::Launcher;
 pub use system::i18n::bind_translations;
 pub use system::line::main as line_main;
 pub use system::process_gone;
+pub use system::rdp_keycode;
 pub use system::signals::watch_end_signals;
 // For the tests of the window, which run on Unix for now.
 #[cfg(all(test, unix))]

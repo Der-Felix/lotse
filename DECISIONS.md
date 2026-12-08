@@ -4608,3 +4608,20 @@ Each entry: decision, alternatives, reason.
      the password along, takes the pipe from the input and puts NUL there.
      Tests: the Linux ones, plus a real worker process (the test program
      started again) that gets a section and answers with one of its own.
+338. **RDP on Windows: sockets and keys.** FreeRDP leaves the start of
+     Windows sockets to its clients; without `WSAStartup` every name failed
+     to resolve ("The DNS host name was not found", also for 127.0.0.1).
+     The shim does it in FreeRDP's GlobalInit, on Windows only
+     (libvncclient does it itself). Keys go to the worker as XKB keycodes,
+     the place of the key, as GTK gives them on Linux; GTK on Windows gives
+     the virtual key instead, which follows the layout. The main process
+     turns it into the scancode (MapVirtualKeyW with the layout of GTK's
+     thread; the arrows and other keys that Windows does not mark as
+     extended are marked by their virtual key) and that into the XKB
+     keycode of the same place. Shift, Ctrl and Alt without a side are the
+     right one if it is down, and the release takes the side of the press.
+     Tested with FreeRDP's shadow server in WSL (NLA, a SAM file of a test
+     user): certificate dialog, login, picture in the size of the tab,
+     letters and digits typed into a terminal there, the worker ended with
+     Lotse. VNC was tested the same way with TigerVNC: login, pictures,
+     changes, keys up to AltGr and an umlaut, which reached the server.

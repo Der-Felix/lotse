@@ -726,6 +726,16 @@ static bool configure(rdpSettings* s, const lotse_params* p, bool h264)
 	       freerdp_settings_set_bool(s, FreeRDP_AudioCapture, FALSE);
 }
 
+#ifdef _WIN32
+/* Windows sockets must be started once in a process; FreeRDP leaves that to
+ * its clients, and without it every name fails to resolve. */
+static BOOL global_init(void)
+{
+	WSADATA data;
+	return WSAStartup(MAKEWORD(2, 2), &data) == 0;
+}
+#endif
+
 lotse_rdp* lotse_rdp_new(const lotse_params* params, const lotse_callbacks* callbacks)
 {
 	/* Errors only, and never to a file. */
@@ -739,6 +749,9 @@ lotse_rdp* lotse_rdp_new(const lotse_params* params, const lotse_callbacks* call
 	entry.Version = RDP_CLIENT_INTERFACE_VERSION;
 	entry.ContextSize = sizeof(shim_context);
 	entry.ClientNew = client_new;
+#ifdef _WIN32
+	entry.GlobalInit = global_init;
+#endif
 
 	lotse_rdp* rdp = calloc(1, sizeof(*rdp));
 	if (!rdp)
