@@ -825,7 +825,13 @@ pub mod tests {
         let held =
             std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).expect("bind");
         let said = port_problem(port, false).expect("in use");
-        assert!(said.contains("is in use by"), "{said}");
+        // Only Linux names the program so far.
+        let named = if cfg!(target_os = "linux") {
+            "is in use by"
+        } else {
+            "is in use"
+        };
+        assert!(said.contains(named), "{said}");
         drop(held);
     }
 

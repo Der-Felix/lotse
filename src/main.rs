@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Lotse: native remote client.
+// The helpers that tests of the window use go unused where those tests do
+// not run yet.
+#![cfg_attr(
+    all(test, not(unix)),
+    allow(dead_code, reason = "the tests of the window run on Unix for now")
+)]
 
 mod askpass;
 mod carriers;

@@ -9,17 +9,26 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as system;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as system;
+
+#[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("Lotse has no platform code for this system yet, see docs/PORTING.md");
+
+#[cfg(windows)]
+pub use windows::CREATE_NO_WINDOW;
 
 pub use lotse_core::platform::Account;
 use lotse_core::platform::{Passwords, Paths};
 use lotse_core::ssh::Launcher;
 pub use system::i18n::bind_translations;
 pub use system::line::main as line_main;
+pub use system::process_gone;
 pub use system::signals::watch_end_signals;
-// Every system provides it for the tests of the window.
-#[cfg(test)]
+// For the tests of the window, which run on Unix for now.
+#[cfg(all(test, unix))]
 pub use system::terminal::tests::{
     background, compose_text, font, press_key, select_text, terminal_has_focus, text, type_text,
     unselect,
@@ -27,7 +36,7 @@ pub use system::terminal::tests::{
 pub use system::terminal::{create_terminal, local_shell};
 
 pub fn paths() -> &'static dyn Paths {
-    &system::paths::LinuxPaths
+    &system::paths::SystemPaths
 }
 
 pub fn passwords() -> &'static dyn Passwords {

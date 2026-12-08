@@ -995,7 +995,9 @@ impl Client {
     }
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 pub mod tests {
     use super::*;
     use std::path::{Path, PathBuf};

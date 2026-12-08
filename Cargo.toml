@@ -43,6 +43,10 @@ lotse-core = { path = "core", features = ["test-support"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The same version that tokio and others pull in there already.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 vte4 = { version = "0.9", features = ["v0_78"] }
 

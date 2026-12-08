@@ -52,13 +52,13 @@ impl Client {
     /// Starts the command and greets the server on its input and output.
     pub async fn connect(argv: &[String]) -> Result<Self, Error> {
         let (program, args) = argv.split_first().ok_or(Error::Closed)?;
-        let mut child = tokio::process::Command::new(program)
+        let mut command = tokio::process::Command::new(program);
+        command
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // Signals of the terminal are meant for the program, not for this.
-            .process_group(0)
+            .stderr(Stdio::piped());
+        let mut child = crate::io::apart(&mut command)
             .spawn()
             .map_err(|e| Error::local(&e))?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
@@ -435,7 +435,9 @@ impl WriteAt for Handle {
     }
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, symlink};

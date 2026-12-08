@@ -173,7 +173,8 @@ fn copy(image: Image, map: &Mapping, width: u32, rect: Rect) {
     }
 }
 
-#[cfg(test)]
+// Shared memory for workers is not there on Windows yet.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

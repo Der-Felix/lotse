@@ -353,7 +353,13 @@ mod tests {
         };
         assert_eq!(names(folder()), ["folder", FOLDER]);
         let text = names(file_type("text/plain"));
-        assert_eq!(text.first().map(String::as_str), Some("text-plain"));
+        // GLib of Windows knows types by their file extension, not by MIME.
+        let first = if cfg!(windows) {
+            "text-x-generic"
+        } else {
+            "text-plain"
+        };
+        assert_eq!(text.first().map(String::as_str), Some(first));
         assert_eq!(text.last().map(String::as_str), Some(FILE));
         assert_eq!(names(plain_file()), ["text-x-generic", FILE]);
     }

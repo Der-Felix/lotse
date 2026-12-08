@@ -6,6 +6,7 @@
 //! a folder are never followed, what it sends is limited, and a download is
 //! written to a hidden file next to its target and renamed when it is complete.
 
+use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -802,14 +803,14 @@ impl Run {
             self.total = self.total.saturating_sub(size);
             return Ok(());
         }
-        let mut options = tokio::fs::OpenOptions::new();
+        let mut options = std::fs::OpenOptions::new();
         options.read(true);
         if !chosen {
             // It was a file when the folder was read; a link that took its
             // place since is not followed, and a pipe does not block.
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            lotse_core::files::no_follow(&mut options);
         }
-        let mut file = options.open(from).await?;
+        let mut file = tokio::fs::OpenOptions::from(options).open(from).await?;
         // Not a pipe or a device that took the place of the file.
         if !file.metadata().await?.is_file() {
             self.summary.skipped_links += 1;
@@ -1021,20 +1022,16 @@ fn part_name(to: &[u8]) -> Vec<u8> {
         Some(at) => (&to[..=at], &to[at + 1..]),
         None => (&b""[..], to),
     };
-    let mut random = [0u8; 6];
-    // SAFETY: the buffer is valid for its length.
-    let got = unsafe { libc::getrandom(random.as_mut_ptr().cast(), random.len(), 0) };
-    if got != random.len() as isize {
-        // Unique enough for one transfer at a time.
-        let nanos = SystemTime::now()
+    // The keys of a new hasher come from the randomness of the system; the
+    // time makes two in a row differ in any case.
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(
+        SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|d| d.as_nanos())
-            .unwrap_or_default();
-        random.copy_from_slice(&nanos.to_le_bytes()[..6]);
-    }
-    let tail = u64::from_le_bytes([
-        random[0], random[1], random[2], random[3], random[4], random[5], 0, 0,
-    ]);
+            .unwrap_or_default(),
+    );
+    let tail = hasher.finish() & 0xffff_ffff_ffff;
     let tail = format!(".lotse-{tail:012x}");
     let room = 255 - 1 - tail.len();
     let mut path = folder.to_vec();
@@ -1307,7 +1304,9 @@ async fn create_part(folder: &Path, name: &[u8]) -> Result<(Part, tokio::fs::Fil
     ))))
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, symlink};

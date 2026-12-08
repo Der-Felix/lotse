@@ -8,7 +8,6 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -168,8 +167,8 @@ impl Holder {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .process_group(0)
             .kill_on_drop(true);
+        io::apart(&mut command);
         Some(Self(command))
     }
 
@@ -247,11 +246,7 @@ async fn connect(session: &str) -> Result<(PathBuf, Holder), String> {
         gio::spawn_blocking(move || {
             // One that an earlier run of the same number left.
             let _ = std::fs::remove_file(&errors);
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&errors)
+            lotse_core::files::create_new(&errors, lotse_core::files::Access::PRIVATE)
         })
         .await
     };
@@ -294,6 +289,7 @@ async fn connect(session: &str) -> Result<(PathBuf, Holder), String> {
 /// hosts, the helpers that ask). Its process is not waited for before, so
 /// its number cannot be another's yet.
 async fn end_all(child: &mut tokio::process::Child, pid: u32) {
+    #[cfg(unix)]
     if let Ok(group) = i32::try_from(pid) {
         if group > 1 {
             // SAFETY: kill has no preconditions; the group is the one of
@@ -303,6 +299,10 @@ async fn end_all(child: &mut tokio::process::Child, pid: u32) {
             }
         }
     }
+    // Windows has no groups of this kind; connections are not shared there,
+    // so no login of this kind runs.
+    #[cfg(not(unix))]
+    let _ = pid;
     let _ = child.kill().await;
 }
 
@@ -345,8 +345,8 @@ async fn log_in(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .process_group(0)
         .kill_on_drop(true);
+    io::apart(&mut process);
     let name = session.to_owned();
     let (cancel, cancelled) = oneshot::channel::<()>();
     let finished = std::rc::Rc::new(std::cell::Cell::new(false));

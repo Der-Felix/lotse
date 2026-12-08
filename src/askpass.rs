@@ -7,10 +7,22 @@
 //!
 //! The answer goes from the dialog into the socket and from the helper to
 //! ssh, nowhere else: not into files, arguments, the environment or any log.
+//!
+//! The socket is one of Unix. Windows gets this with tunnels that log in by
+//! themselves (docs/PORTING.md); until then nothing listens there.
+#![cfg_attr(
+    not(unix),
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "the socket of the helpers is not there on Windows yet"
+    )
+)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream as StdStream;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -38,6 +50,14 @@ const WATCH_TIME: Duration = Duration::from_millis(500);
 
 /// Run as the askpass program of ssh: the question to Lotse, its answer to
 /// ssh. `None` if this program was not started as that.
+#[cfg(not(unix))]
+pub fn helper_main() -> Option<std::process::ExitCode> {
+    std::env::var_os(SOCKET_ENV).map(|_| std::process::ExitCode::FAILURE)
+}
+
+/// Run as the askpass program of ssh: the question to Lotse, its answer to
+/// ssh. `None` if this program was not started as that.
+#[cfg(unix)]
 pub fn helper_main() -> Option<std::process::ExitCode> {
     let socket = std::env::var_os(SOCKET_ENV)?;
     let failure = Some(std::process::ExitCode::FAILURE);
@@ -84,6 +104,7 @@ pub fn helper_main() -> Option<std::process::ExitCode> {
 }
 
 /// The host that the asking ssh connects to: its last argument.
+#[cfg(unix)]
 fn parent_host() -> Option<String> {
     let parent = std::os::unix::process::parent_id();
     let line = std::fs::read(format!("/proc/{parent}/cmdline")).ok()?;
@@ -220,12 +241,27 @@ static BINDING: Mutex<()> = Mutex::new(());
 pub const SOCKET_NAME: &str = "lotse-askpass-";
 pub const SAID_NAME: &str = "lotse-said-";
 
+/// What helpers connect to.
+#[cfg(unix)]
+pub type Listener = std::os::unix::net::UnixListener;
+#[cfg(not(unix))]
+pub type Listener = std::convert::Infallible;
+
+/// Not on this system yet.
+#[cfg(not(unix))]
+pub fn bind(_dir: &Path) -> Result<(PathBuf, Option<Listener>), String> {
+    Err(gettext(
+        "Tunnels cannot ask for a password on this system yet.",
+    ))
+}
+
 /// Makes the socket for the helpers at the first call, beside the directory
 /// of the shared connections, in the runtime directory that only the user
 /// can enter; on a thread that may block. The listener only to the call that
 /// made it, for `serve_on`. Takes away what runs of Lotse that have ended
 /// left there.
-pub fn bind(dir: &Path) -> Result<(PathBuf, Option<std::os::unix::net::UnixListener>), String> {
+#[cfg(unix)]
+pub fn bind(dir: &Path) -> Result<(PathBuf, Option<Listener>), String> {
     let socket = || SOCKET.lock().unwrap_or_else(PoisonError::into_inner);
     let _binding = BINDING.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(path) = socket().clone() {
@@ -245,7 +281,12 @@ pub fn bind(dir: &Path) -> Result<(PathBuf, Option<std::os::unix::net::UnixListe
 
 /// On the main thread, with the listener that `bind` gave: its questions
 /// are answered from now on.
-pub fn serve_on(listener: Option<std::os::unix::net::UnixListener>) {
+pub fn serve_on(listener: Option<Listener>) {
+    #[cfg(not(unix))]
+    if let Some(listener) = listener {
+        match listener {}
+    }
+    #[cfg(unix)]
     if let Some(listener) = listener {
         let (sender, receiver) = mpsc::unbounded_channel();
         crate::io::spawn(serve(listener, sender));
@@ -255,6 +296,7 @@ pub fn serve_on(listener: Option<std::os::unix::net::UnixListener>) {
 
 /// The socket and the files of runs of Lotse whose process is gone: only
 /// entries of this user with exactly these names.
+#[cfg(unix)]
 fn remove_left(dir: &Path) {
     use std::os::unix::fs::MetadataExt;
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -312,7 +354,8 @@ pub fn environment(socket: &Path, program: &str) -> Vec<(String, String)> {
     ]
 }
 
-async fn serve(listener: std::os::unix::net::UnixListener, sender: mpsc::UnboundedSender<Ask>) {
+#[cfg(unix)]
+async fn serve(listener: Listener, sender: mpsc::UnboundedSender<Ask>) {
     let Ok(listener) = tokio::net::UnixListener::from_std(listener) else {
         return;
     };
@@ -326,6 +369,7 @@ async fn serve(listener: std::os::unix::net::UnixListener, sender: mpsc::Unbound
     }
 }
 
+#[cfg(unix)]
 async fn answer(
     mut stream: tokio::net::UnixStream,
     user: u32,

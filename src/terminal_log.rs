@@ -4,7 +4,6 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -39,14 +38,16 @@ pub fn open_new(path: &Path) -> io::Result<File> {
 
 fn open_with(path: &Path, new: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    options.write(true).mode(0o600);
+    options.write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     if new {
         options.create_new(true);
     } else {
         options.create(true).truncate(true);
     }
     // Not blocking, in case it is a pipe that nobody reads.
-    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    lotse_core::files::no_follow(&mut options);
     let file = options.open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("not a regular file"));
@@ -115,7 +116,9 @@ impl Log {
     }
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

@@ -6,7 +6,7 @@
 //! and texts for the user go through `lotse_core::remote::display`.
 
 mod client;
-mod local;
+pub mod local;
 mod transfer;
 
 pub use client::Client as SftpClient;

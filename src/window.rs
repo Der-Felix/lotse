@@ -1705,11 +1705,7 @@ impl MainWindow {
             let opened = gio::spawn_blocking(move || match place {
                 Place::File(path) => terminal_log::open(&path).map(|file| (path, file)),
                 Place::Folder(folder, title, time) => {
-                    use std::os::unix::fs::DirBuilderExt;
-                    std::fs::DirBuilder::new()
-                        .recursive(true)
-                        .mode(0o700)
-                        .create(&folder)?;
+                    lotse_core::files::create_private_dirs(&folder)?;
                     let mut number = 1;
                     loop {
                         let name = terminal_view::numbered_name(&title, &time, number);
@@ -4253,7 +4249,9 @@ fn build_sidebar(sessions: &SessionList, quick: &gtk::Box) -> Sidebar {
     }
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::rdp::proto::{ClipMode, Decode, ToWorker};

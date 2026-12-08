@@ -23,6 +23,17 @@ fn runtime() -> Option<&'static Runtime> {
         .as_ref()
 }
 
+/// Keeps a helper apart from the terminal that Lotse may run in: on Unix in a
+/// process group of its own, so that the signals of the terminal (Ctrl+C) are
+/// meant for Lotse only; on Windows without a console window of its own.
+pub fn apart(command: &mut tokio::process::Command) -> &mut tokio::process::Command {
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(crate::platform::CREATE_NO_WINDOW);
+    command
+}
+
 /// Starts work that nobody waits for.
 pub fn spawn(work: impl Future<Output = ()> + Send + 'static) {
     if let Some(runtime) = runtime() {
@@ -54,9 +65,8 @@ pub async fn succeeds(argv: Vec<String>, time: Duration) -> bool {
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        // Signals of the terminal are meant for the program, not for its helpers.
-        .process_group(0);
+        .stderr(Stdio::null());
+    apart(&mut command);
     let Ok(mut child) = command.spawn() else {
         return false;
     };
@@ -86,8 +96,8 @@ pub async fn output(
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0);
+        .stderr(Stdio::null());
+    apart(&mut command);
     let mut child = command.spawn().ok()?;
     let out = child.stdout.take();
     let work = async {
@@ -129,8 +139,8 @@ pub async fn answer(argv: Vec<String>, time: Duration) -> Result<(), Failure> {
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    apart(&mut command);
     let mut child = command.spawn().map_err(|_| Failure::Start)?;
     let errors = child.stderr.take();
     let work = async {

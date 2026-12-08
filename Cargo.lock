@@ -692,6 +692,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "vte4",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

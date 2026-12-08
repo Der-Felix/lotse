@@ -247,7 +247,8 @@ fn column(title: &str, icon: &str, browser: &gtk::Box) -> gtk::Box {
     column
 }
 
-#[cfg(test)]
+// They use the tests of the browser, which run on Unix for now.
+#[cfg(all(test, unix))]
 pub mod tests {
     use super::*;
 

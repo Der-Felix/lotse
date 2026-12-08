@@ -9,3 +9,13 @@ mod shm;
 pub mod signals;
 pub mod ssh;
 pub mod terminal;
+
+/// Whether no process has this number (any more).
+pub fn process_gone(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 only asks whether the process exists.
+    unsafe { libc::kill(pid, 0) != 0 }
+    &&std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
