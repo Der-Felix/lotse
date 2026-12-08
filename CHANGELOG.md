@@ -51,6 +51,9 @@ published; none of them was uploaded.
   instead of left out, and such users can be typed for jump hosts and SSH
   sessions. A command at the start that ssh would not take is left out
   instead of the whole session.
+- Session dialog, tab "Network": the labels "SSH gateway, in order" and
+  "Jump hosts, in order" and their "i" are level with the line of fields
+  beside them (GitHub issue 15).
 
 ## [1.4.2] - 2026-12-07
 

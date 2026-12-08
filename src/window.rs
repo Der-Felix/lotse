@@ -12329,6 +12329,43 @@ mod tests {
         let bookmark = shown("bookmark");
         let network = shown("network");
         assert!(network.1 > bookmark.1, "{network:?} {bookmark:?}");
+        // GitHub issue 15: the label of a list of stations and its "i" are
+        // level with the line of fields, not above it.
+        let page = tabs.visible_child().expect("page");
+        let middle = |widget: &gtk::Widget| {
+            let bounds = widget.compute_bounds(&page).expect("bounds");
+            bounds.y() + bounds.height() / 2.0
+        };
+        let mut level = 0;
+        let mut next = find_below::<gtk::Grid>(&page).and_then(|grid| grid.first_child());
+        while let Some(widget) = next {
+            next = widget.next_sibling();
+            let Some(label) = widget.downcast_ref::<gtk::Label>() else {
+                continue;
+            };
+            let Some(field) = label.mnemonic_widget().filter(|f| f.is_visible()) else {
+                continue;
+            };
+            let (Some(entry), Some(info)) = (
+                find_below::<gtk::Entry>(&field),
+                find_below::<gtk::MenuButton>(&field),
+            ) else {
+                continue;
+            };
+            let line = middle(entry.upcast_ref());
+            let text = label.text();
+            for (what, at) in [
+                ("label", middle(label.upcast_ref())),
+                ("i", middle(info.upcast_ref())),
+            ] {
+                assert!(
+                    (at - line).abs() <= 2.0,
+                    "{text}: {what} at {at}, fields at {line}"
+                );
+            }
+            level += 1;
+        }
+        assert!(level > 0, "no list of stations shown");
         assert_eq!(network.0 - bookmark.0, network.1 - bookmark.1);
         assert_eq!(shown("bookmark"), bookmark);
         // A window lower than the form: the dialog fits in and scrolls.

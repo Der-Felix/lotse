@@ -4616,3 +4616,16 @@ of one number.
       of them are in, and stays empty where they are in different ones.
     - The test of `folds.toml` checks the file mode only on Unix, so the
       core tests build on Windows.
+
+356. **Lists of stations level with their labels (GitHub issue 15).**
+    - The line to add a station (`.forward-add`) had 6 px of padding above
+      it. The label of a wide field sits at the top of its row with 5 px
+      (decision on `.form-label.wide`), and the "i" at the top as well: both
+      were 6 px above the line of fields.
+    - The padding above and below is gone; the 6 px between the line and
+      the list below come from the box that holds them. The label and the
+      "i" stay at the top, so that they stay with the first line when the
+      list below grows.
+    - A UI test measures the middle of the label, the "i" and the first
+      field of each shown list of stations; they may differ by 2 px (the
+      "i" is 26 px high, a field 28 px).

@@ -232,7 +232,9 @@ vte-terminal { padding: 6px 10px; }
 /* Fields of the status bar, each on a ground of its own. */
 .status-bar .status-field { background: var(--ground); border: 1px solid var(--border); border-radius: 4px; padding: 0 7px; min-height: 18px; }
 .light .status-bar .status-field { background: var(--content); }
-.forward-add { padding: 6px 12px; }
+/* The line to add a station: no room above it, so that it is level with
+   its label and its "i" (GitHub issue 15). */
+.forward-add { padding: 0 12px; }
 .tab.activity { color: var(--accent); font-weight: bold; }
 .terminal-bar { padding: 4px 8px; background: var(--panel); border-top: 1px solid var(--border); }
 .terminal-bar.recording { border-top: none; border-bottom: 1px solid var(--border); }
