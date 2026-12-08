@@ -66,6 +66,15 @@ Windows: a preview that builds from the source with MSYS2
 ([docs/PACKAGING.md](docs/PACKAGING.md)); there is no download yet. macOS is
 planned, not ported ([docs/PORTING.md](docs/PORTING.md)).
 
+## Code map
+
+[docs/graph/GRAPH_REPORT.md](docs/graph/GRAPH_REPORT.md) is a map of the
+source: its parts, the most connected types and functions, and how they
+hang together. [The interactive graph](https://der-felix.github.io/lotse/graph.html)
+shows the same on the website. Both are made with
+[graphify](https://github.com/Graphify-Labs/graphify) from the syntax tree
+of the last release (`scripts/code-map.sh`), without a language model.
+
 ## Bugs and contributing
 
 Report bugs at https://github.com/Der-Felix/lotse/issues; leave out host

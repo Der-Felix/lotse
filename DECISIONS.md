@@ -4924,3 +4924,34 @@ of one number.
     - `scripts/vendor.sh` wrote debian/copyright anew: the 25 crates that
       came with the Windows port are used by no Linux target, so they are
       reduced to their manifest, and listed with their licences.
+
+## README and code map (2026-12-08)
+
+358. **A code map on the website, made with graphify for each release.**
+    The user's decisions of 2026-12-08: the README shows the APT
+    repository in short; the code map is public, as a report in the
+    repository and an interactive graph on the website, made anew for
+    every release.
+    - `scripts/code-map.sh` runs graphify 0.9.106 (PyPI graphifyy, not in
+      Debian; installed with pipx where the release is made) over
+      `git archive HEAD`, in a folder below ~/.cache, never /tmp. Without
+      the keys of language models in its environment graphify reads the
+      syntax tree only. It keeps GRAPH_REPORT.md, with a line naming the
+      version, and graph.html; graph.json (5 MB, changed by every commit)
+      and graphify's cache stay out. It stops if either file names the
+      folder it was made in or the home folder.
+    - The graph that graphify keeps locally (graphify-out/ of a clone)
+      stays local: it names the local path of the clone.
+    - graph.html loads vis-network 9.1.6. Instead of unpkg.com, which
+      every visitor would ask, the website serves its own copy:
+      standalone/umd/vis-network.min.js and the two licence texts of the
+      npm package (checked against the SHA-512 of the registry), in
+      docs/graph/vis-network/. `build-site.py --graph` copies them and
+      stops if graph.html would load anything else; only release.sh uses
+      `--graph`, so the pages in the package stay without the map.
+    - Minified JavaScript is not source in the sense of Debian main, so
+      debian/copyright names docs/graph/vis-network in Files-Excluded.
+      check-public.sh allows its licence, Apache-2.0 OR MIT, for that
+      folder alone (REUSE.toml).
+    - release.sh stops if docs/graph/GRAPH_REPORT.md is not made from the
+      version it releases.

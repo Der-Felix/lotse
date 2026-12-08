@@ -10,6 +10,11 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- A code map of the source: docs/graph/GRAPH_REPORT.md and an interactive
+  graph on the website, made with graphify for every release.
+- The README shows how to install Lotse from the APT repository.
+
 ## [1.5.0] - 2026-12-08
 
 ### Added

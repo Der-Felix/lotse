@@ -107,7 +107,13 @@ Nothing reaches GitHub before step 9. First, in that shell:
    of the metainfo, debian/changelog (not UNRELEASED), a section
    `## [VERSION]` in CHANGELOG.md and `Project-Id-Version` of po/lotse.pot
    and the po files (written by `po/update-po.sh` from Cargo.toml) must
-   agree; scripts/release.sh stops if they do not. Then:
+   agree; scripts/release.sh stops if they do not. After 1.5.0 the code
+   map of the website belongs to it as well: after the version commit,
+   `scripts/code-map.sh` writes docs/graph/GRAPH_REPORT.md and
+   docs/graph/graph.html from it (graphify, outside Debian:
+   `pipx install graphifyy==0.9.106`), and they are committed before the
+   tag; release.sh stops if the report is made from another version.
+   Then:
 
         scripts/check-public.sh -r -p "$patterns"
         git status --short
@@ -300,7 +306,8 @@ Later, a runner of Gitea makes the release on a tag. Once:
 Then a release is:
 
 1. The version as in step 3 of the first release, committed, with fmt,
-   clippy and build as always.
+   clippy and build as always; then `scripts/code-map.sh` and its two
+   files committed.
 2. Tag the commit and push both to Gitea:
 
         git tag -a vVERSION -m 'Lotse VERSION'
