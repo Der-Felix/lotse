@@ -11,6 +11,9 @@ published; none of them was uploaded.
 ## [Unreleased]
 
 ### Added
+- Several sessions can be selected in the tree with Ctrl and Shift; their
+  menu opens, moves or deletes all of them. Enter opens the selected
+  sessions, the key Delete asks to delete them.
 - Two buttons beside the filter of the session tree open and close all
   folders. Closed folders stay closed after a restart (in
   `~/.local/state/lotse/folds.toml`).

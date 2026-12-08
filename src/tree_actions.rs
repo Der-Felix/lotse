@@ -41,6 +41,21 @@ pub fn target_of(host: &Host) -> Target {
     }
 }
 
+/// The names of sessions for a question: the first ones, and how many more.
+fn names_of(hosts: &[Host]) -> String {
+    const SHOWN: usize = 12;
+    let mut names: Vec<String> = hosts
+        .iter()
+        .take(SHOWN)
+        .map(|host| printable(host.name()))
+        .collect();
+    if hosts.len() > SHOWN {
+        let more = hosts.len() - SHOWN;
+        names.push(gettext("and {count} more").replace("{count}", &more.to_string()));
+    }
+    names.join(", ")
+}
+
 /// Runs a change of the files on a worker thread and reports how it ended.
 fn change<T: Send + 'static>(
     hooks: &Rc<Hooks>,
@@ -158,8 +173,56 @@ pub fn run(
     let hooks = hooks.clone();
     match request {
         // The window does these itself.
-        Request::OpenAll(_) | Request::Ping(_) | Request::CheckPort(_) | Request::LogInAs(_) => {
-            None
+        Request::OpenAll(_)
+        | Request::OpenHosts(_)
+        | Request::Ping(_)
+        | Request::CheckPort(_)
+        | Request::LogInAs(_) => None,
+        Request::MoveHosts(hosts) => {
+            let targets: Vec<Target> = hosts.iter().map(target_of).collect();
+            let heading =
+                gettext("Move {count} Sessions").replace("{count}", &hosts.len().to_string());
+            let body = gettext("Folder, e.g. Office/Floor 1. Leave it empty for no folder.");
+            let answer = move |folder: String| {
+                let targets = targets.clone();
+                change(
+                    &hooks,
+                    move |home, config| {
+                        // One after the other; a failure stops the rest.
+                        for target in &targets {
+                            manage::move_to(home, config, target, &folder)?;
+                        }
+                        Ok(())
+                    },
+                    |()| None,
+                );
+            };
+            let yes = gettext("_Move");
+            Some(ask(parent, &heading, &body, &yes, false, Some(""), answer))
+        }
+        Request::DeleteHosts(hosts) => {
+            let targets: Vec<Target> = hosts.iter().map(target_of).collect();
+            let heading =
+                gettext("Delete {count} Sessions?").replace("{count}", &hosts.len().to_string());
+            let body = gettext(
+                "These sessions are deleted: {names}. Saved tunnels of SSH sessions go with them; stored passwords stay in the password store. Open tabs stay open.",
+            )
+            .replace("{names}", &names_of(&hosts));
+            let answer = move |_| {
+                let targets = targets.clone();
+                change(
+                    &hooks,
+                    move |home, config| {
+                        for target in &targets {
+                            manage::delete(home, config, target)?;
+                        }
+                        Ok(())
+                    },
+                    |()| None,
+                );
+            };
+            let yes = gettext("_Delete");
+            Some(ask(parent, &heading, &body, &yes, true, None, answer))
         }
         Request::Edit(host) => {
             let target = target_of(&host);

@@ -80,6 +80,12 @@ The tree is read when the window opens. "Refresh" in Settings or
 Ctrl+Shift+R reads the files again. Problems in the files are shown as one
 line below the tree, with a tooltip.
 
+Ctrl and a click add a row to the selection, Shift and a click select all
+rows up to it. The menu of a row in a selection of several sessions acts on
+all of them: "Open N Sessions", "Move to Folder…" and "Delete…" (not for
+hosts of `~/.ssh/config`, which are deleted one by one). Enter opens every
+selected session, and the key Delete asks to delete what is selected.
+
 A click with the right mouse button on a row, or the menu key, opens its menu:
 
 - On a session: "Edit…", "Duplicate", "Move to Folder…" and "Delete…". Editing

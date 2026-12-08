@@ -60,6 +60,11 @@ pub enum Request {
     CheckPort(Host),
     /// Opens an SSH session, by its alias, once as another user.
     LogInAs(String),
+    /// Several sessions selected together (GitHub issue 7): each opens in a
+    /// tab of its own; all go into one folder; all are deleted.
+    OpenHosts(Vec<Host>),
+    MoveHosts(Vec<Host>),
+    DeleteHosts(Vec<Host>),
 }
 
 /// What is selected in the tree.
@@ -79,6 +84,8 @@ enum Clicked {
     /// Boxed: a session is much larger than the rest.
     Host(Box<Host>, Vec<String>),
     Folder(Vec<String>),
+    /// A row of a selection of more than one session: those sessions.
+    Hosts(Vec<Host>),
     Nothing,
 }
 
@@ -104,6 +111,18 @@ fn folder_menu() -> [(&'static str, String); 5] {
         ("rename-folder", gettext("Rename Folder…")),
         ("delete-folder", gettext("Delete Folder…")),
         ("open-all", gettext("Open All Sessions")),
+    ]
+}
+
+/// The menu of several sessions selected together.
+fn hosts_menu(count: usize) -> [(&'static str, String); 3] {
+    [
+        (
+            "open-selected",
+            gettext("Open {count} Sessions").replace("{count}", &count.to_string()),
+        ),
+        ("move-selected", gettext("Move to Folder…")),
+        ("delete-selected", gettext("Delete…")),
     ]
 }
 
@@ -303,7 +322,7 @@ impl SessionList {
                             return;
                         };
                         click.set_state(gtk::EventSequenceState::Claimed);
-                        let clicked = row.map_or(Clicked::Nothing, |row| clicked_of(&row));
+                        let clicked = row.map_or(Clicked::Nothing, |row| inner.clicked_for(&row));
                         inner.popup(clicked, &widget, x, y);
                     }
                 ));
@@ -329,14 +348,20 @@ impl SessionList {
             }
         ));
         this.0.list.set_factory(Some(&factory));
+        let activated = weak.clone();
         this.0.list.connect_activate(move |list, position| {
-            let Some(row) = list
-                .model()
-                .and_then(|m| m.item(position))
-                .and_downcast::<gtk::TreeListRow>()
-            else {
+            let Some(model) = list.model() else { return };
+            let Some(row) = model.item(position).and_downcast::<gtk::TreeListRow>() else {
                 return;
             };
+            // Enter on a selection of several sessions opens each of them.
+            if let Some(inner) = activated.upgrade().filter(|_| model.is_selected(position)) {
+                let hosts = inner.selected_hosts();
+                if hosts.len() > 1 {
+                    hosts.iter().for_each(&on_open);
+                    return;
+                }
+            }
             match row_of(&row) {
                 Some(Row::Node(Node::Host(host))) => on_open(&host),
                 Some(Row::Node(Node::Folder { .. })) => row.set_expanded(!row.is_expanded()),
@@ -400,17 +425,13 @@ impl SessionList {
         });
     }
 
-    /// What is selected in the tree: a session or a folder.
+    /// What is selected in the tree: a session or a folder; of several the
+    /// first.
     pub fn selected(&self) -> Selected {
-        let selection = self.0.list.model().and_downcast::<gtk::SingleSelection>();
-        let row = selection.and_then(|s| s.selected_item());
-        match row
-            .and_downcast::<gtk::TreeListRow>()
-            .map(|row| clicked_of(&row))
-        {
+        match self.0.first_selected().map(|row| clicked_of(&row)) {
             Some(Clicked::Host(host, _)) => Selected::Host(*host),
             Some(Clicked::Folder(path)) => Selected::Folder(path),
-            Some(Clicked::Nothing) | None => Selected::Nothing,
+            Some(Clicked::Hosts(_) | Clicked::Nothing) | None => Selected::Nothing,
         }
     }
 
@@ -497,7 +518,11 @@ impl Inner {
             }
         });
         self.root.insert_action_group("tree", Some(&self.actions));
-        for (name, _) in host_menu().iter().chain(&folder_menu()) {
+        for (name, _) in host_menu()
+            .iter()
+            .chain(&folder_menu())
+            .chain(&hosts_menu(0))
+        {
             let action = gio::SimpleAction::new(name, None);
             let weak = Rc::downgrade(self);
             action.connect_activate(move |action, _| {
@@ -518,20 +543,94 @@ impl Inner {
         let keys = gtk::EventControllerKey::new();
         let weak = Rc::downgrade(self);
         keys.connect_key_pressed(move |_, key, _, state| {
+            let Some(inner) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            let plain = (state & gtk::accelerator_get_default_mod_mask()).is_empty();
+            if plain && matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::KP_Delete) {
+                return if inner.delete_selected() {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                };
+            }
             let menu_key = key == gtk::gdk::Key::Menu
                 || (key == gtk::gdk::Key::F10
                     && state.contains(gtk::gdk::ModifierType::SHIFT_MASK));
-            let Some(inner) = weak.upgrade().filter(|_| menu_key) else {
+            if !menu_key {
                 return glib::Propagation::Proceed;
-            };
-            let selection = inner.list.model().and_downcast::<gtk::SingleSelection>();
-            let row = selection.and_then(|s| s.selected_item());
-            let row = row.and_downcast::<gtk::TreeListRow>();
-            let clicked = row.map_or(Clicked::Nothing, |row| clicked_of(&row));
+            }
+            let row = inner.first_selected();
+            let clicked = row.map_or(Clicked::Nothing, |row| inner.clicked_for(&row));
             inner.popup(clicked, &inner.list, 8.0, 8.0);
             glib::Propagation::Stop
         });
         self.list.add_controller(keys);
+    }
+
+    /// The first selected row.
+    fn first_selected(&self) -> Option<gtk::TreeListRow> {
+        let model = self.list.model()?;
+        let position = (0..model.n_items()).find(|p| model.is_selected(*p))?;
+        model.item(position).and_downcast()
+    }
+
+    /// The sessions of the selected rows, each once, in the order of the
+    /// tree; folders do not count.
+    fn selected_hosts(&self) -> Vec<Host> {
+        let Some(model) = self.list.model() else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        let mut hosts = Vec::new();
+        for position in (0..model.n_items()).filter(|p| model.is_selected(*p)) {
+            let row = model.item(position).and_downcast::<gtk::TreeListRow>();
+            if let Some(Row::Node(Node::Host(host))) = row.as_ref().and_then(row_of) {
+                if seen.insert(host.key()) {
+                    hosts.push(host);
+                }
+            }
+        }
+        hosts
+    }
+
+    /// What a menu on this row acts on: the sessions of the selection, where
+    /// the row is one of more than one selected (GitHub issue 7), else the row.
+    fn clicked_for(&self, row: &gtk::TreeListRow) -> Clicked {
+        let selected = self
+            .list
+            .model()
+            .is_some_and(|model| model.is_selected(row.position()));
+        let hosts = if selected {
+            self.selected_hosts()
+        } else {
+            Vec::new()
+        };
+        if hosts.len() > 1 {
+            Clicked::Hosts(hosts)
+        } else {
+            clicked_of(row)
+        }
+    }
+
+    /// The key Delete: asks to delete what is selected, as its menu would.
+    /// Returns whether there was something to delete.
+    fn delete_selected(&self) -> bool {
+        let hosts = self.selected_hosts();
+        let (clicked, action) = match hosts.as_slice() {
+            [] => match self.first_selected().map(|row| clicked_of(&row)) {
+                Some(folder @ Clicked::Folder(_)) => (folder, "delete-folder"),
+                _ => return false,
+            },
+            [host] => (Clicked::Host(Box::new(host.clone()), Vec::new()), "delete"),
+            _ => (Clicked::Hosts(hosts), "delete-selected"),
+        };
+        self.prepare(clicked);
+        if !self.actions.is_action_enabled(action) {
+            return false;
+        }
+        self.request(action);
+        true
     }
 
     /// Whether a session is one that Lotse can change: its own SSH sessions and
@@ -569,6 +668,18 @@ impl Inner {
                     .collect()
             }
             Clicked::Folder(_) => all(folder_menu()).collect(),
+            Clicked::Hosts(hosts) => {
+                // Only sessions that Lotse may delete: no host of
+                // ~/.ssh/config, whose deletion shows its own lines.
+                let deletable = hosts.iter().all(|host| self.is_own(host));
+                let entries = hosts_menu(hosts.len()).into_iter();
+                entries
+                    .map(|e| {
+                        let enabled = e.0 != "delete-selected" || deletable;
+                        entry(e, enabled)
+                    })
+                    .collect()
+            }
             Clicked::Nothing => all(folder_menu()).take(2).collect(),
         }
     }
@@ -634,6 +745,9 @@ impl Inner {
                 Request::LogInAs(ssh.alias)
             }
             ("open-all", Clicked::Folder(path)) => Request::OpenAll(path),
+            ("open-selected", Clicked::Hosts(hosts)) => Request::OpenHosts(hosts),
+            ("move-selected", Clicked::Hosts(hosts)) => Request::MoveHosts(hosts),
+            ("delete-selected", Clicked::Hosts(hosts)) => Request::DeleteHosts(hosts),
             _ => return,
         };
         if let Some(handler) = &*self.on_request.borrow() {
@@ -826,12 +940,8 @@ impl Inner {
                 position += 1;
             }
         }
-        let selection = gtk::SingleSelection::builder()
-            .model(&model)
-            .autoselect(false)
-            .can_unselect(true)
-            .selected(gtk::INVALID_LIST_POSITION)
-            .build();
+        // Several rows with Ctrl and Shift (GitHub issue 7).
+        let selection = gtk::MultiSelection::new(Some(model.clone()));
         self.list.set_model(Some(&selection));
         self.stack.set_visible_child_name("list");
         // From now on each folder that the user opens or closes is kept.
@@ -920,7 +1030,7 @@ impl SessionList {
         let model = self.0.list.model();
         let row = position.and_then(|p| model.and_then(|m| m.item(p)));
         let row = row.and_downcast::<gtk::TreeListRow>();
-        let clicked = row.map_or(Clicked::Nothing, |row| clicked_of(&row));
+        let clicked = row.map_or(Clicked::Nothing, |row| self.0.clicked_for(&row));
         self.0.prepare(clicked);
         let entries = self.0.entries(&self.0.clicked.borrow());
         let enabled = |name: &str| self.0.actions.is_action_enabled(name);
@@ -931,28 +1041,47 @@ impl SessionList {
     /// Opens the menu as the keyboard does, for the selected row. Returns
     /// whether it is shown, and closes it again.
     pub fn menu_by_key(&self, text: &str) -> bool {
-        let found = self.texts().iter().position(|row| row == text);
-        let position = u32::try_from(found.expect("row")).expect("row number");
-        let selection = self.0.list.model().and_downcast::<gtk::SingleSelection>();
-        selection.expect("selection").set_selected(position);
+        self.select(text);
+        self.press_key(gtk::gdk::Key::Menu);
+        let shown = self.0.menu.is_visible() && *self.0.clicked.borrow() != Clicked::Nothing;
+        self.0.menu.popdown();
+        shown
+    }
+
+    /// Presses a key in the tree, without modifiers. Returns whether the tree
+    /// took it.
+    pub fn press_key(&self, key: gtk::gdk::Key) -> bool {
         let keys = self.0.list.observe_controllers();
         let keys = (0..keys.n_items())
             .filter_map(|i| keys.item(i).and_downcast::<gtk::EventControllerKey>())
             .next()
             .expect("controller");
         let none = gtk::gdk::ModifierType::empty();
-        keys.emit_by_name::<bool>("key-pressed", &[&gtk::gdk::Key::Menu, &0_u32, &none]);
-        let shown = self.0.menu.is_visible() && *self.0.clicked.borrow() != Clicked::Nothing;
-        self.0.menu.popdown();
-        shown
+        keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &none])
     }
 
-    /// Selects the row with this text (see `texts`).
+    /// Selects the row with this text (see `texts`), and only it.
     pub fn select(&self, text: &str) {
+        self.select_row(text, true);
+    }
+
+    /// Adds the row with this text to the selection, as Ctrl and a click do.
+    pub fn select_also(&self, text: &str) {
+        self.select_row(text, false);
+    }
+
+    fn select_row(&self, text: &str, only: bool) {
         let found = self.texts().iter().position(|row| row == text);
         let position = u32::try_from(found.expect("row")).expect("row number");
-        let selection = self.0.list.model().and_downcast::<gtk::SingleSelection>();
-        selection.expect("selection").set_selected(position);
+        let model = self.0.list.model().expect("selection");
+        assert!(model.select_item(position, only), "{text} not selected");
+    }
+
+    /// Activates the row with this text, as a double click or Enter does.
+    pub fn activate(&self, text: &str) {
+        let found = self.texts().iter().position(|row| row == text);
+        let position = u32::try_from(found.expect("row")).expect("row number");
+        self.0.list.emit_by_name::<()>("activate", &[&position]);
     }
 
     /// The symbols of the row with this text (see `texts`): the one in front
@@ -1408,6 +1537,57 @@ mod tests {
         list.0.list.emit_by_name::<()>("activate", &[&6u32]);
         list.0.list.emit_by_name::<()>("activate", &[&9u32]);
         assert_eq!(*opened.borrow(), ["db1", "rdp:desk"]);
+
+        // Several sessions at once (GitHub issue 7): the menu of a row among
+        // them acts on all; a folder among them does not count.
+        list.select("db1");
+        list.select_also("loose");
+        list.select_also("Office 1");
+        let menu = list.menu_of(Some("loose"));
+        let labels: Vec<&str> = menu.iter().map(|e| e.0.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Open 2 Sessions",
+                "Move to Folder\u{2026}",
+                "Delete\u{2026}"
+            ]
+        );
+        // db1 is a host of ~/.ssh/config: not deleted together with others.
+        let enabled: Vec<bool> = menu.iter().map(|e| e.1).collect();
+        assert_eq!(enabled, [true, true, false]);
+        // A row that is not selected has its own menu.
+        assert_eq!(list.menu_of(Some("web1")).len(), 7);
+        // Enter opens each.
+        opened.borrow_mut().clear();
+        list.activate("loose");
+        assert_eq!(*opened.borrow(), ["db1", "rdp:loose"]);
+        // The key Delete asks for what the menu would.
+        let requests = Rc::new(RefCell::new(Vec::new()));
+        let sink = requests.clone();
+        list.connect_request(move |request| sink.borrow_mut().push(request));
+        assert!(!list.press_key(gtk::gdk::Key::Delete));
+        list.select("loose");
+        list.select_also("Desk PC");
+        assert!(list.press_key(gtk::gdk::Key::Delete));
+        list.select("loose");
+        assert!(list.press_key(gtk::gdk::Key::Delete));
+        list.select("Office 1");
+        assert!(list.press_key(gtk::gdk::Key::Delete));
+        let keys = |hosts: &[Host]| -> Vec<String> { hosts.iter().map(Host::key).collect() };
+        match &requests.borrow()[..] {
+            [
+                Request::DeleteHosts(two),
+                Request::Delete(one),
+                Request::DeleteFolder(path),
+            ] => {
+                assert_eq!(keys(two), ["rdp:desk", "rdp:loose"]);
+                assert_eq!(one.key(), "rdp:loose");
+                assert_eq!(path, &["Office".to_owned()]);
+            }
+            other => panic!("{other:?}"),
+        }
+        list.0.list.model().expect("selection").unselect_all();
 
         // Found by each of its names.
         for name in ["db1", "db2"] {

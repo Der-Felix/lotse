@@ -4506,3 +4506,25 @@ of one number.
       Include line in ~/.ssh/config, touches decided architecture (the
       Include line is how ssh finds Lotse's sessions) and waits for the
       user's decision.
+
+350. **Several sessions selected together (GitHub issue 7).**
+    - The tree has a GtkMultiSelection: Ctrl and Shift with a click select
+      as everywhere in GTK. Headings cannot be selected, as before.
+    - The menu of a row that is one of more than one selected session acts
+      on the sessions of the selection, each once (a session can be in
+      Favorites and in a folder): "Open N Sessions", "Move to Folder…",
+      "Delete…". A row outside the selection has its own menu, as before.
+      Folders in a selection do not count.
+    - Delete is offered only where all of them are Lotse's sessions: a
+      host of ~/.ssh/config is deleted by its own question with its lines
+      (decision 291), which does not go with a list.
+    - Not for several: edit, duplicate, log in as another user, ping and
+      check port, whose dialogs are made for one session. Ping of several
+      would need a table of results; it can come later if it is asked for.
+    - Opening several asks no question, unlike "Open All Sessions" of a
+      folder: each was chosen by hand. Enter on a row of the selection
+      opens all of it.
+    - Moving and deleting run one session after the other in one worker; a
+      failure stops the rest and is reported, the ones before stay done.
+    - The key Delete asks what the menu would: for one session, several, or
+      one folder.

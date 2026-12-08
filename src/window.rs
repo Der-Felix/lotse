@@ -2590,6 +2590,13 @@ impl MainWindow {
                 self.tree_question.set(question.as_ref());
                 return;
             }
+            // Chosen one by one: no question, as for one session.
+            Request::OpenHosts(hosts) => {
+                for host in &hosts {
+                    self.open_host(host);
+                }
+                return;
+            }
             Request::Ping(ref host) | Request::CheckPort(ref host) => {
                 let Some(place) = helpers::place_of(host) else {
                     self.show_message(&gettext("A serial line has no host to check."));
@@ -10881,6 +10888,28 @@ mod tests {
         assert!(has("fresher-copy") && file("fresher-copy").exists());
         assert!(!text("fresher-copy").contains("lotse-folder"));
 
+        // Several sessions at once (GitHub issue 7): moved together.
+        window.sessions.select("fresher");
+        window.sessions.select_also("fresher-copy");
+        let labels: Vec<String> = menu(Some("fresher-copy"))
+            .into_iter()
+            .map(|e| e.0)
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Open 2 Sessions",
+                "Move to Folder\u{2026}",
+                "Delete\u{2026}"
+            ]
+        );
+        window.sessions.pick("move-selected");
+        answer(Some("Pair"), "yes");
+        wait_until("both moved", || has("Pair 2"));
+        for alias in ["fresher", "fresher-copy"] {
+            assert!(text(alias).contains("# lotse-folder: Pair\n"), "{alias}");
+        }
+
         // Deleting a session asks first.
         menu(Some("fresher"));
         window.sessions.pick("delete");
@@ -10896,6 +10925,25 @@ mod tests {
         let now = std::fs::read(home.join(".ssh/config")).expect("config");
         let expected = [b"Include lotse_config.d/*.conf\n".to_vec(), config].concat();
         assert_eq!(now, expected);
+
+        // Two deleted at once by the key Delete, after one question.
+        menu(Some("fresher-copy"));
+        window.sessions.pick("duplicate");
+        let copy_of = || {
+            tree()
+                .into_iter()
+                .find(|row| row.starts_with("fresher-copy-"))
+        };
+        wait_until("copy", || copy_of().is_some());
+        let copy = copy_of().expect("copy");
+        window.sessions.select("fresher-copy");
+        window.sessions.select_also(&copy);
+        assert!(window.sessions.press_key(gtk::gdk::Key::Delete));
+        let question = window.tree_question.upgrade().expect("question");
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        answer(None, "yes");
+        wait_until("both deleted", || !has("fresher-copy") && !has(&copy));
+        assert!(!file("fresher-copy").exists() && !file(&copy).exists());
         window.window.close();
     }
 

@@ -34,5 +34,14 @@ On the tab strip (after Ctrl+Shift+F6):
 A click with the middle mouse button on a tab closes it, as its close
 button does.
 
+In the session tree:
+
+| Keys | Action |
+|---|---|
+| Ctrl+click, Shift+click | Select several sessions |
+| Enter | Open the selected sessions |
+| Delete | Delete the selected sessions or folder (after a question) |
+| Menu, Shift+F10 | Open the menu of the selection |
+
 There is no shortcut for the tab Sftp, the tunnel dialog or the "New session"
 dialog.
