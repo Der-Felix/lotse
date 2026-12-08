@@ -100,8 +100,8 @@ jobs:
           path: artifacts/
           if-no-files-found: error
 
-  # The core only: the user interface is not ported yet (docs/PORTING.md).
-  # rustup is allowed on these two systems, pinned to 1.85.
+  # The core only: the user interface is not ported to macOS yet
+  # (docs/PORTING.md). rustup is allowed on macOS and Windows, pinned to 1.85.
   macos:
     name: macOS (core)
     runs-on: macos-latest
@@ -120,27 +120,52 @@ jobs:
       - name: cargo test
         run: cargo test --locked -p lotse-core
 
+  # The whole program: Rust 1.85.1 for the GNU target and the GTK stack of
+  # MSYS2 UCRT64, as on the Windows machine of the port (docs/PORTING.md).
+  # It has not run on GitHub yet; until it has passed once it does not make
+  # the whole run red.
   windows:
-    name: Windows (core)
+    name: Windows (MSYS2 UCRT64)
     runs-on: windows-latest
-    timeout-minutes: 30
-    # Expected to fail for now: core/src/files has no implementation for
-    # Windows and stops the build with a compile_error on purpose. The job
-    # shows when that changes, without making the whole run red.
+    timeout-minutes: 90
     continue-on-error: true
     defaults:
       run:
-        shell: bash
+        shell: msys2 {0}
+    env:
+      RUSTUP_TOOLCHAIN: 1.85.1-x86_64-pc-windows-gnu
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: gcc
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Rust 1.85
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          # The PATH of Windows stays, so that cargo and rustup are found.
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+            mingw-w64-ucrt-x86_64-freerdp
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gettext-runtime
+            mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-libvncserver
+            mingw-w64-ucrt-x86_64-pkgconf
+      - name: Rust 1.85.1
+        shell: pwsh
         run: |
-          rustup toolchain install 1.85 --profile minimal --no-self-update
-          rustup default 1.85
+          rustup toolchain install 1.85.1-x86_64-pc-windows-gnu --profile minimal --component clippy,rustfmt --no-self-update
           rustc --version
-      - name: cargo check
-        run: cargo check --locked -p lotse-core
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: cargo build
+        run: cargo build --locked
       - name: cargo test
-        run: cargo test --locked -p lotse-core
+        run: cargo test --locked --workspace
