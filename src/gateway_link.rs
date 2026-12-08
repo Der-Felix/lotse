@@ -3,6 +3,8 @@
 //! free port on 127.0.0.1 over the shared connection to the gateway, which
 //! the tab connects to, and which goes with the tab. The shared connection
 //! itself is a master like that of an SSH tab; it ends when no tab needs it.
+//! Where connections cannot be shared (Windows), the login forwards by
+//! itself, and the forwarding stands as long as that ssh runs.
 
 use std::cell::{Cell, RefCell};
 use std::io::Read;
@@ -34,7 +36,8 @@ pub struct Link {
     pub port: u16,
     /// Of the shared connection, in `ssh_masters`.
     pub master: u64,
-    /// Control path and local port of the forwarding.
+    /// Control path and local port of the forwarding; an empty path for the
+    /// forwarding of a login of its own.
     forward: RefCell<Option<(PathBuf, u16)>>,
     /// The terminal that logged in, while its ssh runs.
     login: RefCell<Option<Rc<Login>>>,
@@ -171,6 +174,20 @@ impl Link {
                 login.term.end_process();
             }
         }
+        // A forwarding of its own goes with the login.
+        let own = self
+            .forward
+            .borrow()
+            .as_ref()
+            .is_some_and(|(path, _)| path.as_os_str().is_empty());
+        if own {
+            self.forward.take();
+        }
+    }
+
+    /// The forwarding of a login of its own, on this port.
+    pub fn set_own_forward(&self, port: u16) {
+        self.forward.replace(Some((PathBuf::new(), port)));
     }
 
     /// The local port of the forwarding, while it stands.
@@ -224,6 +241,10 @@ impl Link {
         let Some((path, port)) = self.forward.take() else {
             return;
         };
+        // One of its own goes with its login.
+        if path.as_os_str().is_empty() {
+            return;
+        }
         // A connection that is gone has taken its forwarding with it.
         let _ = self.ask(&path, port, false).await;
     }
@@ -264,6 +285,17 @@ impl Link {
     }
 }
 
+/// Whether something takes connections on this port of 127.0.0.1: the
+/// forwarding of a login of its own, once that has logged in. A connection
+/// there reaches the desktop for a moment.
+pub async fn listens(port: u16) -> bool {
+    let probe = move || {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        TcpStream::connect_timeout(&address, Duration::from_millis(500)).is_ok()
+    };
+    gio::spawn_blocking(probe).await.unwrap_or(false)
+}
+
 /// The LogLevels of these stations, as `ssh -G` says them; none where it
 /// does not answer (`chain::explain`).
 pub async fn log_levels(stations: Vec<String>) -> Vec<Option<String>> {
@@ -290,4 +322,20 @@ pub fn login_command(
     command.argv.insert(1, "-N".to_owned());
     command.title = gateway.label();
     platform::ssh().keep_on_hangup(command)
+}
+
+/// Where connections are not shared: the login to the gateway forwards
+/// `listen` to the desktop by itself. None for a desktop that ssh could not
+/// take as a host.
+pub fn own_login_command(
+    target: &Target,
+    gateway: &Gateway,
+    listen: u16,
+    host: &str,
+    port: u16,
+) -> Option<lotse_core::command::Command> {
+    let mut command = platform::ssh().command(target, None);
+    command.argv = lotse_core::ssh::own_forwarding(&command.argv, listen, host, port)?;
+    command.title = gateway.label();
+    Some(platform::ssh().keep_on_hangup(command))
 }

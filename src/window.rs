@@ -2097,7 +2097,12 @@ impl MainWindow {
             };
             let dir = match prepared {
                 Ok(Some(dir)) => dir,
-                Ok(None) | Err(_) => {
+                Ok(None) => {
+                    // Not shared here (Windows): the login forwards itself.
+                    link.give_up();
+                    return Self::through_own_login(weak, tab, link, profile, look).await;
+                }
+                Err(_) => {
                     link.give_up();
                     let text = gettext(
                         "The SSH gateway needs a shared connection, which is not possible here.",
@@ -2237,6 +2242,122 @@ impl MainWindow {
                 }
             }
         });
+    }
+
+    /// Where connections cannot be shared: a terminal of its own logs in to
+    /// the gateway with a forwarding of its own, which stands as long as its
+    /// ssh runs. The way is there once the forwarding takes connections.
+    async fn through_own_login(
+        weak: Weak<Self>,
+        tab: Rc<RdpTab>,
+        link: Rc<gateway_link::Link>,
+        profile: Profile,
+        look: Look,
+    ) {
+        let mut target = link.gateway.target();
+        let resolve = |target: Target| async move {
+            gio::spawn_blocking(move || platform::ssh().resolve(&target, None))
+                .await
+                .unwrap_or_default()
+        };
+        // A session as the only station brings its own jump hosts.
+        let jumps = resolve(target.clone()).await.jumps;
+        if target.jump.is_none()
+            && !jumps.is_empty()
+            && lotse_core::chain::first_wrong(&jumps).is_none()
+        {
+            target.jump = Some(lotse_core::chain::join(&jumps));
+        }
+        if link.is_closed() {
+            return;
+        }
+        let (login, port) = match (link.login(), link.local_port()) {
+            (Some(login), Some(port)) => (login, port),
+            _ => {
+                link.forget_login();
+                let port = gio::spawn_blocking(lotse_core::gateway::free_port)
+                    .await
+                    .ok()
+                    .and_then(Result::ok);
+                let Some(port) = port else {
+                    return tab.fail(&gettext("No free port was found on this computer."));
+                };
+                let command = gateway_link::own_login_command(
+                    &target,
+                    &link.gateway,
+                    port,
+                    &link.host,
+                    link.port,
+                );
+                let Some(command) = command else {
+                    let text =
+                        gettext("The SSH gateway {gateway} did not forward to {target}: {reason}")
+                            .replace("{gateway}", &link.gateway.label())
+                            .replace("{target}", &link.target())
+                            .replace("{reason}", &gettext("ssh could not be started."));
+                    return tab.fail(&text);
+                };
+                let (widget, term) = platform::create_terminal(&look);
+                let login = link.set_login(&widget, term.clone());
+                let notice = lotse_core::chain::notice(link.gateway.stations(), &link.target());
+                let fed = Instant::now();
+                term.feed(notice.as_bytes());
+                login.shown_since(fed, NOTICE_TIME).await;
+                if link.is_closed() {
+                    return;
+                }
+                let ended = login.ended.clone();
+                term.connect_ended(Box::new(move || ended.set(true)));
+                let ended = login.ended.clone();
+                term.spawn(
+                    &command,
+                    Box::new(move |result| {
+                        if result.is_err() {
+                            ended.set(true);
+                        }
+                    }),
+                );
+                link.set_own_forward(port);
+                (login, port)
+            }
+        };
+        let mut asked = 0;
+        loop {
+            if link.is_closed() {
+                return;
+            }
+            if login.ended.get() {
+                let said = login.term.since_start(usize::MAX);
+                link.forget_login();
+                let later = link.gateway.stations()[1..].to_vec();
+                let levels = gateway_link::log_levels(later).await;
+                let text = link.gateway.login_message(&said, &link.target(), &levels);
+                return tab.fail(&text);
+            }
+            if gateway_link::listens(port).await {
+                break;
+            }
+            // Asked for a password, a key or a host key: the user answers
+            // in the terminal.
+            asked += 1;
+            if asked == 2 {
+                tab.show_login(&login.widget);
+                login.term.grab_focus();
+            }
+            glib::timeout_future(Duration::from_millis(250)).await;
+        }
+        if link.is_closed() {
+            return;
+        }
+        tab.set_through(Some(port));
+        if tab.is_vnc() {
+            tab.connect_vnc(&profile);
+        } else {
+            tab.connect(&profile);
+        }
+        if let Some(this) = weak.upgrade() {
+            this.check_connections();
+        }
     }
 
     fn new_session(self: &Rc<Self>) -> Rc<NewSessionDialog> {

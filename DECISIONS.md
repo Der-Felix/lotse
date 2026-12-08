@@ -4636,3 +4636,18 @@ Each entry: decision, alternatives, reason.
      a unit test that stores and finds under names of its own
      (`lotse-test/...`) and removes them, and a VNC login with "Save in the
      keyring" that the next start of Lotse used without asking.
+340. **RDP and VNC through an SSH gateway without shared connections.**
+     The forwarding of a gateway (254) is asked of the shared
+     connection; Windows has none (317). There the login terminal of the
+     gateway forwards by itself: `ssh -N -o ExitOnForwardFailure=yes
+     -L 127.0.0.1:<free port>:<host>:<port> <gateway>`, with the jump hosts
+     of the session as on Linux. ssh opens the port only after the login,
+     so Lotse tries every 250 ms whether it takes connections; from the
+     second try on the terminal is shown and has the focus (also when it is
+     not yet on screen: then once it is mapped), so that a password, a
+     passphrase or a host key can be answered there. The forwarding goes
+     with that ssh: when the login ends, the link forgets the port, and the
+     next attempt logs in again. Where the shared connection is possible,
+     nothing changes. Tested on Windows: VNC through a test sshd in WSL
+     with a key that has a passphrase, typed into the login terminal; the
+     desktop came in the tab with "Through lotsetest".

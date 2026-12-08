@@ -1229,9 +1229,24 @@ impl Terminal for WinTerminal {
     }
 
     fn grab_focus(&self) {
-        if let Some(canvas) = self.inner().and_then(|inner| inner.canvas()) {
+        let Some(canvas) = self.inner().and_then(|inner| inner.canvas()) else {
+            return;
+        };
+        if canvas.is_mapped() {
             canvas.grab_focus();
+            return;
         }
+        // Shown with the next frame, as a page of a stack that was just
+        // chosen: GTK gives the focus only to what is shown.
+        let handler: Rc<RefCell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let once = handler.clone();
+        let id = canvas.connect_map(move |canvas| {
+            canvas.grab_focus();
+            if let Some(id) = once.take() {
+                canvas.disconnect(id);
+            }
+        });
+        handler.replace(Some(id));
     }
 
     fn connect_title_changed(&self, f: TitleChanged) {
