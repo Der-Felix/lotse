@@ -130,13 +130,17 @@ MobaXterm.
   greyed out. When an SSH tab connects, it appears and is chosen (unless
   `sftp_sidebar_auto` is off); "Sessions" chosen by hand stays for that tab.
 - Sessions: quick-connect field (monospace, Enter connects; suggestions from
-  ~/.ssh/config hosts), filter field, then the tree: section "Favorites"
+  ~/.ssh/config hosts), filter field with two buttons of a symbol alone
+  beside it (tooltips "Expand All Folders", "Collapse All Folders"), then
+  the tree: section "Favorites"
   (a heading, not in capitals; only if there are any), then the node "User sessions" with the folders and
   sessions, then, if switched on, "SSH configuration". Folders nest to any
   depth, with expander arrows, the colored folder of the icon theme, the
   symbol chosen for the folder if any, name and count. Each session: symbol
   of its kind (or the one chosen for it), name, green dot when connected.
   Rows are compact: 23 px. A host may appear in Favorites and in a folder.
+  Folders are sorted by name. Which ones are collapsed is kept across a
+  restart, in the state folder (folds.toml), not in the configuration.
 - Hosts from ~/.ssh/config are NOT shown by default. A setting "Show hosts
   from ~/.ssh/config" adds a read-only section at the bottom.
 - Tools: a list of the existing tools, each a row with symbol and text:

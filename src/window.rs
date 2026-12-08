@@ -4924,7 +4924,16 @@ mod tests {
         // Those with a symbol alone are the ones of the narrow places.
         symbols.sort();
         symbols.dedup();
-        assert_eq!(symbols, ["Close tab", "Hide sidebar", "New local terminal"]);
+        assert_eq!(
+            symbols,
+            [
+                "Close tab",
+                "Collapse All Folders",
+                "Expand All Folders",
+                "Hide sidebar",
+                "New local terminal"
+            ]
+        );
         window.window.close();
         settle(200);
     }

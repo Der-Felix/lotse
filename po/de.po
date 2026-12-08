@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-07 23:29+0100\n"
+"POT-Creation-Date: 2026-12-08 11:06+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -301,7 +301,7 @@ msgstr "Kommentar"
 #: core/src/import.rs:256 core/src/manage.rs:475 core/src/store.rs:454
 #: core/src/store.rs:490 core/src/store.rs:550 core/src/store.rs:572
 #: core/src/store.rs:583 core/src/store.rs:607 core/src/store.rs:1314
-#: src/import_dialog.rs:413
+#: src/import_dialog.rs:420
 msgid "A session of this name exists already."
 msgstr "Eine Sitzung dieses Namens gibt es bereits."
 
@@ -596,31 +596,31 @@ msgstr "Netz {rate}"
 msgid "Disk / {percent} %"
 msgstr "Platte / {percent} %"
 
-#: core/src/sessions.rs:301 core/src/sessions.rs:319
+#: core/src/sessions.rs:365 core/src/sessions.rs:383
 msgid "favorites must be a list of names"
 msgstr "favorites muss eine Liste von Namen sein"
 
-#: core/src/sessions.rs:310 core/src/sessions.rs:378 core/src/sessions.rs:677
+#: core/src/sessions.rs:374 core/src/sessions.rs:442 core/src/sessions.rs:742
 msgid "unknown host {host}"
 msgstr "unbekannter Host {host}"
 
-#: core/src/sessions.rs:396 core/src/sessions.rs:404
+#: core/src/sessions.rs:460 core/src/sessions.rs:468
 msgid "ssh-host must hold a table for each host"
 msgstr "ssh-host muss für jeden Host eine Tabelle enthalten"
 
-#: core/src/sessions.rs:556
+#: core/src/sessions.rs:621
 msgid "further problems are not shown"
 msgstr "weitere Probleme werden nicht angezeigt"
 
-#: core/src/sessions.rs:629
+#: core/src/sessions.rs:694
 msgid "\"folder\" must be a list of tables ([[folder]])"
 msgstr "\"folder\" muss eine Liste von Tabellen sein ([[folder]])"
 
-#: core/src/sessions.rs:638
+#: core/src/sessions.rs:703
 msgid "a folder has no name"
 msgstr "ein Ordner hat keinen Namen"
 
-#: core/src/sessions.rs:652 core/src/sessions.rs:664
+#: core/src/sessions.rs:717 core/src/sessions.rs:729
 msgid "hosts of folder {name} must be a list of names"
 msgstr "hosts des Ordners {name} muss eine Liste von Namen sein"
 
@@ -882,7 +882,7 @@ msgstr ""
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr "~/.ssh/config konnte nicht erweitert werden: {reason}"
 
-#: core/src/store.rs:615 src/import_dialog.rs:472 src/window.rs:2221
+#: core/src/store.rs:615 src/import_dialog.rs:479 src/window.rs:2221
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr "~/.ssh/config wurde erweitert. Sicherung: {file}"
 
@@ -1042,7 +1042,7 @@ msgid "Answer"
 msgstr "Antwort"
 
 #: src/askpass.rs:522 src/export_dialog.rs:226 src/ftp_tab.rs:198
-#: src/helpers.rs:544 src/import_dialog.rs:170 src/multi_exec.rs:106
+#: src/helpers.rs:544 src/import_dialog.rs:181 src/multi_exec.rs:106
 #: src/new_session.rs:473 src/new_session.rs:1367 src/new_session.rs:2198
 #: src/new_session.rs:2234 src/rdp/dialogs.rs:82 src/rdp/dialogs.rs:174
 #: src/tree_actions.rs:74 src/tree_actions.rs:391 src/tunnel_dialog.rs:391
@@ -1091,7 +1091,7 @@ msgstr "Gestoppt."
 
 #: src/carriers.rs:207 src/carriers.rs:231 src/carriers.rs:238
 #: src/carriers.rs:259 src/carriers.rs:340 src/carriers.rs:440
-#: src/export_dialog.rs:453 src/import_dialog.rs:275 src/opened.rs:218
+#: src/export_dialog.rs:453 src/import_dialog.rs:286 src/opened.rs:218
 #: src/opened.rs:224 src/rdp/tab.rs:1133 src/rdp/tab.rs:1191 src/window.rs:1739
 #: src/window.rs:2067 src/window.rs:2325 src/window.rs:2404 src/window.rs:2864
 #: src/window.rs:3746
@@ -1191,14 +1191,9 @@ msgid "Export Sessions"
 msgstr "Sitzungen exportieren"
 
 #
-#: src/export_dialog.rs:478
+#: src/export_dialog.rs:477
 msgid "Export Finished"
 msgstr "Export abgeschlossen"
-
-#: src/export_dialog.rs:481 src/help.rs:128 src/helpers.rs:230
-#: src/helpers.rs:652 src/import_dialog.rs:334 src/new_session.rs:217
-msgid "_Close"
-msgstr "_Schließen"
 
 #: src/files_view.rs:43
 msgid "Upload the selection to the server"
@@ -1369,6 +1364,10 @@ msgid ""
 msgstr ""
 "Kein Programm für Webseiten hat sie geöffnet. Die Adresse zum Kopieren in "
 "einen Browser:"
+
+#: src/help.rs:128 src/helpers.rs:230 src/helpers.rs:652 src/new_session.rs:217
+msgid "_Close"
+msgstr "_Schließen"
 
 #: src/help.rs:136 src/help.rs:140 src/help.rs:156 src/toolbar.rs:23
 #: src/toolbar.rs:435
@@ -1557,11 +1556,11 @@ msgstr "Schnellverbindung: benutzer@host:port oder rdp://host"
 msgid "Connect"
 msgstr "Verbinden"
 
-#: src/home.rs:63 src/sidebar.rs:179 src/toolbar.rs:146
+#: src/home.rs:63 src/sidebar.rs:189 src/toolbar.rs:146
 msgid "New session"
 msgstr "Neue Sitzung"
 
-#: src/home.rs:65 src/tabstrip.rs:49
+#: src/home.rs:65 src/tabstrip.rs:52
 msgid "Local terminal"
 msgstr "Lokales Terminal"
 
@@ -1573,7 +1572,7 @@ msgstr ""
 "Sitzungen, die Sie öffnen, erscheinen hier. Öffnen Sie eine aus dem "
 "Sitzungsbaum, oder verbinden Sie sich oben."
 
-#: src/home.rs:96 src/rail.rs:223 src/sidebar.rs:183 src/toolbar.rs:331
+#: src/home.rs:96 src/rail.rs:223 src/sidebar.rs:193 src/toolbar.rs:331
 msgid "Import from MobaXterm…"
 msgstr "Aus MobaXterm importieren …"
 
@@ -1605,7 +1604,7 @@ msgstr "Sitzungen importieren"
 msgid "The file is too large."
 msgstr "Die Datei ist zu groß."
 
-#: src/import_dialog.rs:129
+#: src/import_dialog.rs:140
 msgid ""
 "Choose the sessions to take over into the session tree. The file is only "
 "read, never changed."
@@ -1613,43 +1612,43 @@ msgstr ""
 "Wählen Sie die Sitzungen, die in den Sitzungsbaum übernommen werden. Die "
 "Datei wird nur gelesen, nie verändert."
 
-#: src/import_dialog.rs:140
+#: src/import_dialog.rs:151
 msgid "The file holds no session that can be imported."
 msgstr "Die Datei enthält keine Sitzung, die sich importieren lässt."
 
-#: src/import_dialog.rs:154
+#: src/import_dialog.rs:165
 msgid "Lines that were left out or changed"
 msgstr "Ausgelassene oder geänderte Zeilen"
 
-#: src/import_dialog.rs:171
+#: src/import_dialog.rs:182
 msgid "_Import"
 msgstr "_Importieren"
 
-#: src/import_dialog.rs:331
+#: src/import_dialog.rs:341
 msgid "Import Finished"
 msgstr "Import abgeschlossen"
 
-#: src/import_dialog.rs:377
+#: src/import_dialog.rs:384
 msgid "top level"
 msgstr "oberste Ebene"
 
-#: src/import_dialog.rs:409
+#: src/import_dialog.rs:416
 msgid "Skip"
 msgstr "Überspringen"
 
-#: src/import_dialog.rs:409 src/sftp_browser.rs:1428
+#: src/import_dialog.rs:416 src/sftp_browser.rs:1428
 msgid "Rename"
 msgstr "Umbenennen"
 
-#: src/import_dialog.rs:409 src/transfer_panel.rs:563
+#: src/import_dialog.rs:416 src/transfer_panel.rs:563
 msgid "Replace"
 msgstr "Ersetzen"
 
-#: src/import_dialog.rs:415
+#: src/import_dialog.rs:422
 msgid "Name taken"
 msgstr "Name vergeben"
 
-#: src/import_dialog.rs:432
+#: src/import_dialog.rs:439
 msgid ""
 "Sessions in the file: {count}. Passwords, keys and host keys are never "
 "imported."
@@ -1657,27 +1656,27 @@ msgstr ""
 "Sitzungen in der Datei: {count}. Passwörter, Schlüssel und Host-Keys werden "
 "nie importiert."
 
-#: src/import_dialog.rs:438
+#: src/import_dialog.rs:445
 msgid "Line {line}: {text}"
 msgstr "Zeile {line}: {text}"
 
-#: src/import_dialog.rs:453
+#: src/import_dialog.rs:460
 msgid "Imported: {count}"
 msgstr "Importiert: {count}"
 
-#: src/import_dialog.rs:455
+#: src/import_dialog.rs:462
 msgid "Renamed: {old} to {new}"
 msgstr "Umbenannt: {old} in {new}"
 
-#: src/import_dialog.rs:459
+#: src/import_dialog.rs:466
 msgid "Replaced: {name}"
 msgstr "Ersetzt: {name}"
 
-#: src/import_dialog.rs:462
+#: src/import_dialog.rs:469
 msgid "Not imported: {name}: {reason}"
 msgstr "Nicht importiert: {name}: {reason}"
 
-#: src/import_dialog.rs:469
+#: src/import_dialog.rs:476
 msgid "Folder created: {folder}"
 msgstr "Ordner angelegt: {folder}"
 
@@ -1751,7 +1750,7 @@ msgstr "Seriell"
 msgid "A serial line of this computer"
 msgstr "Eine serielle Leitung dieses Rechners"
 
-#: src/new_session.rs:94 src/sidebar.rs:947
+#: src/new_session.rs:94 src/sidebar.rs:1111
 msgid "No symbol"
 msgstr "Kein Symbol"
 
@@ -2109,7 +2108,7 @@ msgstr "Erweitert"
 msgid "Terminal"
 msgstr "Terminal"
 
-#: src/new_session.rs:994 src/sidebar.rs:971
+#: src/new_session.rs:994 src/sidebar.rs:1135
 msgid "Network"
 msgstr "Netzwerk"
 
@@ -2902,7 +2901,7 @@ msgstr "Umbenennen …"
 msgid "Permissions…"
 msgstr "Rechte …"
 
-#: src/sftp_browser.rs:438 src/sidebar.rs:93
+#: src/sftp_browser.rs:438 src/sidebar.rs:94
 msgid "Delete…"
 msgstr "Löschen …"
 
@@ -2910,7 +2909,7 @@ msgstr "Löschen …"
 msgid "New File…"
 msgstr "Neue Datei …"
 
-#: src/sftp_browser.rs:442 src/sidebar.rs:102
+#: src/sftp_browser.rs:442 src/sidebar.rs:103
 msgid "New Folder…"
 msgstr "Neuer Ordner …"
 
@@ -3075,59 +3074,67 @@ msgstr "{d}.{m}."
 msgid "{Y}-{m}-{d}"
 msgstr "{d}.{m}.{Y}"
 
-#: src/sidebar.rs:89
+#: src/sidebar.rs:90
 msgid "Log In as Another User…"
 msgstr "Als anderer Benutzer anmelden…"
 
-#: src/sidebar.rs:90
+#: src/sidebar.rs:91
 msgid "Edit…"
 msgstr "Bearbeiten …"
 
-#: src/sidebar.rs:91
+#: src/sidebar.rs:92
 msgid "Duplicate"
 msgstr "Duplizieren"
 
-#: src/sidebar.rs:92
+#: src/sidebar.rs:93
 msgid "Move to Folder…"
 msgstr "In Ordner verschieben …"
 
-#: src/sidebar.rs:94
+#: src/sidebar.rs:95
 msgid "Ping"
 msgstr "Ping"
 
-#: src/sidebar.rs:95
+#: src/sidebar.rs:96
 msgid "Check Port"
 msgstr "Port prüfen"
 
-#: src/sidebar.rs:101
+#: src/sidebar.rs:102
 msgid "New Session Here…"
 msgstr "Neue Sitzung hier …"
 
-#: src/sidebar.rs:103
+#: src/sidebar.rs:104
 msgid "Rename Folder…"
 msgstr "Ordner umbenennen …"
 
-#: src/sidebar.rs:104
+#: src/sidebar.rs:105
 msgid "Delete Folder…"
 msgstr "Ordner löschen …"
 
-#: src/sidebar.rs:105
+#: src/sidebar.rs:106
 msgid "Open All Sessions"
 msgstr "Alle Sitzungen öffnen"
 
-#: src/sidebar.rs:152
+#: src/sidebar.rs:162
 msgid "Filter …"
 msgstr "Filtern …"
 
-#: src/sidebar.rs:174 src/toolbar.rs:399
+#: src/sidebar.rs:184 src/toolbar.rs:399
 msgid "Show hosts from ~/.ssh/config"
 msgstr "Hosts aus ~/.ssh/config anzeigen"
 
-#: src/sidebar.rs:210
+#: src/sidebar.rs:220
 msgid "Configuration problems (see tooltip)"
 msgstr "Probleme in der Konfiguration (siehe Tooltip)"
 
-#: src/sidebar.rs:635
+#: src/sidebar.rs:234
+msgid "Expand All Folders"
+msgstr "Alle Ordner aufklappen"
+
+#: src/sidebar.rs:235
+msgid "Collapse All Folders"
+msgstr "Alle Ordner zuklappen"
+
+#: src/sidebar.rs:753
 msgid ""
 "No sessions yet, and no hosts in ~/.ssh/config. Create a session, or take "
 "yours over from MobaXterm."
@@ -3135,7 +3142,7 @@ msgstr ""
 "Noch keine Sitzungen, und keine Hosts in ~/.ssh/config. Legen Sie eine "
 "Sitzung an, oder übernehmen Sie Ihre aus MobaXterm."
 
-#: src/sidebar.rs:637
+#: src/sidebar.rs:755
 msgid ""
 "No sessions yet. Create one, take yours over from MobaXterm, or show the "
 "hosts of ~/.ssh/config."
@@ -3143,55 +3150,55 @@ msgstr ""
 "Noch keine Sitzungen. Legen Sie eine an, übernehmen Sie Ihre aus MobaXterm, "
 "oder zeigen Sie die Hosts aus ~/.ssh/config."
 
-#: src/sidebar.rs:646
+#: src/sidebar.rs:764
 msgid "No matches."
 msgstr "Keine Treffer."
 
-#: src/sidebar.rs:672
+#: src/sidebar.rs:790
 msgid "Favorites"
 msgstr "Favoriten"
 
-#: src/sidebar.rs:679
+#: src/sidebar.rs:797
 msgid "User sessions"
 msgstr "Eigene Sitzungen"
 
-#: src/sidebar.rs:686
+#: src/sidebar.rs:805
 msgid "SSH configuration"
 msgstr "SSH-Konfiguration"
 
-#: src/sidebar.rs:967
+#: src/sidebar.rs:1131
 msgid "Linux"
 msgstr "Linux"
 
-#: src/sidebar.rs:968
+#: src/sidebar.rs:1132
 msgid "Windows"
 msgstr "Windows"
 
-#: src/sidebar.rs:969
+#: src/sidebar.rs:1133
 msgid "Database"
 msgstr "Datenbank"
 
-#: src/sidebar.rs:970
+#: src/sidebar.rs:1134
 msgid "Web"
 msgstr "Web"
 
-#: src/sidebar.rs:972
+#: src/sidebar.rs:1136
 msgid "Container"
 msgstr "Container"
 
-#: src/sidebar.rs:973
+#: src/sidebar.rs:1137
 msgid "Star"
 msgstr "Stern"
 
-#: src/sidebar.rs:1005 src/tunnel_dialog.rs:197
+#: src/sidebar.rs:1169 src/tunnel_dialog.rs:197
 msgid "Running"
 msgstr "Läuft"
 
-#: src/sidebar.rs:1100
+#: src/sidebar.rs:1264
 msgid "Configured: {target}"
 msgstr "Konfiguriert: {target}"
 
-#: src/sidebar.rs:1105
+#: src/sidebar.rs:1269
 msgid "Also named: {names}"
 msgstr "Weitere Namen: {names}"
 
@@ -3223,23 +3230,23 @@ msgstr "Nach unten"
 msgid "Remove"
 msgstr "Entfernen"
 
-#: src/tabstrip.rs:53
+#: src/tabstrip.rs:56
 msgid "Serial line"
 msgstr "Serielle Leitung"
 
-#: src/tabstrip.rs:55
+#: src/tabstrip.rs:58
 msgid "FTP (not encrypted)"
 msgstr "FTP (unverschlüsselt)"
 
-#: src/tabstrip.rs:102 src/toolbar.rs:27
+#: src/tabstrip.rs:105 src/toolbar.rs:27
 msgid "New local terminal"
 msgstr "Neues lokales Terminal"
 
-#: src/tabstrip.rs:108 src/tabstrip.rs:111
+#: src/tabstrip.rs:111 src/tabstrip.rs:114
 msgid "Start page"
 msgstr "Startseite"
 
-#: src/tabstrip.rs:296 src/toolbar.rs:29
+#: src/tabstrip.rs:299 src/toolbar.rs:29
 msgid "Close tab"
 msgstr "Tab schließen"
 
@@ -4424,7 +4431,8 @@ msgstr "Einmal als anderer Benutzer anmelden, aus dem Menü einer Sitzung"
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:63
 msgid "Connecting again logs in anew and shows the message of the server"
-msgstr "Erneutes Verbinden meldet sich neu an und zeigt die Meldung des Servers"
+msgstr ""
+"Erneutes Verbinden meldet sich neu an und zeigt die Meldung des Servers"
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:64
 msgid "The names of one Host line are one entry in the session tree"

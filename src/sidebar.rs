@@ -3,13 +3,14 @@
 //! from the SSH configuration.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::extras::{Extras, Icon};
+use crate::folds::{self, Folder};
 use crate::i18n::gettext;
 use crate::plain::{Link, Plain};
 use crate::platform::paths;
@@ -129,8 +130,17 @@ struct Inner {
     /// Number of the latest reload; older results are dropped.
     generation: Cell<u64>,
     loaded: Cell<bool>,
-    /// Paths of the folders that the user collapsed.
-    collapsed: RefCell<HashSet<String>>,
+    /// The folders that the user collapsed, by the names that lead to them;
+    /// kept in the state folder (`folds`).
+    collapsed: RefCell<BTreeSet<Folder>>,
+    /// While the folds are written; `save_again` says that they changed
+    /// meanwhile.
+    saving: Cell<bool>,
+    save_again: Cell<bool>,
+    /// While folders are closed again that a folder opened with it.
+    restoring: Cell<bool>,
+    expand_all: gtk::Button,
+    collapse_all: gtk::Button,
     on_loaded: RefCell<Option<LoadedHandler>>,
     menu: gtk::PopoverMenu,
     actions: gio::SimpleActionGroup,
@@ -212,8 +222,24 @@ impl SessionList {
             .visible(false)
             .css_classes(["warning", "caption"])
             .build();
+        // Beside the filter: open and close all folders (GitHub issue 11).
+        filter.set_hexpand(true);
+        let fold_button = |icon: &str, tip: String| {
+            gtk::Button::builder()
+                .icon_name(icon)
+                .tooltip_text(tip)
+                .valign(gtk::Align::Center)
+                .build()
+        };
+        let expand_all = fold_button(crate::icons::PAN_DOWN, gettext("Expand All Folders"));
+        let collapse_all = fold_button(crate::icons::PAN_UP, gettext("Collapse All Folders"));
+        let filter_bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        filter_bar.add_css_class("filter-bar");
+        filter_bar.append(&filter);
+        filter_bar.append(&expand_all);
+        filter_bar.append(&collapse_all);
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        root.append(&filter);
+        root.append(&filter_bar);
         root.append(&stack);
         root.append(&problems);
 
@@ -233,6 +259,11 @@ impl SessionList {
             generation: Cell::new(0),
             loaded: Cell::new(false),
             collapsed: RefCell::default(),
+            saving: Cell::new(false),
+            save_again: Cell::new(false),
+            restoring: Cell::new(false),
+            expand_all,
+            collapse_all,
             on_loaded: RefCell::default(),
             menu: gtk::PopoverMenu::builder().has_arrow(false).build(),
             actions: gio::SimpleActionGroup::new(),
@@ -240,6 +271,14 @@ impl SessionList {
             on_request: RefCell::default(),
         }));
         this.0.setup_menu();
+        for (button, expanded) in [(&this.0.expand_all, true), (&this.0.collapse_all, false)] {
+            let weak = Rc::downgrade(&this.0);
+            button.connect_clicked(move |_| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.set_all_expanded(expanded);
+                }
+            });
+        }
 
         let weak = Rc::downgrade(&this.0);
         let factory = gtk::SignalListItemFactory::new();
@@ -337,12 +376,24 @@ impl SessionList {
         let inner = self.0.clone();
         let generation = inner.generation.get() + 1;
         inner.generation.set(generation);
+        // The folds only once: later the tree in the window knows them better.
+        let first = !inner.loaded.get();
         glib::spawn_future_local(async move {
             let home = paths().home();
             let config_dir = paths().config();
-            let loaded = gio::spawn_blocking(move || sessions::load(&home, &config_dir)).await;
+            let state_dir = paths().state().join("lotse");
+            let loaded = gio::spawn_blocking(move || {
+                let folds = first.then(|| folds::read(&state_dir));
+                (sessions::load(&home, &config_dir), folds)
+            })
+            .await;
             match loaded {
-                Ok(tree) if inner.generation.get() == generation => inner.show(tree),
+                Ok((tree, folds)) if inner.generation.get() == generation => {
+                    if let Some(folds) = folds.filter(|_| !inner.loaded.get()) {
+                        *inner.collapsed.borrow_mut() = folds;
+                    }
+                    inner.show(tree);
+                }
                 Ok(_) => {}
                 Err(_) => glib::g_warning!("lotse", "Loading the session tree failed"),
             }
@@ -590,25 +641,92 @@ impl Inner {
         }
     }
 
-    /// Stores which visible folders are collapsed before the model is rebuilt.
-    fn remember_collapsed(&self) {
+    /// Takes over which of the visible folders are open and which are closed,
+    /// before the model is rebuilt and whenever the user opens or closes one.
+    /// Folders that are not visible keep what they had. Under a filter,
+    /// which opens all, nothing. Returns whether anything changed.
+    fn remember_collapsed(&self) -> bool {
         if !self.filter.borrow().trim().is_empty() {
+            return false;
+        }
+        let Some(model) = self.list.model() else {
+            return false;
+        };
+        let mut collapsed = self.collapsed.borrow_mut();
+        let mut changed = false;
+        for position in 0..model.n_items() {
+            let row = model.item(position).and_downcast::<gtk::TreeListRow>();
+            let Some(row) = row else { continue };
+            let Some(names) = folder_names(&row) else {
+                continue;
+            };
+            changed |= if row.is_expanded() {
+                collapsed.remove(&names)
+            } else {
+                collapsed.insert(names)
+            };
+        }
+        changed
+    }
+
+    /// Opens or closes every folder, at every depth (GitHub issue 11). Under
+    /// a filter only those shown, and nothing is remembered.
+    fn set_all_expanded(self: &Rc<Self>, expanded: bool) {
+        if self.filter.borrow().trim().is_empty() {
+            let mut all = BTreeSet::new();
+            if !expanded {
+                folder_paths(&self.tree.borrow().folders, &mut Vec::new(), &mut all);
+            }
+            *self.collapsed.borrow_mut() = all;
+            self.refresh();
+            self.save_folds();
             return;
         }
         let Some(model) = self.list.model() else {
             return;
         };
-        let mut collapsed = HashSet::new();
-        for position in 0..model.n_items() {
+        // From the end, so that closing a folder moves none still to come.
+        for position in (0..model.n_items()).rev() {
             let row = model.item(position).and_downcast::<gtk::TreeListRow>();
-            if let Some(row) = row.filter(|row| !row.is_expanded()) {
-                collapsed.extend(folder_path(&row));
+            if let Some(row) = row.filter(|row| row.is_expandable()) {
+                row.set_expanded(expanded);
             }
         }
-        *self.collapsed.borrow_mut() = collapsed;
     }
 
-    fn show(&self, tree: Tree) {
+    /// Writes the folds of the folders that the tree has, one write at a
+    /// time, in the background.
+    fn save_folds(self: &Rc<Self>) {
+        if self.saving.replace(true) {
+            self.save_again.set(true);
+            return;
+        }
+        let inner = self.clone();
+        glib::spawn_future_local(async move {
+            loop {
+                inner.save_again.set(false);
+                let mut known = BTreeSet::new();
+                folder_paths(&inner.tree.borrow().folders, &mut Vec::new(), &mut known);
+                let folds: BTreeSet<Folder> = inner
+                    .collapsed
+                    .borrow()
+                    .intersection(&known)
+                    .cloned()
+                    .collect();
+                let state_dir = paths().state().join("lotse");
+                let written = gio::spawn_blocking(move || folds::write(&state_dir, &folds)).await;
+                if !matches!(written, Ok(Ok(()))) {
+                    glib::g_warning!("lotse", "The folds of the session tree were not saved");
+                }
+                if !inner.save_again.get() {
+                    break;
+                }
+            }
+            inner.saving.set(false);
+        });
+    }
+
+    fn show(self: &Rc<Self>, tree: Tree) {
         self.problems.set_visible(!tree.problems.is_empty());
         self.problems
             .set_tooltip_text(Some(&tree.problems.join("\n")));
@@ -621,7 +739,7 @@ impl Inner {
         self.refresh();
     }
 
-    fn refresh(&self) {
+    fn refresh(self: &Rc<Self>) {
         // Nothing to say before the first load has finished.
         if !self.loaded.get() {
             return;
@@ -702,7 +820,7 @@ impl Inner {
             let collapsed = self.collapsed.borrow();
             let mut position = 0;
             while let Some(row) = model.item(position).and_downcast::<gtk::TreeListRow>() {
-                if folder_path(&row).is_some_and(|path| collapsed.contains(&path)) {
+                if folder_names(&row).is_some_and(|names| collapsed.contains(&names)) {
                     row.set_expanded(false);
                 }
                 position += 1;
@@ -716,6 +834,43 @@ impl Inner {
             .build();
         self.list.set_model(Some(&selection));
         self.stack.set_visible_child_name("list");
+        // From now on each folder that the user opens or closes is kept.
+        let weak = Rc::downgrade(self);
+        model.connect_items_changed(move |model, position, _, added| {
+            let Some(inner) = weak.upgrade() else { return };
+            if inner.restoring.get() {
+                return;
+            }
+            inner.restore_folds(model, position, added);
+            if inner.remember_collapsed() {
+                inner.save_folds();
+            }
+        });
+    }
+
+    /// A folder that was opened shows its folders opened (the model opens
+    /// them itself): those that were closed are closed again.
+    fn restore_folds(&self, model: &gtk::TreeListModel, position: u32, added: u32) {
+        if added == 0 || !self.filter.borrow().trim().is_empty() {
+            return;
+        }
+        let rows: Vec<gtk::TreeListRow> = {
+            let collapsed = self.collapsed.borrow();
+            // From the end: a folder before the folders in it would hide them.
+            (position..position.saturating_add(added))
+                .rev()
+                .filter_map(|p| model.item(p).and_downcast::<gtk::TreeListRow>())
+                .filter(|row| {
+                    row.is_expanded()
+                        && folder_names(row).is_some_and(|names| collapsed.contains(&names))
+                })
+                .collect()
+        };
+        self.restoring.set(true);
+        for row in rows {
+            row.set_expanded(false);
+        }
+        self.restoring.set(false);
     }
 }
 
@@ -889,13 +1044,21 @@ fn row_of(row: &gtk::TreeListRow) -> Option<Row> {
     Some(value)
 }
 
-/// Names of the folder and its parents, or nothing for other rows.
-fn folder_path(row: &gtk::TreeListRow) -> Option<String> {
-    let Some(Row::Node(Node::Folder { name, .. })) = row_of(row) else {
-        return None;
-    };
-    let parent = row.parent().and_then(|parent| folder_path(&parent));
-    Some(format!("{}/{name}", parent.unwrap_or_default()))
+/// The names that lead to a folder, it last; nothing for other rows.
+fn folder_names(row: &gtk::TreeListRow) -> Option<Folder> {
+    matches!(row_of(row), Some(Row::Node(Node::Folder { .. }))).then(|| names_to(row))
+}
+
+/// Every folder of `nodes` and below, by the names that lead to it.
+fn folder_paths(nodes: &[Node], names: &mut Vec<String>, out: &mut BTreeSet<Folder>) {
+    for node in nodes {
+        if let Node::Folder { name, children, .. } = node {
+            names.push(name.clone());
+            out.insert(names.clone());
+            folder_paths(children, names, out);
+            names.pop();
+        }
+    }
 }
 
 /// The names of the folders that lead to a row, the outermost first.
@@ -1264,6 +1427,44 @@ mod tests {
         list.0.show(sessions::load(&home, &home.join(".config")));
         assert_eq!(list.texts().len(), 10);
         list.0.list.emit_by_name::<()>("activate", &[&5u32]);
+
+        // All folders close at once, at every depth (GitHub issue 11).
+        list.0.collapse_all.emit_clicked();
+        let top = ["[Favorites]", "web1", "rds1", "Desk PC", "[User sessions]"];
+        assert_eq!(list.texts()[..5], top);
+        assert_eq!(list.texts()[5..], ["Databases 1", "Office 1", "loose"]);
+        // A folder that is opened shows its folders as they were: closed.
+        list.0.list.emit_by_name::<()>("activate", &[&6u32]);
+        assert_eq!(
+            list.texts()[5..],
+            ["Databases 1", "Office 1", "Floor 1 1", "loose"]
+        );
+        // Kept in the state folder, and read at the next start.
+        let state = paths().state().join("lotse");
+        let names = |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).into()).collect() };
+        let closed: BTreeSet<Folder> =
+            [names(&["Databases"]), names(&["Office", "Floor 1"])].into();
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let context = glib::MainContext::default();
+            while !done() {
+                assert!(std::time::Instant::now() < end, "{what}");
+                while context.iteration(false) {}
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        wait("folds written", &|| folds::read(&state) == closed);
+        let again = SessionList::new(|_| {}, || {});
+        again.reload();
+        wait("tree read again", &|| !again.texts().is_empty());
+        assert_eq!(
+            again.texts()[5..],
+            ["Databases 1", "Office 1", "Floor 1 1", "loose"]
+        );
+        // And all open at once.
+        list.0.expand_all.emit_clicked();
+        assert_eq!(list.texts().len(), 11);
+        wait("folds cleared", &|| folds::read(&state).is_empty());
 
         // Without db1, which is in a folder (GitHub issue 14).
         list.set_show_ssh_hosts(true);

@@ -127,6 +127,11 @@ paned > separator { background: var(--border); min-width: 1px; border: none; box
 .tool-list > row:hover { background: var(--hover); }
 .tool-list > row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .filter { margin: 0 8px 4px; }
+/* The filter of the session tree, with the buttons to open and close all folders. */
+.filter-bar { margin: 0 8px 4px; }
+.filter-bar > .filter { margin: 0; }
+.filter-bar > button { min-height: 26px; min-width: 26px; padding: 0; background: none; box-shadow: none; border-radius: 4px; color: var(--text-dim); }
+.filter-bar > button:hover { background: var(--hover); color: var(--text); }
 .session-list { background: none; padding: 0 6px; }
 .heading { color: var(--text-dim); font-weight: bold; font-size: 11px; letter-spacing: 0.6px; padding-top: 6px; }
 .heading image { -gtk-icon-size: 12px; }

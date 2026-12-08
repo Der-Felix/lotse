@@ -11,6 +11,7 @@ pub mod document;
 pub mod exchange;
 pub mod extras;
 pub mod files;
+pub mod folds;
 pub mod ftp;
 pub mod gateway;
 pub mod helpers;

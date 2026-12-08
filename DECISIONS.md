@@ -4475,3 +4475,22 @@ of one number.
     - Only the list is ordered so. The rows of the dialog keep the order of
       the file, as the choices and the folders of the import count them by
       it (`import::folders_for`).
+
+348. **Open and close all folders; closed ones stay closed (GitHub issue
+    11).**
+    - Two buttons with a symbol alone beside the filter (pan down, pan up;
+      the sidebar is narrow) open and close every folder at every depth.
+      Under a filter, which opens all its matches, they act on the rows
+      shown and nothing is kept.
+    - Which folders are closed is kept in `folds.toml` in Lotse's state
+      folder, as recent.toml (`core/src/folds.rs`): it is no configuration,
+      and without the file every folder is open as before. Each folder by
+      the names that lead to it, as an array, since a name may hold "/".
+      Written in the background, one write at a time, only for folders the
+      tree has; read once, at the first load.
+    - The model opens the folders of a folder that is opened (autoexpand).
+      Those that were closed are closed again at once, so that a folder
+      shows its folders as they were left.
+    - Before, the closed folders were kept only while the program ran, and
+      only those that could be seen; a folder inside a closed one forgot
+      its state. Now a folder that cannot be seen keeps it.

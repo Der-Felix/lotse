@@ -11,6 +11,9 @@ published; none of them was uploaded.
 ## [Unreleased]
 
 ### Added
+- Two buttons beside the filter of the session tree open and close all
+  folders. Closed folders stay closed after a restart (in
+  `~/.local/state/lotse/folds.toml`).
 - A click with the middle mouse button on a tab closes it.
 
 ### Changed

@@ -62,6 +62,8 @@ then a filter field and these parts:
   `sessions.toml`, nested to any depth, in the order of their names, with
   the number of hosts in each. Sessions created in Lotse and RDP profiles name their
   own folder. A session without any place is listed below the folders.
+  The two buttons beside the filter open and close all folders. Lotse
+  remembers which folders are closed, also after a restart.
 - **SSH configuration**: the hosts of `~/.ssh/config` that are not under
   "User sessions" already. This section is off by default (Settings).
 
