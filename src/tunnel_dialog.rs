@@ -435,9 +435,18 @@ pub struct TunnelDialog {
 impl TunnelDialog {
     pub fn new(sessions: Vec<String>) -> Rc<Self> {
         let list = TunnelList::new(sessions, None);
-        let intro = crate::help::intro(&gettext(
-            "Tunnels lead ports through SSH sessions. They run without a terminal tab, over the shared connection of their session, and end with Lotse.",
-        ));
+        // Windows shares no connections: there every tunnel logs in by
+        // itself (DECISIONS 317).
+        let text = if cfg!(windows) {
+            gettext(
+                "Tunnels lead ports through SSH sessions. They run without a terminal tab, each with a login of its own, and end with Lotse.",
+            )
+        } else {
+            gettext(
+                "Tunnels lead ports through SSH sessions. They run without a terminal tab, over the shared connection of their session, and end with Lotse.",
+            )
+        };
+        let intro = crate::help::intro(&text);
         let column = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
