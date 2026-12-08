@@ -204,7 +204,10 @@ and serial sessions in their terminal and must lie next to it (DECISIONS
 
 builds the release and lays out `lotse-VERSION-windows-x86_64\` with `bin\`
 (both programs and every DLL of MSYS2 that they and the image loaders load,
-as `ldd` lists them), `lib\gdk-pixbuf-2.0\` (the image loaders), `share\`
+as `ldd` lists them, and `gdbus.exe`, the session bus through which a
+second start reaches the first), `lib\gdk-pixbuf-2.0\` (the image
+loaders), `lib\ossl-modules\` (the providers of OpenSSL; NTLM needs MD4 of
+the legacy one), `share\`
 (the settings schemas of GTK, the Adwaita icons, the translations of Lotse,
 GTK, libadwaita and GLib, the licenses of the MSYS2 packages and a list of
 their versions in `share\doc\lotse\third-party.txt`) and makes a zip of it:
