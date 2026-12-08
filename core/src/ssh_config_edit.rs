@@ -1298,7 +1298,8 @@ pub fn prune(path: &Path) {
     }
 }
 
-#[cfg(test)]
+// The tests rely on modes and symbolic links of Unix.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::store::SshOptions;

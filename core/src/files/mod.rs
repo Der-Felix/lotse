@@ -3,7 +3,7 @@
 //! opening without blocking, and questions about ownership. The only part of
 //! this crate that uses functions of one system.
 
-use std::fs::{File, Metadata};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::path::Path;
 
@@ -17,7 +17,11 @@ mod system;
 #[path = "none.rs"]
 mod system;
 
-#[cfg(not(any(unix, target_family = "wasm")))]
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod system;
+
+#[cfg(not(any(unix, windows, target_family = "wasm")))]
 compile_error!("lotse-core has no implementation of `files` for this system yet");
 
 /// Who may access a file.
@@ -40,6 +44,13 @@ pub fn open_without_blocking(path: &Path) -> io::Result<File> {
     system::open_without_blocking(path)
 }
 
+/// Opens a symbolic link as itself, not what it points to, which the caller
+/// refuses as no regular file (on Unix opening fails right away); and does
+/// not block on a FIFO.
+pub fn no_follow(options: &mut OpenOptions) {
+    system::no_follow(options);
+}
+
 /// Creates a file for writing. Fails if there is one already.
 pub fn create_new(path: &Path, access: Access) -> io::Result<File> {
     system::create_new(path, access.0)
@@ -53,6 +64,23 @@ pub fn set_access(file: &File, access: Access) -> io::Result<()> {
 /// Creates a directory that only the user can access.
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
     system::create_private_dir(path)
+}
+
+/// Sets the access of the file at a path, as `set_access` does.
+pub fn set_access_at(path: &Path, access: Access) -> io::Result<()> {
+    system::set_access_at(path, access.0)
+}
+
+/// Creates a directory and those above it that are missing, each only for
+/// the user. Existing ones stay as they are.
+pub fn create_private_dirs(path: &Path) -> io::Result<()> {
+    system::create_private_dirs(path)
+}
+
+/// Gives an existing directory back to the user alone, who can then change
+/// what is in it, whatever a server had sent for it.
+pub fn reclaim_dir(path: &Path) -> io::Result<()> {
+    system::reclaim_dir(path)
 }
 
 /// Whether it belongs to the user and nobody else has access.

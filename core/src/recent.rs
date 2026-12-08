@@ -103,12 +103,15 @@ mod tests {
         );
         assert_eq!(add(&state, "web1").expect("add"), ["web1", "rdp:Desk PC"]);
         assert_eq!(read(&state), ["web1", "rdp:Desk PC"]);
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(file(&state))
-            .expect("file")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(file(&state))
+                .expect("file")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         let text = std::fs::read_to_string(file(&state)).expect("text");
         assert!(text.starts_with("# The sessions"), "{text}");
         for n in 0..20 {

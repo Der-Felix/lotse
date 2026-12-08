@@ -814,7 +814,13 @@ static uint32_t poll_failed(lotse_rdp* rdp)
 static HANDLE channel_event(lotse_wait channel)
 {
 #ifdef _WIN32
-#error "not implemented for Windows yet, see docs/PORTING.md"
+	/* There the channel is an event handle already; the copy is closed by the
+	 * caller as the event of a descriptor is elsewhere. */
+	HANDLE copy = NULL;
+	if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)channel, GetCurrentProcess(), &copy, 0,
+	                     FALSE, DUPLICATE_SAME_ACCESS))
+		return NULL;
+	return copy;
 #else
 	return CreateFileDescriptorEvent(NULL, FALSE, FALSE, (int)channel, WINPR_FD_READ);
 #endif

@@ -4,7 +4,14 @@
  * the clipboard text. */
 #include "vnc.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <windows.h>
+/* Not optimised away either. */
+#define explicit_bzero(buffer, length) SecureZeroMemory((buffer), (length))
+#else
 #include <poll.h>
+#endif
 #include <rfb/rfbclient.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -325,6 +332,38 @@ unsigned lotse_vnc_poll(LotseVnc* vnc, int channel, int timeout_ms)
 	if (vnc->client->buffered > 0) {
 		return handle(vnc) ? 0 : LOTSE_VNC_POLL_ENDED;
 	}
+#ifdef _WIN32
+	/* The channel is an event handle there; the socket gets one of its own
+	 * for the time of the wait, and is blocking again afterwards, as
+	 * libvncclient expects. */
+	WSAEVENT readable = WSACreateEvent();
+	if (readable == WSA_INVALID_EVENT) {
+		return 0;
+	}
+	if (WSAEventSelect(vnc->client->sock, readable, FD_READ | FD_CLOSE) != 0) {
+		WSACloseEvent(readable);
+		return 0;
+	}
+	HANDLE handles[2] = { readable, (HANDLE)(intptr_t)channel };
+	DWORD status = WaitForMultipleObjects(2, handles, FALSE, (DWORD)timeout_ms);
+	bool server = WaitForSingleObject(readable, 0) == WAIT_OBJECT_0;
+	bool input = WaitForSingleObject(handles[1], 0) == WAIT_OBJECT_0;
+	WSAEventSelect(vnc->client->sock, NULL, 0);
+	WSACloseEvent(readable);
+	u_long blocking = 0;
+	ioctlsocket(vnc->client->sock, FIONBIO, &blocking);
+	if (status == WAIT_FAILED) {
+		return 0;
+	}
+	unsigned result = 0;
+	if (server && !handle(vnc)) {
+		result |= LOTSE_VNC_POLL_ENDED;
+	}
+	if (input) {
+		result |= LOTSE_VNC_POLL_CHANNEL;
+	}
+	return result;
+#else
 	struct pollfd fds[2] = {
 		{ .fd = vnc->client->sock, .events = POLLIN },
 		{ .fd = channel, .events = POLLIN },
@@ -342,6 +381,7 @@ unsigned lotse_vnc_poll(LotseVnc* vnc, int channel, int timeout_ms)
 		result |= LOTSE_VNC_POLL_CHANNEL;
 	}
 	return result;
+#endif
 }
 
 const uint8_t* lotse_vnc_pixels(const LotseVnc* vnc, uint32_t* width, uint32_t* height)

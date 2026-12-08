@@ -68,7 +68,8 @@ typedef struct
 lotse_rdp* lotse_rdp_new(const lotse_params* params, const lotse_callbacks* callbacks);
 /* Blocks until the connection is up (true) or has failed. */
 bool lotse_rdp_connect(lotse_rdp* rdp);
-/* What the system waits for: on Unix a file descriptor. */
+/* What the system waits for: on Unix a file descriptor, on Windows an event
+ * handle. */
 typedef intptr_t lotse_wait;
 /* Waits for network traffic or input on `channel` and processes the former. */
 uint32_t lotse_rdp_poll(lotse_rdp* rdp, lotse_wait channel, uint32_t timeout_ms);

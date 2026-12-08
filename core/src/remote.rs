@@ -432,6 +432,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn local_names_are_single_components() {
         use std::os::unix::ffi::OsStrExt;

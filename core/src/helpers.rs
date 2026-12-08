@@ -312,6 +312,9 @@ mod tests {
         assert_eq!(ping_summary("1 packets transmitted, 5 received, x\n"), None);
     }
 
+    // Absolute paths of Unix; key files on Windows come with the Windows port
+    // of the key dialog.
+    #[cfg(unix)]
     #[test]
     fn keygen_lines_never_hold_a_passphrase() {
         let argv = keygen_arguments(KeyKind::Ed25519, "/home/me/.ssh/id_x", "me@pc", "secret")

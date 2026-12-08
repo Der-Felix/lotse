@@ -20,6 +20,10 @@ pub fn open_without_blocking(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+pub fn no_follow(options: &mut OpenOptions) {
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+}
+
 pub fn create_new(path: &Path, access: Access) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
@@ -34,6 +38,18 @@ pub fn set_access(file: &File, access: Access) -> io::Result<()> {
 
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
     DirBuilder::new().mode(0o700).create(path)
+}
+
+pub fn set_access_at(path: &Path, access: Access) -> io::Result<()> {
+    std::fs::set_permissions(path, Permissions::from_mode(access))
+}
+
+pub fn create_private_dirs(path: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
+}
+
+pub fn reclaim_dir(path: &Path) -> io::Result<()> {
+    std::fs::set_permissions(path, Permissions::from_mode(0o700))
 }
 
 fn is_own(meta: &Metadata) -> bool {
@@ -51,9 +67,9 @@ pub fn is_replaceable(meta: &Metadata) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::fs::{self, Permissions};
 
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use super::super::*;
 
@@ -81,6 +97,18 @@ mod tests {
         assert!(is_private(&meta()) && !is_replaceable(&meta()));
         set_access(&file, Access(0o640)).expect("access");
         assert!(!is_private(&meta()));
+        set_access_at(&path, Access::PRIVATE).expect("access");
+        assert!(is_private(&meta()));
+        // Each new one private, an existing one as it was.
+        let deep = dir.join("a/b");
+        create_private_dirs(&deep).expect("dirs");
+        create_private_dirs(&deep).expect("again");
+        for made in [dir.join("a"), deep.clone()] {
+            assert!(is_private(&fs::metadata(made).expect("meta")));
+        }
+        fs::set_permissions(&deep, Permissions::from_mode(0o555)).expect("mode");
+        reclaim_dir(&deep).expect("reclaim");
+        assert_eq!(fs::metadata(&deep).expect("meta").mode() & 0o777, 0o700);
         // Not ours, but otherwise fine. Skipped where it is not like that.
         // SAFETY: geteuid has no preconditions.
         let foreign = |meta: &Metadata| meta.uid() != unsafe { libc::geteuid() };
