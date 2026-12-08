@@ -4464,3 +4464,45 @@ Each entry: decision, alternatives, reason.
      the app run on Windows.
 323. **windows-sys 0.61, only for Windows.** The version that tokio and
      others pull in there already; no new crate in Cargo.lock.
+
+
+## Windows port, stage 2: the terminal (2026-12-08, without the user)
+
+324. **The terminal on Windows: alacritty_terminal 0.26 and a widget of
+     Lotse's own.** alacritty_terminal (Apache-2.0, builds with 1.85, no
+     default features) brings the terminal state, the parser and ConPTY;
+     a `gtk::Widget` subclass draws the cells with Pango into the snapshot
+     of GTK, runs of plain characters with the same look in one layout, so
+     that no new crate (pangocairo) is needed. Keys as xterm sends them
+     (`windows/keys.rs`), text through the input method of GTK, AltGr as
+     text. Mouse: selection by click, double and triple click, reports to
+     programs in SGR or the old encoding, the wheel scrolls or sends arrows
+     on the screen of full-screen programs. OSC 52 is off. alacritty does
+     not pass on OSC 7: `directory()` gives nothing on Windows, Follow
+     Folder works with the sync button only. Alternatives: VTE (does not
+     run on Windows), wezterm-term (not on crates.io), a terminal of our
+     own (much more code). New in Cargo.lock: alacritty_terminal and what
+     it needs (vte 0.15, polling, piper, miow, windows-sys 0.59). For the
+     Debian package it is a Windows-only dependency: `cargo vendor` must
+     leave it out or keep it unused; checked before the next release.
+325. **Rows keep their numbers on Windows.** alacritty_terminal drops the
+     oldest rows of its history without counting them. Lotse lets it hold
+     10,000 rows more than it keeps and cuts the history back to 10,000 after
+     every output, counting what it cut (`windows/output.rs`). A recording
+     of the output notes missing output when the room ran out or the
+     history was cleared, and goes on from the cursor.
+326. **A process starts once the widget has its size.** ConPTY draws the
+     screen anew for the old size when the size changes right after the
+     start, and the first lines got lost (only ">" of the prompt was left).
+     `spawn` waits for the first allocation and starts the process on the
+     next idle turn, not while GTK lays out the widgets.
+327. **Ending a process on Windows.** `end_process` ends the process
+     through a copy of its handle (never another process with the same
+     number); programs that it started in the same console end when the
+     console closes with it. A closed tab sends Shutdown to the thread of
+     the console and ends the process.
+328. **UI tests: no penalties of the test sshd.** OpenSSH 10 refuses an
+     address for a while after many connections that ended before they
+     logged in; the SFTP test after the screenshot tests failed in every
+     full run and never alone. The password server had `PerSourcePenalties
+     no` already; the main server and the chain have it now too.

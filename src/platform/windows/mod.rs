@@ -3,7 +3,10 @@
 //! has the plan.
 pub mod i18n;
 pub mod keyring;
+mod keys;
 pub mod line;
+mod output;
+mod palette;
 pub mod paths;
 pub mod rdp;
 pub mod signals;

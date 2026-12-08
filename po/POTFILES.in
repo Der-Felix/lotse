@@ -40,6 +40,9 @@ src/opened.rs
 src/platform/linux/line.rs
 src/platform/linux/ssh.rs
 src/platform/linux/terminal.rs
+src/platform/windows/line.rs
+src/platform/windows/output.rs
+src/platform/windows/ssh.rs
 src/rail.rs
 src/rdp/dialogs.rs
 src/rdp/tab.rs
