@@ -63,7 +63,9 @@ pub enum Request {
     /// Several sessions selected together (GitHub issue 7): each opens in a
     /// tab of its own; all go into one folder; all are deleted.
     OpenHosts(Vec<Host>),
-    MoveHosts(Vec<Host>),
+    /// The sessions and the folder they share, empty when they are in
+    /// different folders.
+    MoveHosts(Vec<Host>, String),
     DeleteHosts(Vec<Host>),
     /// Jump hosts and SSH gateways of a folder, a selection or all sessions,
     /// removed or replaced together: the sessions that Lotse may change,
@@ -368,11 +370,14 @@ impl SessionList {
             let Some(row) = model.item(position).and_downcast::<gtk::TreeListRow>() else {
                 return;
             };
-            // Enter on a selection of several sessions opens each of them.
+            // Enter on a selection of several sessions opens each of them,
+            // as its menu does: many only after a question.
             if let Some(inner) = activated.upgrade().filter(|_| model.is_selected(position)) {
                 let hosts = inner.selected_hosts();
                 if hosts.len() > 1 {
-                    hosts.iter().for_each(&on_open);
+                    if let Some(handler) = &*inner.on_request.borrow() {
+                        handler(Request::OpenHosts(hosts));
+                    }
                     return;
                 }
             }
@@ -582,11 +587,14 @@ impl Inner {
         self.list.add_controller(keys);
     }
 
-    /// The first selected row.
+    /// The first selected row that is no heading: Ctrl+A and a range with
+    /// Shift select headings too, which a click cannot.
     fn first_selected(&self) -> Option<gtk::TreeListRow> {
         let model = self.list.model()?;
-        let position = (0..model.n_items()).find(|p| model.is_selected(*p))?;
-        model.item(position).and_downcast()
+        (0..model.n_items())
+            .filter(|p| model.is_selected(*p))
+            .filter_map(|p| model.item(p).and_downcast::<gtk::TreeListRow>())
+            .find(|row| !matches!(row_of(row), Some(Row::Heading { .. }) | None))
     }
 
     /// The sessions of the selected rows, each once, in the order of the
@@ -786,7 +794,23 @@ impl Inner {
             }
             ("open-all", Clicked::Folder(path)) => Request::OpenAll(path),
             ("open-selected", Clicked::Hosts(hosts)) => Request::OpenHosts(hosts),
-            ("move-selected", Clicked::Hosts(hosts)) => Request::MoveHosts(hosts),
+            ("move-selected", Clicked::Hosts(hosts)) => {
+                // The folder all of them are in is the one to start from.
+                let folders: Vec<Vec<String>> = {
+                    let tree = self.tree.borrow();
+                    hosts
+                        .iter()
+                        .map(|host| sessions::folder_of(&tree.folders, host).unwrap_or_default())
+                        .collect()
+                };
+                let shared = match folders.split_first() {
+                    Some((first, rest)) if rest.iter().all(|other| other == first) => {
+                        first.join("/")
+                    }
+                    _ => String::new(),
+                };
+                Request::MoveHosts(hosts, shared)
+            }
             ("delete-selected", Clicked::Hosts(hosts)) => Request::DeleteHosts(hosts),
             ("change-ways", Clicked::Hosts(hosts)) => self.change_ways_of(hosts),
             ("change-ways", Clicked::Folder(path)) => {
@@ -835,6 +859,11 @@ impl Inner {
     /// Opens or closes every folder, at every depth (GitHub issue 11). Under
     /// a filter only those shown, and nothing is remembered.
     fn set_all_expanded(self: &Rc<Self>, expanded: bool) {
+        // Before the first load the tree is empty: saving now would empty
+        // folds.toml before it is read.
+        if !self.loaded.get() {
+            return;
+        }
         if self.filter.borrow().trim().is_empty() {
             let mut all = BTreeSet::new();
             if !expanded {
@@ -1621,12 +1650,27 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+        // Ctrl+A selects the headings as well; they never count.
+        list.select("[User sessions]");
+        list.select_also("Office 1");
+        assert_eq!(list.selected(), Selected::Folder(vec!["Office".to_owned()]));
+        list.select("db1");
+        list.select_also("loose");
         // A row that is not selected has its own menu.
         assert_eq!(list.menu_of(Some("web1")).len(), 7);
-        // Enter opens each.
+        // Enter opens each, as the menu does: the window asks first where
+        // they are many (Ctrl+A).
         opened.borrow_mut().clear();
+        requests.borrow_mut().clear();
         list.activate("loose");
-        assert_eq!(*opened.borrow(), ["db1", "rdp:loose"]);
+        assert!(opened.borrow().is_empty());
+        match requests.borrow().as_slice() {
+            [Request::OpenHosts(hosts)] => {
+                let keys: Vec<String> = hosts.iter().map(Host::key).collect();
+                assert_eq!(keys, ["db1", "rdp:loose"]);
+            }
+            other => panic!("{other:?}"),
+        }
         // The key Delete asks for what the menu would.
         let requests = Rc::new(RefCell::new(Vec::new()));
         let sink = requests.clone();

@@ -4601,3 +4601,18 @@ of one number.
     - The export writes them so; a test reads the file back to the same
       stations. That MobaXterm itself reads a line written by Lotse is
       assumed from that line, not tested.
+
+355. **Several selected sessions: what the review of decisions 343 to 354 found.**
+    - Enter on several selected sessions goes the way of the menu entry
+      "Open N Sessions" (`Request::OpenHosts`) instead of opening each one
+      at once: above ten (`MANY_SESSIONS`) both ask first, as opening a
+      folder does (`open_many`).
+    - A selection that holds a heading ("User sessions", Ctrl+A) counts
+      only its sessions and folders; the heading itself is skipped when the
+      first selected row is looked for.
+    - The buttons that open and close all folders do nothing before the
+      tree is read, so the saved folds are not overwritten by an empty tree.
+    - Moving several sessions starts the folder entry with the folder all
+      of them are in, and stays empty where they are in different ones.
+    - The test of `folds.toml` checks the file mode only on Unix, so the
+      core tests build on Windows.

@@ -2548,22 +2548,26 @@ impl MainWindow {
             self.show_message(&gettext("The folder has no sessions."));
             return None;
         }
+        let folder = printable(&path.join("/"));
+        let body =
+            gettext("The folder {folder} holds {count} sessions. Each opens in a tab of its own.")
+                .replace("{folder}", &folder)
+                .replace("{count}", &hosts.len().to_string());
+        self.open_many(hosts, &body)
+    }
+
+    /// Opens the sessions, each in a tab; more than a few only after a
+    /// question that says `body`.
+    fn open_many(self: &Rc<Self>, hosts: Vec<Host>, body: &str) -> Option<adw::AlertDialog> {
         if hosts.len() <= MANY_SESSIONS {
             for host in &hosts {
                 self.open_host(host);
             }
             return None;
         }
-        let folder = printable(&path.join("/"));
         let dialog = adw::AlertDialog::builder()
             .heading(gettext("Open All Sessions?"))
-            .body(
-                gettext(
-                    "The folder {folder} holds {count} sessions. Each opens in a tab of its own.",
-                )
-                .replace("{folder}", &folder)
-                .replace("{count}", &hosts.len().to_string()),
-            )
+            .body(body)
             .build();
         dialog.add_response("cancel", &gettext("_Cancel"));
         dialog.add_response("open", &gettext("_Open All"));
@@ -2590,11 +2594,14 @@ impl MainWindow {
                 self.tree_question.set(question.as_ref());
                 return;
             }
-            // Chosen one by one: no question, as for one session.
+            // Ctrl+A or a range with Shift can choose very many: the same
+            // question as for a folder.
             Request::OpenHosts(hosts) => {
-                for host in &hosts {
-                    self.open_host(host);
-                }
+                let body =
+                    gettext("{count} sessions are selected. Each opens in a tab of its own.")
+                        .replace("{count}", &hosts.len().to_string());
+                let question = self.open_many(hosts, &body);
+                self.tree_question.set(question.as_ref());
                 return;
             }
             Request::Ping(ref host) | Request::CheckPort(ref host) => {
@@ -10914,6 +10921,16 @@ mod tests {
         for alias in ["fresher", "fresher-copy"] {
             assert!(text(alias).contains("# lotse-folder: Pair\n"), "{alias}");
         }
+        // Both in one folder now: that folder is where the entry starts.
+        window.sessions.select("fresher");
+        window.sessions.select_also("fresher-copy");
+        menu(Some("fresher-copy"));
+        window.sessions.pick("move-selected");
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        let entry = question.extra_child().and_downcast::<gtk::Entry>();
+        assert_eq!(entry.expect("entry").text(), "Pair");
+        answer(None, "cancel");
 
         // The jump hosts of a folder, replaced and removed together.
         menu(Some("Pair 2"));

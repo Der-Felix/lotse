@@ -117,12 +117,15 @@ mod tests {
         let text = std::fs::read_to_string(file(&state)).expect("text");
         assert!(text.starts_with("# The folders"), "{text}");
         assert!(text.contains("\n    [\"Office\", \"Floor/1\"],"), "{text}");
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(file(&state))
-            .expect("file")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(file(&state))
+                .expect("file")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         // Fewer, and none at all.
         let one: BTreeSet<Folder> = [path(&["Office"])].into();
         write(&state, &one).expect("write");

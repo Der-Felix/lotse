@@ -312,7 +312,7 @@ pub fn run(
         | Request::Ping(_)
         | Request::CheckPort(_)
         | Request::LogInAs(_) => None,
-        Request::MoveHosts(hosts) => {
+        Request::MoveHosts(hosts, shared) => {
             let targets: Vec<Target> = hosts.iter().map(target_of).collect();
             let heading =
                 gettext("Move {count} Sessions").replace("{count}", &hosts.len().to_string());
@@ -332,7 +332,15 @@ pub fn run(
                 );
             };
             let yes = gettext("_Move");
-            Some(ask(parent, &heading, &body, &yes, false, Some(""), answer))
+            Some(ask(
+                parent,
+                &heading,
+                &body,
+                &yes,
+                false,
+                Some(&shared),
+                answer,
+            ))
         }
         Request::DeleteHosts(hosts) => {
             let targets: Vec<Target> = hosts.iter().map(target_of).collect();
