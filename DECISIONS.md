@@ -4550,3 +4550,24 @@ of one number.
     - Not tested: a login through a real station with such a user (the test
       sshd knows only the user of the test), and Windows, whose ssh makes
       its own ProxyCommand of `-J`.
+
+352. **Jump hosts of an import: as in the file, removed or replaced.**
+    - Asked by the user: before the import, remove all jump hosts or put
+      stations of a template in their place, for all sessions at once.
+    - The preview has "Jump hosts and SSH gateways": as in the file (the
+      default), remove from all sessions, replace in all sessions with
+      these stations. The stations are typed in the list of the session
+      dialog (`StationList`), host, port and user, in their order. Replace
+      imports nothing until a station is there.
+    - It applies to the chosen SSH sessions (ProxyJump) and RDP and VNC
+      sessions (SSH gateway). An SSH session with a ProxyCommand keeps it
+      and gets no jump host; ssh would ignore one beside it.
+    - A MobaXterm line whose jump hosts or gateway cannot be used is no
+      longer left out: it is listed without them, unchecked, with the
+      reason and what the file holds, and can be checked once they are
+      removed or replaced. Before, there was no way to import it.
+    - The notes of each row follow the choice: what the file says, "Without
+      jump hosts or SSH gateway" or the new stations (`Candidate::with_way`,
+      notes of the way kept apart in `way_notes`).
+    - One choice for all sessions; per folder or per session is the edit
+      afterwards (decision 353).

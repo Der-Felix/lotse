@@ -188,17 +188,17 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
                     .notes
                     .push(text.replace("{command}", &session.ssh.command));
             }
-            session.ssh.jump = jumps(field(8), field(9), field(10))?;
-            let stations = session
-                .ssh
-                .jump
-                .split(',')
-                .filter(|s| !s.is_empty())
-                .count();
+            // Jump hosts that cannot be used leave the session without
+            // them, marked: the import can remove or replace them.
+            match jumps(field(8), field(9), field(10)) {
+                Ok(jump) => session.ssh.jump = jump,
+                Err(_) => candidate.way_problem = Some(way_problem(field(8), field(10))),
+            }
+            let stations = crate::chain::split(&session.ssh.jump).len();
             if stations > 0 {
                 let text = gettext("Jump hosts: {count}");
                 candidate
-                    .notes
+                    .way_notes
                     .push(text.replace("{count}", &stations.to_string()));
             }
         }
@@ -207,17 +207,20 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
             let host = field(13).trim();
             if !host.is_empty() {
                 let stations = jumps(host, field(14), field(15))
-                    .map_err(|_| gettext("The SSH gateway of the session cannot be used."))?;
-                let stations = crate::chain::split(&stations);
-                let gateway = Gateway::new(stations.clone())
-                    .map_err(|_| gettext("The SSH gateway of the session cannot be used."))?;
-                if let Some(gateway) = gateway {
-                    let text = gettext("Through the SSH gateway {gateway}");
-                    candidate
-                        .notes
-                        .push(text.replace("{gateway}", &gateway.label()));
+                    .ok()
+                    .map(|stations| crate::chain::split(&stations));
+                match stations.map(|s| (Gateway::new(s.clone()), s)) {
+                    Some((Ok(gateway), stations)) => {
+                        if let Some(gateway) = gateway {
+                            let text = gettext("Through the SSH gateway {gateway}");
+                            candidate
+                                .way_notes
+                                .push(text.replace("{gateway}", &gateway.label()));
+                        }
+                        session.gateway = stations;
+                    }
+                    _ => candidate.way_problem = Some(way_problem(host, field(15))),
                 }
-                session.gateway = stations;
             }
         }
         "0" | "4" => return Err(gettext("The line is cut off or cannot be read.")),
@@ -249,6 +252,18 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
     }
     candidate.session = session;
     Ok(candidate)
+}
+
+/// Why the jump hosts or the gateway of a line cannot be used, with what
+/// it holds, for the preview.
+fn way_problem(hosts: &str, users: &str) -> String {
+    let shown = |text: &str| -> String {
+        let text = text.replace(PIPE, ", ");
+        text.chars().filter(|c| !c.is_control()).take(120).collect()
+    };
+    gettext("Its jump hosts cannot be used: {hosts} (users: {users}). Remove or replace them to import it.")
+        .replace("{hosts}", &shown(hosts))
+        .replace("{users}", &shown(users))
 }
 
 /// `;  logout`, which MobaXterm writes before the symbol of some sessions.
@@ -1013,6 +1028,7 @@ pub fn export(sessions: &[NewSession], folders: &[Vec<String>]) -> Exported {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::import::Way;
 
     const SAMPLE: &[u8] = include_bytes!("../../tests/fixtures/mobaxterm/sample.mxtsessions");
     const PAGE: &[u8] = include_bytes!("../../tests/fixtures/mobaxterm/sample.html");
@@ -1384,15 +1400,21 @@ mod tests {
             parsed.sessions[0].session.gateway,
             ["alice@j1.example.org:22"]
         );
-        // A station without a name, or one that could reach a shell.
+        // A station without a name, or one that could reach a shell: the
+        // session comes without a gateway, marked, and only with another
+        // way.
         for gateway in ["j1.example.org__PIPE__", "$(id)"] {
             let parsed = parse(rdp(gateway, "", "").as_bytes());
-            assert!(parsed.sessions.is_empty(), "{gateway}");
-            assert!(
-                parsed.skipped[0].text.contains("cannot be used"),
-                "{:?}",
-                parsed.skipped
-            );
+            assert!(parsed.skipped.is_empty(), "{:?}", parsed.skipped);
+            let candidate = &parsed.sessions[0];
+            assert!(candidate.session.gateway.is_empty(), "{gateway}");
+            let problem = candidate.way_problem.as_deref().expect("problem");
+            assert!(problem.contains("cannot be used"), "{problem}");
+            assert!(!candidate.usable_with(&Way::AsInFile));
+            assert!(candidate.usable_with(&Way::Remove));
+            let other = candidate.with_way(&Way::Replace(vec!["me@corp@j9:22".into()]));
+            assert_eq!(other.session.gateway, ["me@corp@j9:22"]);
+            assert_eq!(other.session.problem(), None);
         }
         // A comment with a tab costs the comment only.
         let parsed = parse(rdp("", "", "a\tb").as_bytes());
@@ -1467,9 +1489,10 @@ mod tests {
         assert_eq!(s.ssh.jump, "CORP\\jumper@jump.example.org:22");
         let quote = by_name(&parsed, "quote");
         assert_eq!(quote.session.ssh.command, "");
-        // Its jump host is named, the command only as left out.
-        assert_eq!(quote.notes.len(), 2, "{:?}", quote.notes);
-        assert!(quote.notes[1].contains("left out"), "{:?}", quote.notes);
+        // The command only as left out; its jump host apart.
+        assert_eq!(quote.notes.len(), 1, "{:?}", quote.notes);
+        assert!(quote.notes[0].contains("left out"), "{:?}", quote.notes);
+        assert_eq!(quote.way_notes, ["Jump hosts: 1"]);
         assert!(!quote.notes.iter().any(|n| n.contains("echo")));
         assert_eq!(
             by_name(&parsed, "desk").session.gateway,
@@ -1478,9 +1501,34 @@ mod tests {
                 "CORP\\jumper@j2.example.org:22"
             ]
         );
-        // Still no user that could reach a shell.
+        // Still no user that could reach a shell: no jump host then, and
+        // the session only with another way.
         let text = format!("[Bookmarks]\r\n{}", ssh("x", "me", "", "a$(id)"));
-        assert_eq!(parse(text.as_bytes()).sessions.len(), 0);
+        let shell = parse(text.as_bytes());
+        let x = &shell.sessions[0];
+        assert_eq!(
+            (x.session.ssh.jump.as_str(), x.way_problem.is_some()),
+            ("", true)
+        );
+        // The way of the import, for every session alike.
+        let upn = by_name(&parsed, "upn").clone();
+        let kept = upn.with_way(&Way::AsInFile);
+        assert_eq!(kept.session.ssh.jump, upn.session.ssh.jump);
+        assert!(kept.notes.contains(&"Jump hosts: 1".to_owned()));
+        let none = upn.with_way(&Way::Remove);
+        assert_eq!(none.session.ssh.jump, "");
+        assert!(none.notes.iter().any(|n| n.contains("Without jump hosts")));
+        let two = vec!["a@corp@j1".to_owned(), "j2:2222".to_owned()];
+        let other = upn.with_way(&Way::Replace(two));
+        assert_eq!(other.session.ssh.jump, "a@corp@j1,j2:2222");
+        assert_eq!(other.session.problem(), None);
+        assert!(!other.notes.contains(&"Jump hosts: 1".to_owned()));
+        let mut proxied = upn.clone();
+        proxied.session.ssh.jump.clear();
+        proxied.session.ssh.proxy_command = "nc %h %p".into();
+        let proxied = proxied.with_way(&Way::Replace(vec!["j1".into()]));
+        assert_eq!(proxied.session.ssh.jump, "");
+        assert_eq!(proxied.session.ssh.proxy_command, "nc %h %p");
     }
 
     #[test]

@@ -27,8 +27,73 @@ pub struct Candidate {
     /// Tunnels kept for an SSH session; the name of the session in them is
     /// the one it gets.
     pub tunnels: Vec<Saved>,
-    /// What the user should know: renamed, through a gateway, left out.
+    /// What the user should know: renamed, left out.
     pub notes: Vec<String>,
+    /// What the file says about its jump hosts or SSH gateway, as notes;
+    /// they go when the import changes them.
+    pub way_notes: Vec<String>,
+    /// Why the jump hosts or the SSH gateway of the file cannot be used:
+    /// then the session has none, and is imported only where the import
+    /// removes or replaces them.
+    pub way_problem: Option<String>,
+}
+
+/// What an import does with the jump hosts of SSH sessions and the SSH
+/// gateways of RDP and VNC sessions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Way {
+    /// As the file says.
+    #[default]
+    AsInFile,
+    /// None, for every session.
+    Remove,
+    /// These stations, in their order, for every session.
+    Replace(Vec<String>),
+}
+
+impl Candidate {
+    /// Whether the session has jump hosts or a gateway, or could have them.
+    pub fn has_way(&self) -> bool {
+        matches!(self.session.kind, Kind::Ssh | Kind::Rdp | Kind::Vnc)
+    }
+
+    /// Whether it can be imported with this way.
+    pub fn usable_with(&self, way: &Way) -> bool {
+        self.way_problem.is_none() || *way != Way::AsInFile
+    }
+
+    /// The candidate with the way applied; its notes say what it got. A
+    /// session with a ProxyCommand keeps it, and no jump host is added.
+    pub fn with_way(&self, way: &Way) -> Candidate {
+        let mut candidate = self.clone();
+        if !self.has_way() || *way == Way::AsInFile {
+            candidate.notes.extend(self.way_notes.iter().cloned());
+            return candidate;
+        }
+        let stations = match way {
+            Way::Replace(stations) => stations.clone(),
+            _ => Vec::new(),
+        };
+        let session = &mut candidate.session;
+        if session.kind == Kind::Ssh {
+            if !session.ssh.proxy_command.is_empty() {
+                candidate
+                    .notes
+                    .push(gettext("Keeps its ProxyCommand; no jump host is added."));
+                session.ssh.jump.clear();
+                return candidate;
+            }
+            session.ssh.jump = crate::chain::join(&stations);
+        } else {
+            session.gateway = stations.clone();
+        }
+        candidate.notes.push(if stations.is_empty() {
+            gettext("Without jump hosts or SSH gateway.")
+        } else {
+            gettext("Through: {stations}").replace("{stations}", &crate::chain::arrows(&stations))
+        });
+        candidate
+    }
 }
 
 /// A folder that the file names, with its symbol.

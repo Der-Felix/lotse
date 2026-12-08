@@ -14,9 +14,10 @@ use gtk::{gio, glib};
 use crate::i18n::gettext;
 use crate::new_session::include_question;
 use crate::platform::paths;
+use crate::stations::StationList;
 use crate::store::{Include, Kind};
 use crate::tabstrip::{Kind as TabKind, kind_name};
-use lotse_core::import::{self, Candidate, Choice, Parsed, Report};
+use lotse_core::import::{self, Candidate, Choice, Parsed, Report, Way};
 
 /// One session of the file in the list.
 struct Row {
@@ -24,7 +25,12 @@ struct Row {
     check: gtk::CheckButton,
     /// Only where the name is taken.
     choice: Option<gtk::DropDown>,
+    /// What the user should know; it follows the choice of the way.
+    notes: gtk::Label,
 }
+
+/// The choices for jump hosts and gateways, in the order of the list.
+const WAYS: usize = 3;
 
 pub struct ImportDialog {
     dialog: adw::Dialog,
@@ -43,6 +49,11 @@ pub struct ImportDialog {
     kinds: Vec<(Kind, gtk::CheckButton)>,
     /// While the check boxes are set to each other.
     updating: Cell<bool>,
+    /// What to do with jump hosts and SSH gateways: as in the file, remove
+    /// or replace them in every session; where some session has them.
+    way: Option<gtk::DropDown>,
+    /// The stations that replace them.
+    template: Rc<StationList>,
     on_done: Box<dyn Fn(&Report)>,
 }
 
@@ -136,7 +147,7 @@ impl ImportDialog {
         let mut rows = Vec::new();
         let mut later = Vec::new();
         for (candidate, conflict) in parsed.sessions.iter().zip(conflicts) {
-            let (row, check, choice) = row_of(candidate, *conflict);
+            let (row, check, choice, notes) = row_of(candidate, *conflict);
             if *conflict {
                 list.append(&row);
             } else {
@@ -146,6 +157,7 @@ impl ImportDialog {
                 candidate: candidate.clone(),
                 check,
                 choice,
+                notes,
             });
         }
         for row in &later {
@@ -197,6 +209,31 @@ impl ImportDialog {
             types.append(&line);
             content.append(&types);
         }
+        // Jump hosts and gateways: as in the file, or the same for all.
+        let template = StationList::new();
+        let way = parsed.sessions.iter().any(Candidate::has_way).then(|| {
+            let names = [
+                gettext("As in the file"),
+                gettext("Remove from all sessions"),
+                gettext("Replace in all sessions with these stations"),
+            ];
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let way = gtk::DropDown::from_strings(&names);
+            way.set_halign(gtk::Align::Start);
+            let label = gtk::Label::builder()
+                .label(gettext("Jump hosts and SSH gateways:"))
+                .xalign(0.0)
+                .build();
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            line.append(&label);
+            line.append(&way);
+            let part = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            part.append(&line);
+            template.root.set_visible(false);
+            part.append(&template.root);
+            content.append(&part);
+            way
+        });
         if parsed.sessions.is_empty() {
             content.append(&crate::widgets::empty_state(
                 crate::icons::FOLDER_OPEN,
@@ -261,6 +298,8 @@ impl ImportDialog {
             question: RefCell::default(),
             kinds,
             updating: Cell::new(false),
+            way,
+            template,
             on_done: Box::new(on_done),
         });
         let weak = Rc::downgrade(&this);
@@ -293,7 +332,29 @@ impl ImportDialog {
                 }
             });
         }
-        this.check();
+        if let Some(way) = &this.way {
+            let weak = Rc::downgrade(&this);
+            way.connect_selected_notify(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.follow_way();
+                }
+            });
+        }
+        let weak = Rc::downgrade(&this);
+        this.template.connect_changed(move || {
+            if let Some(this) = weak.upgrade() {
+                this.follow_way();
+            }
+        });
+        // Sessions whose jump hosts cannot be used wait for another way.
+        for row in this
+            .rows
+            .iter()
+            .filter(|r| r.candidate.way_problem.is_some())
+        {
+            row.check.set_active(false);
+        }
+        this.follow_way();
         // Kept while it is shown; the window holds it only weakly.
         let kept = RefCell::new(Some(this.clone()));
         this.dialog.connect_closed(move |_| {
@@ -306,10 +367,60 @@ impl ImportDialog {
         self.dialog.present(Some(parent));
     }
 
-    /// Something must be chosen.
+    /// Something must be chosen, and a way to replace with must have a
+    /// station.
     fn check(&self) {
         let any = self.rows.iter().any(|row| row.check.is_active());
-        self.import.set_sensitive(any);
+        self.import.set_sensitive(any && self.way().is_some());
+    }
+
+    /// The chosen way for jump hosts and gateways; none while the stations
+    /// to replace them with are missing or wrong.
+    fn way(&self) -> Option<Way> {
+        let index = self.way.as_ref().map_or(0, |w| w.selected() as usize);
+        match index.min(WAYS - 1) {
+            0 => Some(Way::AsInFile),
+            1 => Some(Way::Remove),
+            _ => match self.template.stations() {
+                Ok(stations) if !stations.is_empty() => Some(Way::Replace(stations)),
+                _ => None,
+            },
+        }
+    }
+
+    /// The rows after a change of the way: their notes say what they get,
+    /// and a session whose jump hosts cannot be used can be chosen only
+    /// where they are removed or replaced; it is chosen once it can be.
+    fn follow_way(&self) {
+        let index = self.way.as_ref().map_or(0, |w| w.selected() as usize);
+        self.template.root.set_visible(index == WAYS - 1);
+        // Replacing without stations yet: nothing can be imported.
+        let chosen = self.way();
+        let pending = chosen.is_none();
+        let way = chosen.unwrap_or(Way::Remove);
+        for row in &self.rows {
+            let candidate = &row.candidate;
+            let mut notes = if pending && candidate.has_way() {
+                let mut notes = candidate.notes.clone();
+                notes.push(gettext("Add the stations above."));
+                notes
+            } else {
+                candidate.with_way(&way).notes
+            };
+            if let (Some(problem), Way::AsInFile) = (&candidate.way_problem, &way) {
+                notes.push(problem.clone());
+            }
+            row.notes.set_label(&notes.join("\n"));
+            row.notes.set_visible(!notes.is_empty());
+            let usable = !pending && candidate.usable_with(&way);
+            let blocked = candidate.way_problem.is_some();
+            if blocked && row.check.is_sensitive() != usable {
+                row.check.set_sensitive(usable);
+                row.check.set_active(usable);
+            }
+        }
+        self.follow_rows();
+        self.check();
     }
 
     /// Takes or leaves every session of a kind.
@@ -320,7 +431,7 @@ impl ImportDialog {
         for row in self
             .rows
             .iter()
-            .filter(|r| r.candidate.session.kind == kind)
+            .filter(|r| r.candidate.session.kind == kind && r.check.is_sensitive())
         {
             row.check.set_active(on);
         }
@@ -349,14 +460,16 @@ impl ImportDialog {
         self.updating.set(false);
     }
 
+    /// The chosen sessions, each with the way applied.
     fn picks(&self) -> Vec<(Candidate, Choice)> {
+        let way = self.way().unwrap_or_default();
         self.rows
             .iter()
-            .filter(|row| row.check.is_active())
+            .filter(|row| row.check.is_active() && row.candidate.usable_with(&way))
             .map(|row| {
                 let index = row.choice.as_ref().map_or(0, |c| c.selected() as usize);
                 let choice = CHOICES.get(index).copied().unwrap_or_default();
-                (row.candidate.clone(), choice)
+                (row.candidate.with_way(&way), choice)
             })
             .collect()
     }
@@ -464,7 +577,12 @@ impl ImportDialog {
 fn row_of(
     candidate: &Candidate,
     conflict: bool,
-) -> (gtk::ListBoxRow, gtk::CheckButton, Option<gtk::DropDown>) {
+) -> (
+    gtk::ListBoxRow,
+    gtk::CheckButton,
+    Option<gtk::DropDown>,
+    gtk::Label,
+) {
     let session = &candidate.session;
     let check = gtk::CheckButton::builder()
         .active(true)
@@ -497,15 +615,15 @@ fn row_of(
     texts.set_hexpand(true);
     texts.append(&name);
     texts.append(&detail);
-    if !candidate.notes.is_empty() {
-        let notes = gtk::Label::builder()
-            .label(candidate.notes.join("\n"))
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["caption"])
-            .build();
-        texts.append(&notes);
-    }
+    // Filled by the dialog, as the way of jump hosts says.
+    let notes = gtk::Label::builder()
+        .label(candidate.notes.join("\n"))
+        .xalign(0.0)
+        .wrap(true)
+        .visible(!candidate.notes.is_empty())
+        .css_classes(["caption"])
+        .build();
+    texts.append(&notes);
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     line.set_margin_top(6);
     line.set_margin_bottom(6);
@@ -532,7 +650,7 @@ fn row_of(
         .activatable(false)
         .child(&line)
         .build();
-    (row, check, choice)
+    (row, check, choice, notes)
 }
 
 fn summary(parsed: &Parsed) -> String {
@@ -659,6 +777,32 @@ impl ImportDialog {
 
     pub fn can_import(&self) -> bool {
         self.import.is_sensitive()
+    }
+
+    /// Chooses the way for jump hosts: 0 as in the file, 1 remove, 2
+    /// replace.
+    pub fn choose_way(&self, index: u32) {
+        self.way.as_ref().expect("way").set_selected(index);
+    }
+
+    pub fn has_way_choice(&self) -> bool {
+        self.way.is_some()
+    }
+
+    pub fn template(&self) -> &Rc<StationList> {
+        &self.template
+    }
+
+    /// The notes of a row as shown, and whether it can be chosen.
+    pub fn row_state(&self, name: &str) -> (String, bool) {
+        let row = self.rows.iter().find(|r| r.candidate.session.name == name);
+        let row = row.expect("row");
+        let notes = if row.notes.is_visible() {
+            row.notes.label().to_string()
+        } else {
+            String::new()
+        };
+        (notes, row.check.is_sensitive())
     }
 
     pub fn press_import(&self) {
@@ -791,5 +935,81 @@ mod tests {
         assert_eq!(dialog.report().as_deref(), Some("a reason"));
         dialog.close_report();
         window.destroy();
+    }
+
+    /// Jump hosts as in the file, removed or replaced for all; a session
+    /// whose jump hosts cannot be used waits for one of the latter
+    /// (GitHub issue 1).
+    #[test]
+    #[ignore = "needs a display"]
+    fn jump_hosts_as_in_the_file_removed_or_replaced() {
+        adw::init().expect("display");
+        let text = "[Bookmarks]\r\nSubRep=\r\n\
+            via= #109#0%a.example.org%22%me%%-1%-1%%j1.example.org%22%jumper@corp.example%0%-1%0%%%-1#MobaFont#0# #-1\r\n\
+            broken= #109#0%b.example.org%22%me%%-1%-1%%j1.example.org%22%a$(id)%0%-1%0%%%-1#MobaFont#0# #-1\r\n\
+            desk= #91#4%desk.example.org%3389%me%0%0%0%0%-1%0%0%-1%%j2.example.org%22%alice%0%0%%-1#MobaFont#0# #-1\r\n";
+        let parsed = lotse_core::mobaxterm::parse(text.as_bytes());
+        assert!(parsed.skipped.is_empty(), "{:?}", parsed.skipped);
+        let dialog = ImportDialog::new("Import", parsed, &[false; 3], |_| {});
+        assert!(dialog.has_way_choice());
+        let names = |dialog: &ImportDialog| -> Vec<(String, String, Vec<String>)> {
+            let picks = dialog.picks().into_iter().map(|(c, _)| c.session);
+            picks.map(|s| (s.name, s.ssh.jump, s.gateway)).collect()
+        };
+        // As in the file: the broken one cannot be chosen and says why.
+        let (notes, can) = dialog.row_state("broken");
+        assert!(!can && notes.contains("cannot be used"), "{notes}");
+        assert!(dialog.row_state("via").0.contains("Jump hosts: 1"));
+        assert_eq!(
+            names(&dialog),
+            [
+                (
+                    "via".to_owned(),
+                    "jumper@corp.example@j1.example.org:22".to_owned(),
+                    vec![]
+                ),
+                (
+                    "desk".to_owned(),
+                    String::new(),
+                    vec!["alice@j2.example.org:22".to_owned()]
+                ),
+            ]
+        );
+        // Removed: all three, none with a way.
+        dialog.choose_way(1);
+        assert!(dialog.row_state("broken").1);
+        assert!(dialog.row_state("desk").0.contains("Without"));
+        let all = names(&dialog);
+        assert_eq!(all.len(), 3);
+        assert!(
+            all.iter()
+                .all(|(_, jump, gateway)| jump.is_empty() && gateway.is_empty())
+        );
+        // Replace: nothing can be imported until a station is there.
+        dialog.choose_way(2);
+        assert!(!dialog.can_import());
+        assert!(dialog.row_state("via").0.contains("Add the stations"));
+        dialog
+            .template()
+            .type_host("bastion.example.org", "2222", "CORP\\me");
+        dialog.template().press_add();
+        dialog.template().type_host("inner", "", "");
+        assert!(dialog.can_import());
+        let all = names(&dialog);
+        assert_eq!(all.len(), 3);
+        for (_, jump, gateway) in &all {
+            let stations = if jump.is_empty() {
+                gateway.clone()
+            } else {
+                lotse_core::chain::split(jump)
+            };
+            assert_eq!(stations, ["CORP\\me@bastion.example.org:2222", "inner"]);
+        }
+        assert!(dialog.row_state("desk").0.contains("bastion.example.org"));
+        // Back to the file: the broken one is left again.
+        dialog.choose_way(0);
+        assert!(!dialog.row_state("broken").1);
+        assert_eq!(names(&dialog).len(), 2);
+        dialog.close();
     }
 }

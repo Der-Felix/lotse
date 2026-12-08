@@ -18,6 +18,10 @@ published; none of them was uploaded.
   folders. Closed folders stay closed after a restart (in
   `~/.local/state/lotse/folds.toml`).
 - A click with the middle mouse button on a tab closes it.
+- Import: the jump hosts and SSH gateways of all sessions can be kept as in
+  the file, removed, or replaced by stations entered in the preview. A
+  session whose jump hosts cannot be used is shown with the reason and can
+  be imported with removed or replaced ones.
 
 ### Changed
 - Import from MobaXterm or a file: sessions whose name is taken are listed

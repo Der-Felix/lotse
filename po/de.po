@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-08 11:59+0100\n"
+"POT-Creation-Date: 2026-12-08 12:11+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -124,15 +124,15 @@ msgstr "ihr Link für MobaXterm {what}"
 msgid "no link for MobaXterm: {reason}"
 msgstr "kein Link für MobaXterm: {reason}"
 
-#: core/src/exchange.rs:344 core/src/mobaxterm.rs:843
+#: core/src/exchange.rs:344 core/src/mobaxterm.rs:858
 msgid "without its key file"
 msgstr "ohne ihre Schlüsseldatei"
 
-#: core/src/exchange.rs:347 core/src/mobaxterm.rs:846
+#: core/src/exchange.rs:347 core/src/mobaxterm.rs:861
 msgid "without its ProxyCommand"
 msgstr "ohne ihren ProxyCommand"
 
-#: core/src/exchange.rs:518 src/import_dialog.rs:115
+#: core/src/exchange.rs:518 src/import_dialog.rs:126
 msgid "The file is not UTF-8."
 msgstr "Die Datei ist nicht in UTF-8."
 
@@ -161,61 +161,61 @@ msgid "The file is read up to this session; the rest is left out."
 msgstr ""
 "Die Datei wird bis zu dieser Sitzung gelesen; der Rest wird ausgelassen."
 
-#: core/src/exchange.rs:699 core/src/mobaxterm.rs:225
+#: core/src/exchange.rs:699 core/src/mobaxterm.rs:228
 msgid "Sessions of type {type} are not imported."
 msgstr "Sitzungen vom Typ {type} werden nicht importiert."
 
-#: core/src/exchange.rs:744 core/src/mobaxterm.rs:215
+#: core/src/exchange.rs:745 core/src/mobaxterm.rs:215
 msgid "Through the SSH gateway {gateway}"
 msgstr "Über das SSH-Gateway {gateway}"
 
-#: core/src/exchange.rs:783 core/src/exchange.rs:787 core/src/import.rs:294
-#: core/src/mobaxterm.rs:246
-msgid "The value of \"{field}\" cannot be used."
-msgstr "Der Wert von „{field}“ ist nicht verwendbar."
-
-#: core/src/exchange.rs:791
-msgid "Records every tab into {folder}"
-msgstr "Schneidet jeden Tab mit in {folder}"
-
-#: core/src/exchange.rs:808 core/src/mobaxterm.rs:199
+#: core/src/exchange.rs:784 core/src/mobaxterm.rs:199
 msgid "Jump hosts: {count}"
 msgstr "Sprunghosts: {count}"
 
-#: core/src/exchange.rs:811 core/src/mobaxterm.rs:186 core/src/mobaxterm.rs:238
+#: core/src/exchange.rs:789 core/src/exchange.rs:793 core/src/import.rs:359
+#: core/src/mobaxterm.rs:249
+msgid "The value of \"{field}\" cannot be used."
+msgstr "Der Wert von „{field}“ ist nicht verwendbar."
+
+#: core/src/exchange.rs:797
+msgid "Records every tab into {folder}"
+msgstr "Schneidet jeden Tab mit in {folder}"
+
+#: core/src/exchange.rs:814 core/src/mobaxterm.rs:186 core/src/mobaxterm.rs:241
 msgid "Runs at the start: {command}"
 msgstr "Führt beim Start aus: {command}"
 
-#: core/src/exchange.rs:814
+#: core/src/exchange.rs:817
 msgid "Forwards the SSH agent to the server."
 msgstr "Leitet den SSH-Agenten an den Server weiter."
 
-#: core/src/exchange.rs:817
+#: core/src/exchange.rs:820
 msgid "Forwards X11 to the server."
 msgstr "Leitet X11 an den Server weiter."
 
-#: core/src/exchange.rs:820
+#: core/src/exchange.rs:823
 msgid "Forwarding: {tunnel}"
 msgstr "Weiterleitung: {tunnel}"
 
-#: core/src/exchange.rs:824
+#: core/src/exchange.rs:827
 msgid "Tunnel, started with every connection: {tunnel}"
 msgstr "Tunnel, mit jeder Verbindung gestartet: {tunnel}"
 
-#: core/src/exchange.rs:826
+#: core/src/exchange.rs:829
 msgid "Tunnel: {tunnel}"
 msgstr "Tunnel: {tunnel}"
 
 #
-#: core/src/exchange.rs:830
+#: core/src/exchange.rs:833
 msgid "Tunnel, started with Lotse: {tunnel}"
 msgstr "Tunnel, startet mit Lotse: {tunnel}"
 
-#: core/src/exchange.rs:834
+#: core/src/exchange.rs:837
 msgid "Tunnel on all addresses, reachable from the network: {tunnel}"
 msgstr "Tunnel auf allen Adressen, aus dem Netzwerk erreichbar: {tunnel}"
 
-#: core/src/exchange.rs:891
+#: core/src/exchange.rs:894
 msgid "A tunnel of the session cannot be used."
 msgstr "Ein Tunnel der Sitzung ist nicht verwendbar."
 
@@ -235,109 +235,121 @@ msgstr "Das SSH-Gateway {gateway} hat die Anmeldung abgelehnt."
 msgid "The SSH gateway {gateway} cannot reach {target}."
 msgstr "Das SSH-Gateway {gateway} erreicht {target} nicht."
 
-#: core/src/import.rs:73 src/new_session.rs:972 src/sftp_browser.rs:353
+#: core/src/import.rs:82
+msgid "Keeps its ProxyCommand; no jump host is added."
+msgstr "Behält seinen ProxyCommand; es wird kein Sprunghost eingetragen."
+
+#: core/src/import.rs:91
+msgid "Without jump hosts or SSH gateway."
+msgstr "Ohne Sprunghosts und SSH-Gateway."
+
+#: core/src/import.rs:93
+msgid "Through: {stations}"
+msgstr "Über: {stations}"
+
+#: core/src/import.rs:138 src/new_session.rs:972 src/sftp_browser.rs:353
 #: src/tunnel_editor.rs:414
 msgid "Name"
 msgstr "Name"
 
-#: core/src/import.rs:74 src/stations.rs:34 src/stations.rs:37
+#: core/src/import.rs:139 src/stations.rs:34 src/stations.rs:37
 #: src/stations.rs:115
 msgid "Host"
 msgstr "Host"
 
-#: core/src/import.rs:75 src/stations.rs:41
+#: core/src/import.rs:140 src/stations.rs:41
 msgid "Port"
 msgstr "Port"
 
-#: core/src/import.rs:76 core/src/ssh.rs:234 src/rdp/dialogs.rs:135
+#: core/src/import.rs:141 core/src/ssh.rs:234 src/rdp/dialogs.rs:135
 #: src/stations.rs:45 src/tree_actions.rs:149
 msgid "User"
 msgstr "Benutzer"
 
-#: core/src/import.rs:77
+#: core/src/import.rs:142
 msgid "Domain"
 msgstr "Domäne"
 
-#: core/src/import.rs:78 src/new_session.rs:973
+#: core/src/import.rs:143 src/new_session.rs:973
 msgid "Folder"
 msgstr "Ordner"
 
-#: core/src/import.rs:79 src/new_session.rs:815
+#: core/src/import.rs:144 src/new_session.rs:815
 msgid "Key file"
 msgstr "Schlüsseldatei"
 
-#: core/src/import.rs:80
+#: core/src/import.rs:145
 msgid "Jump host"
 msgstr "Sprunghost"
 
-#: core/src/import.rs:81
+#: core/src/import.rs:146
 msgid "Command"
 msgstr "Befehl"
 
-#: core/src/import.rs:82 src/new_session.rs:819
+#: core/src/import.rs:147 src/new_session.rs:819
 msgid "Keepalive"
 msgstr "Keepalive"
 
-#: core/src/import.rs:83
+#: core/src/import.rs:148
 msgid "Device"
 msgstr "Gerät"
 
-#: core/src/import.rs:84
+#: core/src/import.rs:149
 msgid "Terminal font"
 msgstr "Terminal-Schrift"
 
-#: core/src/import.rs:85 src/new_session.rs:906 src/new_session.rs:910
+#: core/src/import.rs:150 src/new_session.rs:906 src/new_session.rs:910
 msgid "Record into folder"
 msgstr "In Ordner mitschneiden"
 
-#: core/src/import.rs:86
+#: core/src/import.rs:151
 msgid "SSH gateway"
 msgstr "SSH-Gateway"
 
-#: core/src/import.rs:87 src/helpers.rs:504 src/new_session.rs:974
+#: core/src/import.rs:152 src/helpers.rs:504 src/new_session.rs:974
 msgid "Comment"
 msgstr "Kommentar"
 
-#: core/src/import.rs:256 core/src/manage.rs:475 core/src/store.rs:461
+#: core/src/import.rs:321 core/src/manage.rs:475 core/src/store.rs:461
 #: core/src/store.rs:497 core/src/store.rs:557 core/src/store.rs:579
 #: core/src/store.rs:590 core/src/store.rs:614 core/src/store.rs:1321
-#: src/import_dialog.rs:521
+#: src/import_dialog.rs:639
 msgid "A session of this name exists already."
 msgstr "Eine Sitzung dieses Namens gibt es bereits."
 
-#: core/src/import.rs:269
+#: core/src/import.rs:334
 msgid "No free name was found."
 msgstr "Es wurde kein freier Name gefunden."
 
-#: core/src/import.rs:276
+#: core/src/import.rs:341
 msgid "This session is in ~/.ssh/config, which Lotse does not change."
 msgstr "Diese Sitzung steht in ~/.ssh/config, das Lotse nicht ändert."
 
-#: core/src/import.rs:283
+#: core/src/import.rs:348
 msgid "More than one session has this name."
 msgstr "Mehr als eine Sitzung hat diesen Namen."
 
-#: core/src/import.rs:338
+#: core/src/import.rs:403
 msgid "{reason} The old session could not be put back."
 msgstr "{reason} Die alte Sitzung ließ sich nicht wiederherstellen."
 
-#: core/src/import.rs:390
+#: core/src/import.rs:455
 msgid "{file} cannot be read: {reason}"
 msgstr "{file} ist nicht lesbar: {reason}"
 
-#: core/src/import.rs:432
+#: core/src/import.rs:497
 msgid "~/.ssh/config needs the Include line of Lotse first."
 msgstr "~/.ssh/config braucht zuerst die Include-Zeile von Lotse."
 
-#: core/src/import.rs:448
+#: core/src/import.rs:513
 msgid "Its tunnels were not kept: {reason}"
 msgstr "Ihre Tunnel wurden nicht übernommen: {reason}"
 
-#: core/src/import.rs:471
+#: core/src/import.rs:536
 msgid "Its SSH gateway now passes the session {name}."
 msgstr "Ihr SSH-Gateway führt jetzt über die Sitzung {name}."
 
-#: core/src/import.rs:476
+#: core/src/import.rs:541
 msgid "Its SSH gateway passes {name}, the session that was there before."
 msgstr ""
 "Ihr SSH-Gateway führt über {name}, die Sitzung, die schon vorher da war."
@@ -421,11 +433,11 @@ msgstr "Den Ordner gibt es nicht."
 msgid "The file is read up to this line; the rest is left out."
 msgstr "Die Datei wird bis zu dieser Zeile gelesen; der Rest wird ausgelassen."
 
-#: core/src/mobaxterm.rs:81 core/src/mobaxterm.rs:449 core/src/mobaxterm.rs:578
+#: core/src/mobaxterm.rs:81 core/src/mobaxterm.rs:464 core/src/mobaxterm.rs:593
 msgid "The line cannot be read."
 msgstr "Die Zeile ist nicht lesbar."
 
-#: core/src/mobaxterm.rs:88 core/src/mobaxterm.rs:646
+#: core/src/mobaxterm.rs:88 core/src/mobaxterm.rs:661
 msgid "A folder name held \"/\", which became \"-\"."
 msgstr "Ein Ordnername enthielt „/“, daraus wurde „-“."
 
@@ -433,7 +445,7 @@ msgstr "Ein Ordnername enthielt „/“, daraus wurde „-“."
 msgid "The session has no name."
 msgstr "Die Sitzung hat keinen Namen."
 
-#: core/src/mobaxterm.rs:149 core/src/mobaxterm.rs:223
+#: core/src/mobaxterm.rs:149 core/src/mobaxterm.rs:226
 msgid "The line is cut off or cannot be read."
 msgstr "Die Zeile ist abgeschnitten oder nicht lesbar."
 
@@ -446,60 +458,62 @@ msgid "The comment was left out: it is too long or holds control characters."
 msgstr ""
 "Der Kommentar wurde ausgelassen: Er ist zu lang oder enthält Steuerzeichen."
 
-#: core/src/mobaxterm.rs:210 core/src/mobaxterm.rs:213
-msgid "The SSH gateway of the session cannot be used."
-msgstr "Das SSH-Gateway der Sitzung ist nicht verwendbar."
-
-#: core/src/mobaxterm.rs:232
+#: core/src/mobaxterm.rs:235
 msgid "Renamed from \"{name}\": SSH names are one word."
 msgstr "Umbenannt von „{name}“: SSH-Namen sind ein Wort."
 
-#: core/src/mobaxterm.rs:242
+#: core/src/mobaxterm.rs:245
 msgid "The command at the start was left out: ssh would not take it."
 msgstr "Der Startbefehl wurde weggelassen: ssh würde ihn nicht annehmen."
 
-#: core/src/mobaxterm.rs:273
+#: core/src/mobaxterm.rs:264
+msgid ""
+"Its jump hosts cannot be used: {hosts} (users: {users}). Remove or replace "
+"them to import it."
+msgstr "Ihre Sprunghosts sind nicht verwendbar: {hosts} (Benutzer: {users}). Zum Importieren entfernen oder ersetzen."
+
+#: core/src/mobaxterm.rs:288
 msgid "A jump host has no name."
 msgstr "Ein Sprunghost hat keinen Namen."
 
-#: core/src/mobaxterm.rs:291
+#: core/src/mobaxterm.rs:306
 msgid "A jump host cannot be used."
 msgstr "Ein Sprunghost ist nicht verwendbar."
 
 #
-#: core/src/mobaxterm.rs:534
+#: core/src/mobaxterm.rs:549
 msgid "The link cannot be read."
 msgstr "Der Link ist nicht lesbar."
 
 #
-#: core/src/mobaxterm.rs:614 core/src/mobaxterm.rs:619
+#: core/src/mobaxterm.rs:629 core/src/mobaxterm.rs:634
 msgid "Its folder is not on the page."
 msgstr "Ihr Ordner steht nicht auf der Seite."
 
-#: core/src/mobaxterm.rs:625
+#: core/src/mobaxterm.rs:640
 msgid "Its folders are nested too deeply."
 msgstr "Ihre Ordner sind zu tief verschachtelt."
 
 #
-#: core/src/mobaxterm.rs:686
+#: core/src/mobaxterm.rs:701
 msgid "The page holds no session of MobaXterm."
 msgstr "Die Seite enthält keine Sitzung von MobaXterm."
 
-#: core/src/mobaxterm.rs:740
+#: core/src/mobaxterm.rs:755
 msgid "\"{character}\" cannot be written for MobaXterm (Windows-1252)."
 msgstr "„{character}“ lässt sich für MobaXterm nicht schreiben (Windows-1252)."
 
 #
-#: core/src/mobaxterm.rs:776 core/src/mobaxterm.rs:887
+#: core/src/mobaxterm.rs:791 core/src/mobaxterm.rs:902
 msgid "MobaXterm sessions are written for SSH and RDP only."
 msgstr "Sitzungen für MobaXterm werden nur für SSH und RDP geschrieben."
 
 #
-#: core/src/mobaxterm.rs:790
+#: core/src/mobaxterm.rs:805
 msgid "The name cannot be written for MobaXterm."
 msgstr "Der Name lässt sich für MobaXterm nicht schreiben."
 
-#: core/src/mobaxterm.rs:810
+#: core/src/mobaxterm.rs:825
 msgid ""
 "A value holds %, #, __PIPE__ or a line break, which MobaXterm cannot take."
 msgstr ""
@@ -507,39 +521,39 @@ msgstr ""
 "nicht aufnehmen kann."
 
 #
-#: core/src/mobaxterm.rs:828
+#: core/src/mobaxterm.rs:843
 msgid "A jump host cannot be written for MobaXterm."
 msgstr "Ein Sprunghost lässt sich für MobaXterm nicht schreiben."
 
 #
-#: core/src/mobaxterm.rs:850
+#: core/src/mobaxterm.rs:865
 msgid "without its port forwardings"
 msgstr "ohne ihre Portweiterleitungen"
 
-#: core/src/mobaxterm.rs:854
+#: core/src/mobaxterm.rs:869
 msgid "without X11, agent, compression and keepalive as set here"
 msgstr "ohne X11, Agent, Komprimierung und Keepalive wie hier eingestellt"
 
 #
-#: core/src/mobaxterm.rs:880
+#: core/src/mobaxterm.rs:895
 msgid "Its SSH gateway has more than one station; MobaXterm takes one."
 msgstr "Ihr SSH-Gateway hat mehr als eine Station; MobaXterm nimmt nur eine."
 
-#: core/src/mobaxterm.rs:896
+#: core/src/mobaxterm.rs:911
 msgid "without its terminal look and recording"
 msgstr "ohne Aussehen des Terminals und Aufzeichnung"
 
 #
-#: core/src/mobaxterm.rs:900
+#: core/src/mobaxterm.rs:915
 msgid "The comment cannot be written for MobaXterm."
 msgstr "Der Kommentar lässt sich für MobaXterm nicht schreiben."
 
 #
-#: core/src/mobaxterm.rs:964
+#: core/src/mobaxterm.rs:979
 msgid "Folder \"{folder}\": \"\\\" became \"-\"."
 msgstr "Ordner „{folder}“: Aus „\\“ wurde „-“."
 
-#: core/src/mobaxterm.rs:973
+#: core/src/mobaxterm.rs:988
 msgid ""
 "Folder \"{folder}\": characters that Windows-1252 cannot write became \"-\"."
 msgstr ""
@@ -886,7 +900,7 @@ msgstr ""
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr "~/.ssh/config konnte nicht erweitert werden: {reason}"
 
-#: core/src/store.rs:622 src/import_dialog.rs:580 src/window.rs:2221
+#: core/src/store.rs:622 src/import_dialog.rs:698 src/window.rs:2221
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr "~/.ssh/config wurde erweitert. Sicherung: {file}"
 
@@ -1046,7 +1060,7 @@ msgid "Answer"
 msgstr "Antwort"
 
 #: src/askpass.rs:522 src/export_dialog.rs:226 src/ftp_tab.rs:198
-#: src/helpers.rs:544 src/import_dialog.rs:233 src/multi_exec.rs:106
+#: src/helpers.rs:544 src/import_dialog.rs:270 src/multi_exec.rs:106
 #: src/new_session.rs:473 src/new_session.rs:1367 src/new_session.rs:2198
 #: src/new_session.rs:2234 src/rdp/dialogs.rs:82 src/rdp/dialogs.rs:174
 #: src/tree_actions.rs:89 src/tree_actions.rs:454 src/tunnel_dialog.rs:391
@@ -1095,7 +1109,7 @@ msgstr "Gestoppt."
 
 #: src/carriers.rs:207 src/carriers.rs:231 src/carriers.rs:238
 #: src/carriers.rs:259 src/carriers.rs:340 src/carriers.rs:440
-#: src/export_dialog.rs:453 src/import_dialog.rs:387 src/opened.rs:218
+#: src/export_dialog.rs:453 src/import_dialog.rs:500 src/opened.rs:218
 #: src/opened.rs:224 src/rdp/tab.rs:1133 src/rdp/tab.rs:1191 src/window.rs:1739
 #: src/window.rs:2067 src/window.rs:2325 src/window.rs:2404 src/window.rs:2871
 #: src/window.rs:3753
@@ -1596,19 +1610,19 @@ msgstr "Zuletzt benutzte Sitzungen"
 msgid "Bring sessions along"
 msgstr "Sitzungen mitbringen"
 
-#: src/import_dialog.rs:87
+#: src/import_dialog.rs:98
 msgid "Import from MobaXterm"
 msgstr "Aus MobaXterm importieren"
 
-#: src/import_dialog.rs:88
+#: src/import_dialog.rs:99
 msgid "Import Sessions"
 msgstr "Sitzungen importieren"
 
-#: src/import_dialog.rs:105
+#: src/import_dialog.rs:116
 msgid "The file is too large."
 msgstr "Die Datei ist zu groß."
 
-#: src/import_dialog.rs:157
+#: src/import_dialog.rs:169
 msgid ""
 "Choose the sessions to take over into the session tree. The file is only "
 "read, never changed."
@@ -1616,47 +1630,67 @@ msgstr ""
 "Wählen Sie die Sitzungen, die in den Sitzungsbaum übernommen werden. Die "
 "Datei wird nur gelesen, nie verändert."
 
-#: src/import_dialog.rs:193
+#: src/import_dialog.rs:205
 msgid "Kinds of sessions to import:"
 msgstr "Diese Arten von Sitzungen importieren:"
 
-#: src/import_dialog.rs:203
+#: src/import_dialog.rs:216
+msgid "As in the file"
+msgstr "Wie in der Datei"
+
+#: src/import_dialog.rs:217
+msgid "Remove from all sessions"
+msgstr "Bei allen Sitzungen entfernen"
+
+#: src/import_dialog.rs:218
+msgid "Replace in all sessions with these stations"
+msgstr "Bei allen Sitzungen durch diese Stationen ersetzen"
+
+#: src/import_dialog.rs:224
+msgid "Jump hosts and SSH gateways:"
+msgstr "Sprunghosts und SSH-Gateways:"
+
+#: src/import_dialog.rs:240
 msgid "The file holds no session that can be imported."
 msgstr "Die Datei enthält keine Sitzung, die sich importieren lässt."
 
-#: src/import_dialog.rs:217
+#: src/import_dialog.rs:254
 msgid "Lines that were left out or changed"
 msgstr "Ausgelassene oder geänderte Zeilen"
 
-#: src/import_dialog.rs:234
+#: src/import_dialog.rs:271
 msgid "_Import"
 msgstr "_Importieren"
 
-#: src/import_dialog.rs:442
+#: src/import_dialog.rs:405
+msgid "Add the stations above."
+msgstr "Oben die Stationen eintragen."
+
+#: src/import_dialog.rs:555
 msgid "Import Finished"
 msgstr "Import abgeschlossen"
 
-#: src/import_dialog.rs:485
+#: src/import_dialog.rs:603
 msgid "top level"
 msgstr "oberste Ebene"
 
-#: src/import_dialog.rs:517
+#: src/import_dialog.rs:635
 msgid "Skip"
 msgstr "Überspringen"
 
-#: src/import_dialog.rs:517 src/sftp_browser.rs:1428
+#: src/import_dialog.rs:635 src/sftp_browser.rs:1428
 msgid "Rename"
 msgstr "Umbenennen"
 
-#: src/import_dialog.rs:517 src/transfer_panel.rs:563
+#: src/import_dialog.rs:635 src/transfer_panel.rs:563
 msgid "Replace"
 msgstr "Ersetzen"
 
-#: src/import_dialog.rs:523
+#: src/import_dialog.rs:641
 msgid "Name taken"
 msgstr "Name vergeben"
 
-#: src/import_dialog.rs:540
+#: src/import_dialog.rs:658
 msgid ""
 "Sessions in the file: {count}. Passwords, keys and host keys are never "
 "imported."
@@ -1664,27 +1698,27 @@ msgstr ""
 "Sitzungen in der Datei: {count}. Passwörter, Schlüssel und Host-Keys werden "
 "nie importiert."
 
-#: src/import_dialog.rs:546
+#: src/import_dialog.rs:664
 msgid "Line {line}: {text}"
 msgstr "Zeile {line}: {text}"
 
-#: src/import_dialog.rs:561
+#: src/import_dialog.rs:679
 msgid "Imported: {count}"
 msgstr "Importiert: {count}"
 
-#: src/import_dialog.rs:563
+#: src/import_dialog.rs:681
 msgid "Renamed: {old} to {new}"
 msgstr "Umbenannt: {old} in {new}"
 
-#: src/import_dialog.rs:567
+#: src/import_dialog.rs:685
 msgid "Replaced: {name}"
 msgstr "Ersetzt: {name}"
 
-#: src/import_dialog.rs:570
+#: src/import_dialog.rs:688
 msgid "Not imported: {name}: {reason}"
 msgstr "Nicht importiert: {name}: {reason}"
 
-#: src/import_dialog.rs:577
+#: src/import_dialog.rs:695
 msgid "Folder created: {folder}"
 msgstr "Ordner angelegt: {folder}"
 
@@ -4711,6 +4745,9 @@ msgstr ""
 "Fenster, mit Sitzungsbaum, Tunneln, MultiExec und Helfern wie Ping, "
 "Portprüfung und einem Dialog für SSH-Schlüssel."
 
+#~ msgid "The SSH gateway of the session cannot be used."
+#~ msgstr "Das SSH-Gateway der Sitzung ist nicht verwendbar."
+
 #~ msgid ""
 #~ "Session: {session}\n"
 #~ "Station: {station}"
@@ -4768,9 +4805,6 @@ msgstr ""
 
 #~ msgid "Not running"
 #~ msgstr "Läuft nicht"
-
-#~ msgid "Keep for this session"
-#~ msgstr "Für diese Sitzung behalten"
 
 #~ msgid "Tunnels belong to an SSH tab."
 #~ msgstr "Tunnel gehören zu einem SSH-Tab."

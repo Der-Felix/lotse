@@ -32,5 +32,10 @@
   a name that exists already is skipped unless you choose to rename or
   replace it. These sessions are listed first. Where the file holds
   sessions of several kinds, a check box for each kind (such as SSH or RDP)
-  takes or leaves all sessions of that kind. See [the configuration files](configuration.md#import-from-mobaxterm).
+  takes or leaves all sessions of that kind.
+- "Jump hosts and SSH gateways" in the preview keeps them as in the file,
+  removes them from all sessions, or replaces them in all sessions with
+  stations you enter (host, port, user, in their order). A session whose
+  jump hosts Lotse cannot use is shown unchecked with the reason; it can be
+  imported once they are removed or replaced. See [the configuration files](configuration.md#import-from-mobaxterm).
 

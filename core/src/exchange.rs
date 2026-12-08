@@ -731,6 +731,7 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
         ..NewSession::default()
     };
     let mut notes = Vec::new();
+    let mut way_notes = Vec::new();
     if kind == Kind::Rdp {
         session.clipboard = r.name("clipboard", ClipMode::from_name).unwrap_or_default();
         session.decode = r.name("decode", Decode::from_name).unwrap_or_default();
@@ -742,7 +743,7 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
         }
         if let Ok(Some(gateway)) = session.gateway() {
             let text = gettext("Through the SSH gateway {gateway}");
-            notes.push(text.replace("{gateway}", &gateway.label()));
+            way_notes.push(text.replace("{gateway}", &gateway.label()));
         }
     }
     if kind == Kind::Serial {
@@ -777,6 +778,11 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
             ..SshOptions::default()
         };
         kept = tunnels_of(table, "tunnel")?;
+        let stations = crate::chain::split(&session.ssh.jump).len();
+        if stations > 0 {
+            way_notes
+                .push(gettext("Jump hosts: {count}").replace("{count}", &stations.to_string()));
+        }
         notes.extend(ssh_notes(&session.ssh, &kept));
     }
     if let Some(key) = r.wrong {
@@ -795,6 +801,7 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
         session,
         tunnels: kept,
         notes,
+        way_notes,
         ..Candidate::default()
     })
 }
@@ -803,10 +810,6 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
 /// connecting: the preview names it.
 fn ssh_notes(ssh: &SshOptions, kept: &[Saved]) -> Vec<String> {
     let mut notes = Vec::new();
-    let stations = ssh.jump.split(',').filter(|s| !s.is_empty()).count();
-    if stations > 0 {
-        notes.push(gettext("Jump hosts: {count}").replace("{count}", &stations.to_string()));
-    }
     if !ssh.command.is_empty() {
         notes.push(gettext("Runs at the start: {command}").replace("{command}", &ssh.command));
     }
