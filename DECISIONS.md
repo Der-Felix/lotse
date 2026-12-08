@@ -4452,3 +4452,11 @@ of one number.
       so ("04" and "4", "Rack" and "rack") are ordered by their characters,
       so that the order is always the same.
     - sessions.toml is not rewritten: only the tree shows them sorted.
+
+345. **The middle button closes a tab (GitHub issue 13).**
+    - A gesture of its own for the middle button on each tab of the strip
+      calls `close_page`, as the close button does: a tab that asks before
+      it closes still asks. It acts when the button is let go over the
+      tab, so that a click can still be taken back by moving away.
+    - The tabs of AdwTabBar would do this themselves; the strip is Lotse's
+      own (decision of the tab strip), so it is done here.

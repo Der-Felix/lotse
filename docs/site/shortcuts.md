@@ -31,5 +31,8 @@ On the tab strip (after Ctrl+Shift+F6):
 | Delete | Close the tab |
 | Ctrl+Shift+Left, Right, Home, End | Move the tab itself |
 
+A click with the middle mouse button on a tab closes it, as its close
+button does.
+
 There is no shortcut for the tab Sftp, the tunnel dialog or the "New session"
 dialog.

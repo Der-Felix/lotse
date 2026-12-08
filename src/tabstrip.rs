@@ -11,6 +11,9 @@ use gtk::{gdk, glib};
 
 use crate::i18n::gettext;
 
+/// The name of the gesture of the middle button, by which the tests find it.
+const MIDDLE_CLICK: &str = "lotse-middle-click";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Local,
@@ -317,6 +320,28 @@ impl TabStrip {
         ));
         tab.add_controller(click);
 
+        // The middle button closes the tab, as in browsers (GitHub issue 13):
+        // when it is let go over the tab, as the close button does.
+        let middle = gtk::GestureClick::builder()
+            .button(gdk::BUTTON_MIDDLE)
+            .name(MIDDLE_CLICK)
+            .build();
+        middle.connect_released(glib::clone!(
+            #[weak(rename_to = tabs)]
+            self.tabs,
+            #[weak]
+            page,
+            #[weak]
+            tab,
+            move |click, _, x, y| {
+                click.set_state(gtk::EventSequenceState::Claimed);
+                if tab.contains(x, y) {
+                    tabs.close_page(&page);
+                }
+            }
+        ));
+        tab.add_controller(middle);
+
         let keys = gtk::EventControllerKey::new();
         let strip = self.downgrade();
         keys.connect_key_pressed(glib::clone!(
@@ -557,6 +582,20 @@ impl TabStrip {
     pub fn len(&self) -> usize {
         self.widgets.borrow().len()
     }
+
+    /// Lets the middle button go at (x, y) of the tab of `page`, as GTK
+    /// does after a click with it.
+    #[cfg(test)]
+    pub fn middle_click(&self, page: &adw::TabPage, x: f64, y: f64) {
+        let tab = self.tab_of(page).expect("tab");
+        let controllers = tab.observe_controllers();
+        let middle = (0..controllers.n_items())
+            .filter_map(|i| controllers.item(i).and_downcast::<gtk::GestureClick>())
+            .find(|c| c.name().as_deref() == Some(MIDDLE_CLICK))
+            .expect("gesture of the middle button");
+        assert_eq!(middle.button(), gdk::BUTTON_MIDDLE);
+        middle.emit_by_name::<()>("released", &[&1_i32, &x, &y]);
+    }
 }
 
 /// The strip without owning it, for the handlers of its own tabs.
@@ -768,6 +807,18 @@ mod tests {
         assert_eq!(strip.titles(), ["d", "b", "a"]);
         // The keyboard stays in the strip, on the selected tab.
         assert_eq!(strip.focused().as_deref(), Some("a"));
+        // The middle button closes the tab it is let go over (GitHub issue
+        // 13); beside the tab it closes nothing.
+        let page = tabs.append(&gtk::Entry::new());
+        page.set_title("e");
+        strip.add(&page, Kind::Local);
+        turn(100);
+        strip.middle_click(&page, -50.0, -50.0);
+        turn(100);
+        assert_eq!(strip.titles(), ["d", "b", "a", "e"]);
+        strip.middle_click(&page, 4.0, 4.0);
+        turn(100);
+        assert_eq!(strip.titles(), ["d", "b", "a"]);
         strip.set_secondary(Some(&pages[1]));
         let marked = |strip: &TabStrip| {
             let widgets = strip.widgets.borrow();

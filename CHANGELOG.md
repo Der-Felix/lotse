@@ -10,6 +10,9 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- A click with the middle mouse button on a tab closes it.
+
 ### Changed
 - Folders in the session tree are in the order of their names, at every
   depth, with numbers by their value ("Rack 2" before "Rack 10"). New
