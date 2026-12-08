@@ -57,6 +57,25 @@ impl Error {
     }
 }
 
+/// How the process of an SFTP connection is started.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Start {
+    pub argv: Vec<String>,
+    pub env: Vec<(String, String)>,
+    /// It logs in by itself and may ask the user what ssh asks (askpass):
+    /// the name of the session and its stations, jump hosts first.
+    pub login: Option<(String, Vec<String>)>,
+}
+
+impl From<Vec<String>> for Start {
+    fn from(argv: Vec<String>) -> Self {
+        Self {
+            argv,
+            ..Self::default()
+        }
+    }
+}
+
 /// A connection to the files of a server: SFTP over ssh, or FTP. The browser
 /// and the transfers use both alike. Cheap to clone.
 #[derive(Clone)]
@@ -75,8 +94,14 @@ fn not_for_local() -> Error {
 
 impl Client {
     /// SFTP over the input and output of `argv`.
+    #[cfg(test)]
     pub async fn connect(argv: &[String]) -> Result<Self, Error> {
         SftpClient::connect(argv).await.map(Self::Sftp)
+    }
+
+    /// SFTP over the input and output of a process started so.
+    pub async fn start(start: &Start) -> Result<Self, Error> {
+        SftpClient::start(start).await.map(Self::Sftp)
     }
 
     pub async fn real_path(&self, path: &[u8]) -> Result<Vec<u8>, Error> {

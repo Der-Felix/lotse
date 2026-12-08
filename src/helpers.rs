@@ -599,10 +599,12 @@ impl KeyDialog {
                 done(made.unwrap_or_else(|| Err(gettext("ssh-keygen failed."))));
             });
         });
-        // The dialog keeps the rest until it is closed.
+        // The dialog keeps the rest until it is closed, and its answer has
+        // come: libadwaita 1.10 closes it before it says which button it was.
         let keep = std::cell::RefCell::new(Some(this.clone()));
         this.dialog.connect_closed(move |_| {
-            keep.take();
+            let kept = keep.take();
+            glib::idle_add_local_once(move || drop(kept));
         });
         this.dialog.present(Some(parent));
         this

@@ -368,6 +368,13 @@ pub trait Launcher: Sync {
         None
     }
 
+    /// Where connections cannot be shared: the command whose input and
+    /// output speak SFTP over a login of its own, made from the command of
+    /// the tab (`command`). It may ask the user, through askpass.
+    fn sftp_login_command(&self, _tab: &[String]) -> Option<Vec<String>> {
+        None
+    }
+
     /// The command that prints the load of the server over this shared
     /// connection; `None` where connections are not shared.
     fn load_command(&self, _control_path: &Path) -> Option<Vec<String>> {
@@ -489,6 +496,25 @@ pub fn sftp_command(control_path: &Path) -> Option<Vec<String>> {
     Some(argv)
 }
 
+/// Speaks SFTP over a login of its own: the command of a tab as `command`
+/// makes it (`ssh <options> -- <host>`, with `-N` after `ssh` for an SFTP
+/// tab), with the subsystem instead of a shell. `None` for any other shape.
+pub fn sftp_login_command(tab: &[String]) -> Option<Vec<String>> {
+    let (host, rest) = tab.split_last()?;
+    let (dashes, options) = rest.split_last()?;
+    if options.first().map(String::as_str) != Some("ssh") || dashes != "--" || host.is_empty() {
+        return None;
+    }
+    let mut argv = options.to_vec();
+    if argv.get(1).map(String::as_str) == Some("-N") {
+        argv.remove(1);
+    }
+    argv.extend(["-T", "-s", "--"].map(str::to_owned));
+    argv.push(host.clone());
+    argv.push("sftp".to_owned());
+    Some(argv)
+}
+
 /// The control directory if connections can be shared. Where that is a matter of
 /// the system, it is no error; where it fails, the reason is returned. Blocking.
 pub fn prepare(launcher: &dyn Launcher) -> Result<Option<PathBuf>, String> {
@@ -540,6 +566,36 @@ pub fn command(target: &Target, control_dir: Option<&Path>) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_log_in_by_themselves_with_the_command_of_the_tab() {
+        let owned = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let target = Target {
+            user: Some("me".into()),
+            port: Some(2222),
+            ..Target::alias("box")
+        };
+        let tab = command(&target, None).argv;
+        assert_eq!(
+            sftp_login_command(&tab),
+            Some(owned(
+                "ssh -o ControlMaster=no -o ControlPath=none -l me -p 2222 -T -s -- box sftp"
+            ))
+        );
+        // An SFTP tab logs in with -N; the files do not.
+        let mut sftp_tab = tab.clone();
+        sftp_tab.insert(1, "-N".to_owned());
+        assert_eq!(sftp_login_command(&sftp_tab), sftp_login_command(&tab));
+        // A user called -N stays.
+        let odd = owned("ssh -l -N -- box");
+        assert_eq!(
+            sftp_login_command(&odd),
+            Some(owned("ssh -l -N -T -s -- box sftp"))
+        );
+        for wrong in ["ssh box", "ssh -- box extra", "sh -c -- box", "ssh --", ""] {
+            assert_eq!(sftp_login_command(&owned(wrong)), None, "{wrong}");
+        }
+    }
 
     #[test]
     fn the_forwarding_of_a_gateway_is_started_and_ended() {

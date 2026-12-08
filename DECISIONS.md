@@ -4520,3 +4520,44 @@ Each entry: decision, alternatives, reason.
      dialog shows "COM3" as the example on Windows. Tested with a telnet
      test server on 127.0.0.1; a serial port was not at hand, the DCB is
      checked by a unit test only.
+330. **CI builds the whole program on Windows.** The job takes MSYS2
+     UCRT64 (msys2/setup-msys2, the packages of the Windows machine) and
+     rustup with exactly 1.85.1-x86_64-pc-windows-gnu, then fmt, clippy,
+     build and the tests, as on Linux. It has not run on GitHub yet and
+     stays `continue-on-error` until it has passed once. The same steps ran
+     here in a login shell of MSYS2 without the variables of
+     windows-env.ps1.
+
+
+## Windows port, stage 3: files and questions (2026-12-08, without the user)
+
+331. **askpass on Windows over a named pipe.** `\\.\pipe\lotse-askpass-PID-
+     RANDOM`, made as the first instance (nobody can have made it before),
+     without clients of other computers. A pipe has no end of one direction,
+     so request and answer carry their length first (4 bytes, little
+     endian). The process at the other end (GetNamedPipeClientProcessId)
+     must descend from a registered ssh; parents come from a snapshot of
+     the processes and count only if they started before the child
+     (Windows keeps numbers of parents that ended). The helper cannot read
+     the arguments of ssh there; the station follows from how many steps
+     up the login is (the ssh of a jump host is started by the one of the
+     station after it). OpenSSH for Windows 9.5 starts SSH_ASKPASS with
+     SSH_ASKPASS_REQUIRE=force: tested with the passphrase of a key and an
+     unknown host key.
+332. **The files of a tab log in by themselves on Windows.** Without
+     shared connections the browser starts `ssh <the options of the tab>
+     -T -s -- host sftp` (`ssh::sftp_login_command`) with the askpass of
+     Lotse, registered for the dialog ("Login for the Files"). An SFTP tab
+     there shows its files at once and starts no login terminal. While it
+     logs in, the time for the first answer runs only while no question is
+     open (as for tunnels); russh-sftp's own limit of a request is an hour
+     for that first answer. Tested: an SFTP tab with a passphrase answered
+     after 45 s, and an unknown host key answered no. Not tested: the files
+     in the sidebar of an SSH tab (the same code, opened by a click) and
+     transfers (they need the mouse).
+333. **Dialogs: the answer before closed.** libadwaita 1.10 (MSYS2) closes
+     an AdwAlertDialog before it emits the response; whatever `closed`
+     dropped or decided at once was gone or wrong when the answer came
+     (Enter in the askpass dialog counted as cancel). The askpass dialog,
+     the dialog for new keys and the one of MultiExec now let `closed` act
+     on the next idle turn. Linux (1.7) is not affected either way.

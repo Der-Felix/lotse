@@ -259,6 +259,37 @@ impl Session {
         }
         self.running.get() && self.connected.get().unwrap_or(true)
     }
+
+    /// An SFTP tab where connections cannot be shared (Windows): its files
+    /// log in by themselves (`files_start`), without the login terminal.
+    fn files_log_in(&self) -> bool {
+        self.kind == Kind::Sftp && platform::ssh().sharing().is_err()
+    }
+}
+
+/// How the files of an SSH or SFTP tab connect: through its shared
+/// connection, or where none can be shared, with a login of their own that
+/// asks what ssh asks in a dialog (askpass).
+fn files_start(
+    master: Option<u64>,
+    session: &std::rc::Weak<Session>,
+) -> Option<crate::sftp::Start> {
+    if let Some(path) = master.and_then(ssh_masters::path) {
+        return platform::ssh().sftp_command(&path).map(Into::into);
+    }
+    let session = session.upgrade()?;
+    let tab = session.command.borrow().as_ref()?.argv.clone();
+    let argv = platform::ssh().sftp_login_command(&tab)?;
+    let mut stations = session.jumps.borrow().clone();
+    stations.push(tab.last()?.clone());
+    let env = crate::askpass::serving()
+        .map(|socket| crate::askpass::environment(&socket, &crate::carriers::askpass_program()))
+        .unwrap_or_default();
+    Some(crate::sftp::Start {
+        argv,
+        env,
+        login: Some((session.label.clone(), stations)),
+    })
 }
 
 /// How often shared connections are asked whether they are alive.
@@ -2949,8 +2980,16 @@ impl MainWindow {
                     session.notice.replace(Some(notice));
                 }
             }
+            if session.files_log_in() {
+                // No terminal: the files log in by themselves.
+                drop(start);
+                if let Some(this) = weak.upgrade() {
+                    this.update_status();
+                }
+            } else {
+                start();
+            }
             drop(session);
-            start();
             let found = match shared {
                 Some(_) => resolved.control_path.map_or(Found::Unclear, Found::Path),
                 None => Found::NotShared,
@@ -3178,13 +3217,13 @@ impl MainWindow {
         let look = Self::look_of(&self.settings.borrow(), &extras);
         let (widget, term) = platform::create_terminal(&look);
         let view = TerminalView::new(&widget, term.clone());
+        // The session, once it is made, for the files of an SFTP tab.
+        let own: Rc<RefCell<std::rc::Weak<Session>>> = Rc::default();
         let (files, browser) = if kind == Kind::Sftp {
             let stack = gtk::Stack::new();
             stack.add_named(view.widget(), Some("login"));
-            let browser = SftpBrowser::new(Box::new(move || {
-                let path = ssh_masters::path(master?)?;
-                platform::ssh().sftp_command(&path)
-            }));
+            let of = own.clone();
+            let browser = SftpBrowser::new(Box::new(move || files_start(master, &of.borrow())));
             browser.without_terminal();
             let view = FilesView::new(&browser);
             self.place_divider(&view);
@@ -3244,6 +3283,7 @@ impl MainWindow {
             load: RefCell::default(),
             gateway: None,
         });
+        *own.borrow_mut() = Rc::downgrade(&session);
         if let Some(browser) = browser {
             let window = self.window.downgrade();
             browser.connect_changed(move || {
@@ -3700,11 +3740,8 @@ impl MainWindow {
         if let Some(browser) = &*session.browser.borrow() {
             return browser.clone();
         }
-        let master = session.master;
-        let browser = SftpBrowser::new(Box::new(move || {
-            let path = ssh_masters::path(master?)?;
-            platform::ssh().sftp_command(&path)
-        }));
+        let (master, of) = (session.master, Rc::downgrade(session));
+        let browser = SftpBrowser::new(Box::new(move || files_start(master, &of)));
         browser.set_sidebar();
         browser.set_server_name(&session.label);
         if session.extras.follow_folder {
@@ -3776,7 +3813,7 @@ impl MainWindow {
             return;
         };
         // ssh itself goes once the connection stands in the background.
-        let ready = session.shows_connected();
+        let ready = session.shows_connected() || session.files_log_in();
         let name = if ready { "files" } else { "login" };
         if stack.visible_child_name().as_deref() != Some(name) {
             stack.set_visible_child_name(name);

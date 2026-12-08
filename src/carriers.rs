@@ -189,7 +189,7 @@ impl Holder {
 }
 
 /// This program as the askpass helper of ssh.
-fn askpass_program() -> String {
+pub fn askpass_program() -> String {
     #[cfg(test)]
     if let Some(path) = std::env::var_os("LOTSE_TEST_WORKER") {
         return path.to_string_lossy().into_owned();
@@ -371,7 +371,12 @@ async fn log_in(
     let ran = io::run(async move {
         let mut child = process.spawn().map_err(|error| error.to_string())?;
         let pid = child.id().unwrap_or_default();
-        let registered = crate::askpass::Registered::new(pid, &session, stations);
+        let registered = crate::askpass::Registered::new(
+            pid,
+            crate::askpass::Purpose::Tunnels,
+            &session,
+            stations,
+        );
         let mut errors = child.stderr.take();
         let mut said = Vec::new();
         let mut buffer = [0u8; 4096];

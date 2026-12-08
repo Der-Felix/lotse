@@ -34,6 +34,13 @@ pub fn apart(command: &mut tokio::process::Command) -> &mut tokio::process::Comm
     command
 }
 
+/// Makes the runtime the one of this thread while the guard lives, for
+/// what must be made on it outside of its work (a named pipe).
+#[cfg(windows)]
+pub fn enter() -> Option<tokio::runtime::EnterGuard<'static>> {
+    runtime().map(Runtime::enter)
+}
+
 /// Starts work that nobody waits for.
 pub fn spawn(work: impl Future<Output = ()> + Send + 'static) {
     if let Some(runtime) = runtime() {

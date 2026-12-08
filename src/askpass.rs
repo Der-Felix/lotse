@@ -8,19 +8,13 @@
 //! The answer goes from the dialog into the socket and from the helper to
 //! ssh, nowhere else: not into files, arguments, the environment or any log.
 //!
-//! The socket is one of Unix. Windows gets this with tunnels that log in by
-//! themselves (docs/PORTING.md); until then nothing listens there.
-#![cfg_attr(
-    not(unix),
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "the socket of the helpers is not there on Windows yet"
-    )
-)]
+//! The socket is one of Unix there, and a named pipe on Windows, where
+//! nothing ends a direction of a pipe alone: both sides say first how long
+//! what follows is.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream as StdStream;
@@ -50,14 +44,6 @@ const WATCH_TIME: Duration = Duration::from_millis(500);
 
 /// Run as the askpass program of ssh: the question to Lotse, its answer to
 /// ssh. `None` if this program was not started as that.
-#[cfg(not(unix))]
-pub fn helper_main() -> Option<std::process::ExitCode> {
-    std::env::var_os(SOCKET_ENV).map(|_| std::process::ExitCode::FAILURE)
-}
-
-/// Run as the askpass program of ssh: the question to Lotse, its answer to
-/// ssh. `None` if this program was not started as that.
-#[cfg(unix)]
 pub fn helper_main() -> Option<std::process::ExitCode> {
     let socket = std::env::var_os(SOCKET_ENV)?;
     let failure = Some(std::process::ExitCode::FAILURE);
@@ -69,22 +55,11 @@ pub fn helper_main() -> Option<std::process::ExitCode> {
         hint: hint.clone(),
         text: text.unwrap_or_default(),
     };
-    let Ok(mut stream) = StdStream::connect(&socket) else {
+    let Some(mut answer) = exchange(&socket, &request.encode()) else {
         return failure;
     };
-    if stream.write_all(&request.encode()).is_err()
-        || stream.shutdown(std::net::Shutdown::Write).is_err()
-    {
-        return failure;
-    }
-    let mut answer = Vec::with_capacity(askpass::MAX_ANSWER + 3);
-    let read = (&mut stream)
-        .take(askpass::MAX_ANSWER as u64 + 2)
-        .read_to_end(&mut answer);
     // Never a part of an answer: one that is too long is none.
-    let given = read.is_ok()
-        && answer.len() <= askpass::MAX_ANSWER + 1
-        && answer.first() == Some(&askpass::YES);
+    let given = answer.len() <= askpass::MAX_ANSWER + 1 && answer.first() == Some(&askpass::YES);
     if !given {
         wipe(&mut answer);
         return failure;
@@ -103,6 +78,67 @@ pub fn helper_main() -> Option<std::process::ExitCode> {
     })
 }
 
+/// The request to Lotse and its answer, which has at most a byte more than
+/// the longest answer; `None` if there is none. What was read of an answer
+/// that failed is wiped.
+#[cfg(unix)]
+fn exchange(socket: &OsStr, request: &[u8]) -> Option<Vec<u8>> {
+    let mut stream = StdStream::connect(socket).ok()?;
+    stream.write_all(request).ok()?;
+    stream.shutdown(std::net::Shutdown::Write).ok()?;
+    let mut answer = Vec::with_capacity(askpass::MAX_ANSWER + 3);
+    let read = (&mut stream)
+        .take(askpass::MAX_ANSWER as u64 + 2)
+        .read_to_end(&mut answer);
+    if read.is_err() || answer.len() > askpass::MAX_ANSWER + 1 {
+        wipe(&mut answer);
+        return None;
+    }
+    Some(answer)
+}
+
+/// The same over the named pipe of Lotse: the length first, both ways.
+#[cfg(windows)]
+fn exchange(socket: &OsStr, request: &[u8]) -> Option<Vec<u8>> {
+    let mut stream = open_pipe(socket)?;
+    let mut framed = u32::try_from(request.len()).ok()?.to_le_bytes().to_vec();
+    framed.extend_from_slice(request);
+    stream.write_all(&framed).ok()?;
+    let mut head = [0u8; 4];
+    stream.read_exact(&mut head).ok()?;
+    let length = usize::try_from(u32::from_le_bytes(head)).ok()?;
+    if length > askpass::MAX_ANSWER + 1 {
+        return None;
+    }
+    let mut answer = vec![0u8; length];
+    if stream.read_exact(&mut answer).is_err() {
+        wipe(&mut answer);
+        return None;
+    }
+    Some(answer)
+}
+
+/// The pipe of Lotse; while all its ends are taken, it is tried again for
+/// a few seconds.
+#[cfg(windows)]
+fn open_pipe(name: &OsStr) -> Option<std::fs::File> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    for _ in 0..50 {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(name)
+        {
+            Ok(file) => return Some(file),
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// The host that the asking ssh connects to: its last argument.
 #[cfg(unix)]
 fn parent_host() -> Option<String> {
@@ -112,9 +148,18 @@ fn parent_host() -> Option<String> {
     Some(String::from_utf8_lossy(last).into_owned())
 }
 
+/// Windows does not let another process read the arguments of ssh simply;
+/// Lotse finds the station from how far the helper is from the login
+/// (`login_of`).
+#[cfg(windows)]
+fn parent_host() -> Option<String> {
+    None
+}
+
 /// A connection that Lotse is logging in, by the process of its ssh.
 struct Login {
     pid: u32,
+    purpose: Purpose,
     session: String,
     /// The jump hosts, then the session.
     stations: Vec<String>,
@@ -124,6 +169,26 @@ struct Login {
     busy: Instant,
     /// A question of it is open.
     asking: bool,
+}
+
+/// What a login without a terminal is for, as the dialog says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// The connection that carries the tunnels of a session.
+    Tunnels,
+    /// The files of a tab, where connections cannot be shared (Windows).
+    Files,
+}
+
+/// The login that a helper belongs to.
+struct Found {
+    /// The process of its ssh.
+    login: u32,
+    purpose: Purpose,
+    session: String,
+    stations: Vec<String>,
+    /// How many steps up from the helper its ssh is (`login_of`).
+    steps: usize,
 }
 
 static LOGINS: Mutex<Vec<Login>> = Mutex::new(Vec::new());
@@ -136,11 +201,12 @@ fn logins<T>(work: impl FnOnce(&mut Vec<Login>) -> T) -> T {
 pub struct Registered(u32);
 
 impl Registered {
-    pub fn new(pid: u32, session: &str, stations: Vec<String>) -> Self {
+    pub fn new(pid: u32, purpose: Purpose, session: &str, stations: Vec<String>) -> Self {
         logins(|all| {
             all.retain(|login| login.pid != pid);
             all.push(Login {
                 pid,
+                purpose,
                 session: session.to_owned(),
                 stations,
                 cancelled: false,
@@ -184,6 +250,23 @@ fn mark(pid: u32, asking: bool, cancelled: bool) {
 }
 
 /// Whether a process still runs: it exists and has not ended.
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    !crate::platform::process_gone(pid)
+}
+
+/// The parent of a process, if that one still runs and is older than it:
+/// Windows keeps the number of a parent that ended, which another process
+/// may have by now.
+#[cfg(windows)]
+fn parent_of(pid: u32) -> Option<u32> {
+    let parent = crate::platform::parent_process(pid)?;
+    let started = crate::platform::process_start(pid)?;
+    (crate::platform::process_start(parent)? <= started).then_some(parent)
+}
+
+/// Whether a process still runs: it exists and has not ended.
+#[cfg(unix)]
 fn alive(pid: u32) -> bool {
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
         return false;
@@ -195,6 +278,7 @@ fn alive(pid: u32) -> bool {
 }
 
 /// The parent of a process, from /proc.
+#[cfg(unix)]
 fn parent_of(pid: u32) -> Option<u32> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The name of the program stands in parentheses and may hold any.
@@ -203,17 +287,23 @@ fn parent_of(pid: u32) -> Option<u32> {
 }
 
 /// The login that a helper belongs to: one of its ancestors is its ssh.
-fn login_of(helper: u32) -> Option<(u32, String, Vec<String>)> {
+/// Also how many steps up that one is: 1 for the ssh of the session itself,
+/// 2 for the ssh of the last jump host that it started, and so on.
+fn login_of(helper: u32) -> Option<Found> {
     let mut pid = helper;
-    for _ in 0..32 {
+    for steps in 1..=32 {
         pid = parent_of(pid)?;
         if pid <= 1 {
             return None;
         }
         let found = logins(|all| {
-            all.iter()
-                .find(|l| l.pid == pid)
-                .map(|l| (l.pid, l.session.clone(), l.stations.clone()))
+            all.iter().find(|l| l.pid == pid).map(|l| Found {
+                login: l.pid,
+                purpose: l.purpose,
+                session: l.session.clone(),
+                stations: l.stations.clone(),
+                steps,
+            })
         });
         if found.is_some() {
             return found;
@@ -222,8 +312,17 @@ fn login_of(helper: u32) -> Option<(u32, String, Vec<String>)> {
     None
 }
 
+/// The station that the ssh so many steps below the login connects to,
+/// for a helper that could not say it: each ssh of a jump host starts the
+/// one of the station before it.
+fn station_by_steps(stations: &[String], steps: usize) -> Option<String> {
+    let at = stations.len().checked_sub(steps)?;
+    stations.get(at).cloned()
+}
+
 /// A question on its way to the dialog.
 struct Ask {
+    purpose: Purpose,
     session: String,
     stations: Vec<String>,
     request: Request,
@@ -244,15 +343,46 @@ pub const SAID_NAME: &str = "lotse-said-";
 /// What helpers connect to.
 #[cfg(unix)]
 pub type Listener = std::os::unix::net::UnixListener;
-#[cfg(not(unix))]
-pub type Listener = std::convert::Infallible;
+#[cfg(windows)]
+pub struct Listener {
+    server: tokio::net::windows::named_pipe::NamedPipeServer,
+    name: PathBuf,
+}
 
-/// Not on this system yet.
-#[cfg(not(unix))]
+/// Makes the named pipe for the helpers at the first call: its name holds
+/// the process and a random tail, it must be new (no other process may have
+/// made it before) and takes no clients of other computers. The listener
+/// only to the call that made it, for `serve_on`.
+#[cfg(windows)]
 pub fn bind(_dir: &Path) -> Result<(PathBuf, Option<Listener>), String> {
-    Err(gettext(
-        "Tunnels cannot ask for a password on this system yet.",
-    ))
+    use std::hash::{BuildHasher, RandomState};
+    let socket = || SOCKET.lock().unwrap_or_else(PoisonError::into_inner);
+    let _binding = BINDING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(path) = socket().clone() {
+        return Ok((path, None));
+    }
+    let tail = RandomState::new().hash_one(std::time::SystemTime::now());
+    let name = PathBuf::from(format!(
+        r"\\.\pipe\{SOCKET_NAME}{}-{tail:016x}",
+        std::process::id()
+    ));
+    let server = pipe_server(&name, true).map_err(|error| error.to_string())?;
+    *socket() = Some(name.clone());
+    Ok((name.clone(), Some(Listener { server, name })))
+}
+
+/// One end of the pipe for the next helper. Made on the runtime, which the
+/// pipe belongs to.
+#[cfg(windows)]
+fn pipe_server(
+    name: &Path,
+    first: bool,
+) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeServer> {
+    let _runtime = crate::io::enter().ok_or_else(|| std::io::Error::other("no runtime"))?;
+    tokio::net::windows::named_pipe::ServerOptions::new()
+        .first_pipe_instance(first)
+        .reject_remote_clients(true)
+        .create(name)
 }
 
 /// Makes the socket for the helpers at the first call, beside the directory
@@ -282,11 +412,6 @@ pub fn bind(dir: &Path) -> Result<(PathBuf, Option<Listener>), String> {
 /// On the main thread, with the listener that `bind` gave: its questions
 /// are answered from now on.
 pub fn serve_on(listener: Option<Listener>) {
-    #[cfg(not(unix))]
-    if let Some(listener) = listener {
-        match listener {}
-    }
-    #[cfg(unix)]
     if let Some(listener) = listener {
         let (sender, receiver) = mpsc::unbounded_channel();
         crate::io::spawn(serve(listener, sender));
@@ -324,6 +449,10 @@ fn remove_left(dir: &Path) {
 
 /// The process whose socket or file a name is: `lotse-askpass-PID` or
 /// `lotse-said-PID-N`, with digits only.
+#[cfg_attr(
+    windows,
+    allow(dead_code, reason = "a named pipe leaves nothing behind")
+)]
 fn left_by(name: &str) -> Option<u32> {
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     if let Some(pid) = name.strip_prefix(SOCKET_NAME) {
@@ -335,14 +464,34 @@ fn left_by(name: &str) -> Option<u32> {
         .flatten()
 }
 
-/// Lotse ends: the socket goes, without waiting for it.
+/// On the main thread, where connections cannot be shared (Windows): the
+/// pipe that the helpers reach Lotse at, made and answered from the first
+/// call on. Making a named pipe does not wait for anything.
+#[cfg(windows)]
+pub fn serving() -> Option<PathBuf> {
+    let (path, listener) = bind(Path::new("")).ok()?;
+    serve_on(listener);
+    Some(path)
+}
+
+/// Elsewhere the files use the shared connection, which asks nothing.
+#[cfg(not(windows))]
+pub fn serving() -> Option<PathBuf> {
+    None
+}
+
+/// Lotse ends: the socket goes, without waiting for it. A named pipe goes
+/// with its last end, by itself.
 pub fn close() {
     let path = SOCKET.lock().unwrap_or_else(PoisonError::into_inner).take();
+    #[cfg(unix)]
     if let Some(path) = path {
         std::thread::spawn(move || {
             let _ = std::fs::remove_file(path);
         });
     }
+    #[cfg(windows)]
+    drop(path);
 }
 
 /// The environment of ssh that lets it ask through this program.
@@ -371,24 +520,121 @@ async fn serve(listener: Listener, sender: mpsc::UnboundedSender<Ask>) {
 
 #[cfg(unix)]
 async fn answer(
-    mut stream: tokio::net::UnixStream,
+    stream: tokio::net::UnixStream,
     user: u32,
     sender: mpsc::UnboundedSender<Ask>,
 ) -> Option<()> {
     let peer = stream.peer_cred().ok()?;
     let helper = u32::try_from(peer.pid()?).ok()?;
-    let refused = [askpass::NO];
     // Only helpers of this user that a login of Lotse started are answered.
     let found = (peer.uid() == user).then(|| login_of(helper)).flatten();
-    let Some((login, session, stations)) = found else {
-        stream.write_all(&refused).await.ok()?;
-        return None;
-    };
+    respond(stream, helper, found, sender).await
+}
+
+/// One end of the pipe after the other: each helper gets its own, and a new
+/// one waits for the next helper.
+#[cfg(windows)]
+async fn serve(listener: Listener, sender: mpsc::UnboundedSender<Ask>) {
+    let Listener { mut server, name } = listener;
+    loop {
+        let connected = server.connect().await;
+        let Ok(next) = pipe_server(&name, false) else {
+            return;
+        };
+        let stream = std::mem::replace(&mut server, next);
+        if connected.is_err() {
+            continue;
+        }
+        let sender = sender.clone();
+        tokio::spawn(async move {
+            // Only helpers that a login of Lotse started are answered: the
+            // pipe takes no clients of other computers, and those of other
+            // users are no children of an ssh of Lotse.
+            let helper = crate::platform::pipe_client(&stream);
+            let found = helper.and_then(login_of);
+            let _ = respond(stream, helper.unwrap_or_default(), found, sender).await;
+        });
+    }
+}
+
+/// The request of a helper, all that it wrote.
+#[cfg(unix)]
+async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    let mut limited = (&mut stream).take(askpass::MAX_REQUEST as u64);
+    let mut limited = stream.take(askpass::MAX_REQUEST as u64);
     let read = limited.read_to_end(&mut bytes);
     tokio::time::timeout(REQUEST_TIME, read).await.ok()?.ok()?;
-    let request = Request::decode(&bytes)?;
+    Some(bytes)
+}
+
+/// The request of a helper, as long as it says.
+#[cfg(windows)]
+async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option<Vec<u8>> {
+    let read = async {
+        let length = usize::try_from(stream.read_u32_le().await.ok()?).ok()?;
+        if length > askpass::MAX_REQUEST {
+            return None;
+        }
+        let mut bytes = vec![0u8; length];
+        stream.read_exact(&mut bytes).await.ok()?;
+        Some(bytes)
+    };
+    tokio::time::timeout(REQUEST_TIME, read).await.ok()?
+}
+
+/// The answer to a helper, which reads it to the end.
+#[cfg(unix)]
+async fn send_reply<S: tokio::io::AsyncWrite + Unpin>(stream: &mut S, reply: &[u8]) -> Option<()> {
+    stream.write_all(reply).await.ok()
+}
+
+/// The answer to a helper, with its length first. The end of the pipe is
+/// closed only once the helper has read it and let go: closing it earlier
+/// could drop what it has not read yet.
+#[cfg(windows)]
+async fn send_reply<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut S,
+    reply: &[u8],
+) -> Option<()> {
+    let mut framed = u32::try_from(reply.len()).ok()?.to_le_bytes().to_vec();
+    framed.extend_from_slice(reply);
+    let written = stream.write_all(&framed).await;
+    wipe(&mut framed);
+    written.ok()?;
+    stream.flush().await.ok()?;
+    let mut rest = [0u8; 64];
+    let _ = tokio::time::timeout(REQUEST_TIME, async {
+        while matches!(stream.read(&mut rest).await, Ok(count) if count > 0) {}
+    })
+    .await;
+    Some(())
+}
+
+/// Asks the user what a helper asks, if it belongs to a login (`found`),
+/// and tells it the answer; else it is refused.
+async fn respond<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    mut stream: S,
+    helper: u32,
+    found: Option<Found>,
+    sender: mpsc::UnboundedSender<Ask>,
+) -> Option<()> {
+    let refused = [askpass::NO];
+    let Some(Found {
+        login,
+        purpose,
+        session,
+        stations,
+        steps,
+    }) = found
+    else {
+        send_reply(&mut stream, &refused).await?;
+        return None;
+    };
+    let bytes = read_request(&mut stream).await?;
+    let mut request = Request::decode(&bytes)?;
+    if request.host.is_empty() {
+        request.host = station_by_steps(&stations, steps).unwrap_or_default();
+    }
     // No to an unknown host key is no cancel: ssh ends by itself and says why.
     let host_key = matches!(
         askpass::question(&request.text, &request.hint),
@@ -397,6 +643,7 @@ async fn answer(
     let (reply, mut answered) = oneshot::channel();
     mark(login, true, false);
     let ask = Ask {
+        purpose,
         session,
         stations,
         request,
@@ -419,10 +666,15 @@ async fn answer(
         drop(answered);
         mark(login, false, false);
         // An orphaned helper ends with this.
-        let _ = stream.write_all(&refused).await;
+        let _ = send_reply(&mut stream, &refused).await;
         return None;
     };
     let cancelled = given.is_none() && !host_key;
+    glib::g_debug!(
+        "lotse",
+        "the helper of process {helper} gets {}",
+        if given.is_some() { "an answer" } else { "none" }
+    );
     mark(login, false, cancelled);
     if cancelled {
         // Not a word to ssh, which would take it for an empty answer: the
@@ -443,9 +695,9 @@ async fn answer(
         }
         _ => out.push(askpass::NO),
     }
-    let written = stream.write_all(&out).await;
+    let written = send_reply(&mut stream, &out).await;
     wipe(&mut out);
-    written.ok()
+    written
 }
 
 thread_local! {
@@ -506,14 +758,20 @@ fn present(ask: Ask) -> Rc<Shown> {
     let text = askpass::clean(&ask.request.text);
     let heading = match question {
         Question::HostKey { .. } => gettext("Trust This Server?"),
+        Question::Secret if ask.purpose == Purpose::Files => gettext("Login for the Files"),
         Question::Secret => gettext("Login for a Tunnel"),
         Question::Confirm | Question::Notice => gettext("ssh Asks"),
     };
     // What is asked where, never what is answered.
     glib::g_debug!("lotse", "ssh asks for {session} at {station}");
-    let body = gettext(
-        "A tunnel logs in without a terminal, so Lotse asks here what ssh asks. The answer goes to ssh only.\n\nSession: {session}\nStation: {station}",
-    )
+    let body = match ask.purpose {
+        Purpose::Tunnels => gettext(
+            "A tunnel logs in without a terminal, so Lotse asks here what ssh asks. The answer goes to ssh only.\n\nSession: {session}\nStation: {station}",
+        ),
+        Purpose::Files => gettext(
+            "The files log in by themselves, without a terminal, so Lotse asks here what ssh asks. The answer goes to ssh only.\n\nSession: {session}\nStation: {station}",
+        ),
+    }
     .replace("{session}", &session)
     .replace("{station}", &station);
     let dialog = adw::AlertDialog::builder()
@@ -619,12 +877,17 @@ fn present(ask: Ask) -> Rc<Shown> {
         }
     });
     // Closed in another way, with the window it stands in: cancelled, so
-    // that the next question comes.
+    // that the next question comes. Not at once: newer versions of
+    // libadwaita (1.10) close the dialog before they say which button it
+    // was, and that answer counts.
     let weak = Rc::downgrade(&shown);
     dialog.connect_closed(move |_| {
-        if let Some(shown) = weak.upgrade() {
-            shown.respond("");
-        }
+        let weak = weak.clone();
+        glib::idle_add_local_once(move || {
+            if let Some(shown) = weak.upgrade() {
+                shown.respond("");
+            }
+        });
     });
     // Its ssh gave up, or the login was ended: the question goes.
     let weak = Rc::downgrade(&shown);
@@ -660,6 +923,8 @@ impl Shown {
         if self.done.get() {
             return;
         }
+        // Which button, never what was typed.
+        glib::g_debug!("lotse", "the question was answered with {response:?}");
         let answer = match (&self.question, response) {
             (Question::Secret, "ok") => Some(Secret::new(self.entry.text().to_string())),
             (Question::HostKey { .. }, "yes") => Some(Secret::new("yes".into())),
@@ -686,6 +951,50 @@ impl Shown {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    /// A helper and Lotse over a named pipe: the request and the answer
+    /// arrive whole, and the helper is the process at the other end.
+    #[cfg(windows)]
+    #[test]
+    fn a_helper_speaks_with_lotse_over_a_named_pipe() {
+        let name = PathBuf::from(format!(
+            r"\\.\pipe\lotse-unit-askpass-{}",
+            std::process::id()
+        ));
+        let server = pipe_server(&name, true).expect("pipe");
+        // Another one of the same name is refused: nobody can take it over.
+        assert!(pipe_server(&name, true).is_err());
+        let served = crate::io::start(async move {
+            let mut server = server;
+            server.connect().await.expect("helper");
+            let helper = crate::platform::pipe_client(&server);
+            let request = read_request(&mut server).await.expect("request");
+            send_reply(&mut server, b"ysecret").await.expect("reply");
+            (helper, request)
+        })
+        .expect("runtime");
+        let request = Request {
+            hint: String::new(),
+            host: "box".into(),
+            text: "Password: ".into(),
+        };
+        let answer = exchange(name.as_os_str(), &request.encode()).expect("answer");
+        assert_eq!(answer, b"ysecret");
+        let (helper, got) = crate::io::tests::block_on(served).expect("served");
+        assert_eq!(helper, Some(std::process::id()));
+        assert_eq!(Request::decode(&got), Some(request));
+    }
+
+    #[test]
+    fn the_station_follows_from_the_steps_up_to_the_login() {
+        let stations = ["j1", "j2", "box"].map(str::to_owned).to_vec();
+        // The ssh of the session, then the ones it started for the jump hosts.
+        assert_eq!(station_by_steps(&stations, 1).as_deref(), Some("box"));
+        assert_eq!(station_by_steps(&stations, 2).as_deref(), Some("j2"));
+        assert_eq!(station_by_steps(&stations, 3).as_deref(), Some("j1"));
+        assert_eq!(station_by_steps(&stations, 4), None);
+        assert_eq!(station_by_steps(&stations, 0), None);
+    }
 
     #[test]
     fn only_what_ended_runs_left_is_taken_away() {

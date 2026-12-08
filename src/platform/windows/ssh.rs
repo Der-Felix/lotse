@@ -36,6 +36,10 @@ impl Launcher for OpenSsh {
         ssh::command(target, None)
     }
 
+    fn sftp_login_command(&self, tab: &[String]) -> Option<Vec<String>> {
+        ssh::sftp_login_command(tab)
+    }
+
     fn resolve(&self, target: &Target, _control_dir: Option<&Path>) -> Resolved {
         let Some(text) = settings(target) else {
             return Resolved::default();
@@ -106,5 +110,8 @@ mod tests {
         assert!(argv.iter().any(|a| a == "ControlPath=none"), "{argv:?}");
         assert!(OpenSsh.check_command(Path::new("C:/x")).is_none());
         assert!(OpenSsh.sftp_command(Path::new("C:/x")).is_none());
+        // The files log in by themselves instead.
+        let files = OpenSsh.sftp_login_command(&argv).expect("files");
+        assert_eq!(files[files.len() - 2..], ["t", "sftp"]);
     }
 }

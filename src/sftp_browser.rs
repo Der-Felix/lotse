@@ -28,9 +28,10 @@ use crate::widgets;
 pub const SHELL_LINE: &str =
     r#"PROMPT_COMMAND+=('printf "\033]7;file://%s%s\033\\" "$HOSTNAME" "$PWD"')"#;
 
-/// Returns the command that speaks SFTP for this tab, once its shared connection
-/// is known.
-pub type CommandSource = Box<dyn Fn() -> Option<Vec<String>>>;
+/// Returns how the process that speaks SFTP for this tab starts: on its shared
+/// connection once that is known, or where none can be shared, with a login of
+/// its own.
+pub type CommandSource = Box<dyn Fn() -> Option<crate::sftp::Start>>;
 
 enum Target {
     /// Where the session starts, which is the home directory as a rule.
@@ -1642,7 +1643,7 @@ impl SftpBrowser {
                     Some(client) => client,
                     None => match (spare, command) {
                         (Some(spare), _) => spare,
-                        (None, Some(command)) => match Client::connect(&command).await {
+                        (None, Some(command)) => match Client::start(&command).await {
                             Ok(client) => client,
                             Err(error) => return (None, Err(Some(error))),
                         },
@@ -2531,7 +2532,8 @@ pub mod tests {
             Some(
                 ["sh", "-c", &script, "sh", &dir]
                     .map(str::to_owned)
-                    .to_vec(),
+                    .to_vec()
+                    .into(),
             )
         }));
         let window = gtk::Window::builder()
@@ -3704,7 +3706,7 @@ pub mod tests {
         );
         assert!(browser.names().is_empty() && browser.is_idle());
         // A process that is no server.
-        let browser = SftpBrowser::new(Box::new(|| Some(vec!["true".to_owned()])));
+        let browser = SftpBrowser::new(Box::new(|| Some(vec!["true".to_owned()].into())));
         browser.start();
         wait("message", || browser.message().is_some());
         assert!(browser.names().is_empty());
