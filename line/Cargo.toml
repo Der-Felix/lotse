@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The console program of telnet and serial sessions on Windows (see
+# src/main.rs). Not a default member: Linux and the Debian package never
+# build it.
+[package]
+name = "lotse-line"
+authors.workspace = true
+homepage.workspace = true
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Console program of Lotse for telnet and serial sessions on Windows"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

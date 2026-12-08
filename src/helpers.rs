@@ -67,7 +67,12 @@ pub fn askpass_main() -> Option<std::process::ExitCode> {
 /// What a program printed, when it ends within `time`.
 async fn output(argv: Vec<String>, time: Duration) -> Result<(bool, String, String), String> {
     let (program, args) = argv.split_first().ok_or_else(String::new)?;
-    let child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    // Lotse has no console on Windows: without this, every helper would
+    // open a console window of its own for a moment.
+    #[cfg(windows)]
+    command.creation_flags(crate::platform::CREATE_NO_WINDOW);
+    let child = command
         .args(args)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -293,6 +298,8 @@ pub async fn make_key(request: KeyRequest, program: String) -> Result<String, St
         .map_err(problem)?;
     let (program_name, args) = argv.split_first().ok_or_else(String::new)?;
     let mut command = tokio::process::Command::new(program_name);
+    #[cfg(windows)]
+    command.creation_flags(crate::platform::CREATE_NO_WINDOW);
     command
         .args(args)
         .env("LC_ALL", "C")

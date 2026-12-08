@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [workspace]
-members = ["core"]
-# So that plain cargo commands, also those in debian/rules, cover both crates.
+members = ["core", "line"]
+# So that plain cargo commands, also those in debian/rules, cover both crates;
+# "line" is the console program of Windows only (line/src/main.rs).
 default-members = [".", "core"]
 
 [workspace.package]

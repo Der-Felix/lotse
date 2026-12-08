@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Lotse: native remote client.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 // The helpers that tests of the window use go unused where those tests do
 // not run yet.
 #![cfg_attr(

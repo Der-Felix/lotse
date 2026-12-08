@@ -27,6 +27,7 @@ use lotse_core::platform::{Passwords, Paths};
 use lotse_core::ssh::Launcher;
 pub use system::i18n::bind_translations;
 pub use system::line::main as line_main;
+pub use system::line::program as line_program;
 pub use system::process_gone;
 pub use system::rdp_keycode;
 pub use system::signals::watch_end_signals;

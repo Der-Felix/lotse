@@ -22,13 +22,17 @@ use lotse_core::telnet::Telnet;
 use windows_sys::Win32::Devices::Communication::{
     COMMTIMEOUTS, DCB, GetCommState, SetCommState, SetCommTimeouts,
 };
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
 use windows_sys::Win32::System::Console::{
-    CONSOLE_MODE, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT,
-    ENABLE_MOUSE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT,
-    ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT,
-    GetConsoleCP, GetConsoleMode, GetConsoleOutputCP, GetStdHandle, STD_INPUT_HANDLE,
-    STD_OUTPUT_HANDLE, SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
+    ATTACH_PARENT_PROCESS, AttachConsole, CONSOLE_MODE, DISABLE_NEWLINE_AUTO_RETURN,
+    ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_MOUSE_INPUT, ENABLE_PROCESSED_INPUT,
+    ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+    ENABLE_WINDOW_INPUT, GetConsoleCP, GetConsoleMode, GetConsoleOutputCP, GetStdHandle,
+    STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCP, SetConsoleMode,
+    SetConsoleOutputCP, SetStdHandle,
 };
 
 use crate::i18n::gettext;
@@ -45,10 +49,13 @@ const SERIAL_WAIT_MS: u32 = 50;
 /// Runs a session if the arguments ask for one.
 pub fn main(arguments: &[String]) -> Option<ExitCode> {
     let (kind, rest) = arguments.split_first()?;
+    if kind != TELNET_ARG && kind != SERIAL_ARG {
+        return None;
+    }
+    take_console();
     let result = match kind.as_str() {
         TELNET_ARG => telnet(rest),
-        SERIAL_ARG => serial(rest),
-        _ => return None,
+        _ => serial(rest),
     };
     Some(match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -57,6 +64,56 @@ pub fn main(arguments: &[String]) -> Option<ExitCode> {
             ExitCode::FAILURE
         }
     })
+}
+
+/// The program that a terminal starts for a telnet or serial session:
+/// `lotse-line.exe` next to this one, if it is there (`own` otherwise).
+pub fn program(own: String) -> String {
+    let line = std::path::Path::new(&own).with_file_name(LINE_PROGRAM);
+    if line.is_file() {
+        line.to_string_lossy().into_owned()
+    } else {
+        own
+    }
+}
+
+/// The console program next to Lotse (line/src/main.rs).
+const LINE_PROGRAM: &str = "lotse-line.exe";
+
+/// Lotse is a program of the Windows subsystem and gets no console by itself,
+/// also not the pseudo console of a terminal. `lotse-line` gets it and starts
+/// Lotse: Lotse takes over the console of that parent, and the standard
+/// handles become those of that console. Without a console of the parent (a
+/// test with pipes) the standard handles stay as they are.
+fn take_console() {
+    // SAFETY: plain calls; the handles opened here stay open for the life of
+    // the process, as standard handles.
+    unsafe {
+        if mode_of(GetStdHandle(STD_OUTPUT_HANDLE)).is_some()
+            || AttachConsole(ATTACH_PARENT_PROCESS) == 0
+        {
+            return;
+        }
+        for (name, which) in [
+            ("CONIN$", STD_INPUT_HANDLE),
+            ("CONOUT$", STD_OUTPUT_HANDLE),
+            ("CONOUT$", STD_ERROR_HANDLE),
+        ] {
+            let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            let handle = CreateFileW(
+                wide.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            );
+            if handle != INVALID_HANDLE_VALUE {
+                SetStdHandle(which, handle);
+            }
+        }
+    }
 }
 
 /// The standard output as a file, which it stays after this.

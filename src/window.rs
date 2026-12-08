@@ -2914,7 +2914,7 @@ impl MainWindow {
         let Some(arguments) = session.helper_arguments() else {
             return;
         };
-        let mut argv = vec![own_program()];
+        let mut argv = vec![platform::line_program(own_program())];
         argv.extend(arguments);
         let command = Command {
             env: Vec::new(),

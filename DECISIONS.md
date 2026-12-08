@@ -4651,3 +4651,28 @@ Each entry: decision, alternatives, reason.
      nothing changes. Tested on Windows: VNC through a test sshd in WSL
      with a key that has a passphrase, typed into the login terminal; the
      desktop came in the tab with "Through lotsetest".
+
+## Windows port, stage 5: packaging
+
+341. **Lotse is a program of the Windows subsystem; telnet and serial get a
+     console program of their own.** As a console program, Lotse opened a
+     console window next to its own when started from the Start menu or
+     Explorer. As a program of the Windows subsystem it does not, but such a
+     program gets no console under a pseudo console either: the telnet tab
+     ended at once. AllocConsole opens a new, visible console instead of
+     the pseudo console (tried). So a small console program, `lotse-line`
+     (line/, a workspace member that is not a default member: Linux and
+     Debian never build it; its only dependency is windows-sys), runs in the
+     terminal of the tab and starts the `lotse.exe` next to it with the same
+     arguments; Lotse takes over the console of that parent
+     (`AttachConsole(ATTACH_PARENT_PROCESS)`, then CONIN$/CONOUT$ as the
+     standard handles). It ignores Ctrl+C, which Lotse inherits until it
+     sets the modes of the console. Without `lotse-line` next to it, Lotse
+     starts itself as before. The other programs that Lotse starts as
+     itself need no console: the RDP worker has its pipe, the askpass
+     helpers have the pipes of ssh. ping, `ssh -G` and ssh-keygen are
+     started without a console window, as ssh already was. Tested on
+     Windows with the GUI build: a telnet tab (output, typed text, the end
+     of the line, closing a running tab ends both processes), an RDP login
+     with the worker, a tunnel whose passphrase the askpass helper asked.
+     Not shown any more: the output of `lotse --help` in a console.
