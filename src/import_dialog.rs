@@ -5,7 +5,7 @@
 //! were left out are named below the list. Importing writes in the
 //! background and ends with a report.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -38,8 +38,25 @@ pub struct ImportDialog {
     report: RefCell<Option<adw::AlertDialog>>,
     /// The question about the Include line, while it is asked.
     question: RefCell<Option<adw::AlertDialog>>,
+    /// A check box for each kind of session in the file, where there are
+    /// several (GitHub issue 9).
+    kinds: Vec<(Kind, gtk::CheckButton)>,
+    /// While the check boxes are set to each other.
+    updating: Cell<bool>,
     on_done: Box<dyn Fn(&Report)>,
 }
+
+/// The kinds in the order of the dialog of a new session.
+const KINDS: [Kind; 8] = [
+    Kind::Ssh,
+    Kind::Rdp,
+    Kind::Telnet,
+    Kind::Serial,
+    Kind::Sftp,
+    Kind::Ftp,
+    Kind::Ftps,
+    Kind::Vnc,
+];
 
 pub fn tab_kind(kind: Kind) -> TabKind {
     match kind {
@@ -145,6 +162,41 @@ impl ImportDialog {
             .wrap(true)
             .build();
         content.append(&summary);
+        // One check box for each kind, to take or leave all of its sessions.
+        let mut kinds = Vec::new();
+        let present: Vec<(Kind, usize)> = KINDS
+            .iter()
+            .map(|kind| {
+                let count = parsed.sessions.iter();
+                (*kind, count.filter(|c| c.session.kind == *kind).count())
+            })
+            .filter(|(_, count)| *count > 0)
+            .collect();
+        if present.len() > 1 {
+            let line = gtk::FlowBox::builder()
+                .selection_mode(gtk::SelectionMode::None)
+                .max_children_per_line(8)
+                .column_spacing(12)
+                .build();
+            for (kind, count) in present {
+                let label = format!("{} ({count})", kind_name(tab_kind(kind)));
+                let check = gtk::CheckButton::builder()
+                    .label(label)
+                    .active(true)
+                    .build();
+                line.append(&check);
+                kinds.push((kind, check));
+            }
+            let types = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            types.append(
+                &gtk::Label::builder()
+                    .label(gettext("Kinds of sessions to import:"))
+                    .xalign(0.0)
+                    .build(),
+            );
+            types.append(&line);
+            content.append(&types);
+        }
         if parsed.sessions.is_empty() {
             content.append(&crate::widgets::empty_state(
                 crate::icons::FOLDER_OPEN,
@@ -207,6 +259,8 @@ impl ImportDialog {
             content: scrolled.clone().upcast(),
             report: RefCell::default(),
             question: RefCell::default(),
+            kinds,
+            updating: Cell::new(false),
             on_done: Box::new(on_done),
         });
         let weak = Rc::downgrade(&this);
@@ -225,7 +279,17 @@ impl ImportDialog {
             let weak = Rc::downgrade(&this);
             row.check.connect_toggled(move |_| {
                 if let Some(this) = weak.upgrade() {
+                    this.follow_rows();
                     this.check();
+                }
+            });
+        }
+        for (kind, check) in &this.kinds {
+            let weak = Rc::downgrade(&this);
+            let kind = *kind;
+            check.connect_toggled(move |check| {
+                if let Some(this) = weak.upgrade() {
+                    this.set_kind(kind, check.is_active());
                 }
             });
         }
@@ -246,6 +310,43 @@ impl ImportDialog {
     fn check(&self) {
         let any = self.rows.iter().any(|row| row.check.is_active());
         self.import.set_sensitive(any);
+    }
+
+    /// Takes or leaves every session of a kind.
+    fn set_kind(&self, kind: Kind, on: bool) {
+        if self.updating.replace(true) {
+            return;
+        }
+        for row in self
+            .rows
+            .iter()
+            .filter(|r| r.candidate.session.kind == kind)
+        {
+            row.check.set_active(on);
+        }
+        self.updating.set(false);
+        self.follow_rows();
+        self.check();
+    }
+
+    /// The check box of a kind says whether all, none or some of its
+    /// sessions are chosen.
+    fn follow_rows(&self) {
+        if self.updating.replace(true) {
+            return;
+        }
+        for (kind, check) in &self.kinds {
+            let rows = self
+                .rows
+                .iter()
+                .filter(|r| r.candidate.session.kind == *kind);
+            let (on, all) = rows.fold((0, 0), |(on, all), row| {
+                (on + usize::from(row.check.is_active()), all + 1)
+            });
+            check.set_active(on > 0);
+            check.set_inconsistent(on > 0 && on < all);
+        }
+        self.updating.set(false);
     }
 
     fn picks(&self) -> Vec<(Candidate, Choice)> {
@@ -502,6 +603,21 @@ impl ImportDialog {
             .collect()
     }
 
+    /// The check boxes of the kinds: text, whether checked, whether some.
+    pub fn kind_boxes(&self) -> Vec<(String, bool, bool)> {
+        let shown = |(_, check): &(Kind, gtk::CheckButton)| {
+            let text = check.label().map(String::from).unwrap_or_default();
+            (text, check.is_active(), check.is_inconsistent())
+        };
+        self.kinds.iter().map(shown).collect()
+    }
+
+    /// Clicks the check box of a kind.
+    pub fn toggle_kind(&self, index: usize) {
+        let check = &self.kinds[index].1;
+        check.set_active(!check.is_active());
+    }
+
     /// The names of the rows in the order the list shows them.
     pub fn listed(&self) -> Vec<String> {
         let mut rows: Vec<(i32, String)> = self
@@ -587,7 +703,7 @@ mod tests {
     /// Run with: scripts/ui-test.sh
     #[test]
     #[ignore = "needs a display"]
-    fn taken_names_come_first_and_the_report_can_be_copied() {
+    fn kinds_taken_names_and_a_report_that_can_be_copied() {
         adw::init().expect("display");
         let candidate = |name: &str| Candidate {
             session: NewSession {
@@ -615,6 +731,57 @@ mod tests {
             .map(|(c, _)| c.session.name)
             .collect();
         assert_eq!(picked, ["a", "b", "d", "e"]);
+        // Sessions of one kind: no check boxes of kinds.
+        assert!(dialog.kind_boxes().is_empty());
+
+        // One check box for each kind in the file (GitHub issue 9).
+        let of = |name: &str, kind: Kind| {
+            let mut candidate = candidate(name);
+            candidate.session.kind = kind;
+            candidate
+        };
+        let parsed = Parsed {
+            sessions: vec![
+                of("r1", Kind::Rdp),
+                of("s1", Kind::Ssh),
+                of("r2", Kind::Rdp),
+                of("v1", Kind::Vnc),
+            ],
+            ..Parsed::default()
+        };
+        let mixed = ImportDialog::new("Import", parsed, &[false; 4], |_| {});
+        let boxes = |dialog: &ImportDialog| -> Vec<(bool, bool)> {
+            dialog
+                .kind_boxes()
+                .into_iter()
+                .map(|b| (b.1, b.2))
+                .collect()
+        };
+        let texts: Vec<String> = mixed.kind_boxes().into_iter().map(|b| b.0).collect();
+        assert_eq!(texts, ["SSH (1)", "RDP (2)", "VNC (1)"]);
+        let checked = |dialog: &ImportDialog| -> Vec<String> {
+            let picks = dialog.picks().into_iter();
+            picks.map(|(c, _)| c.session.name).collect()
+        };
+        // Leaving out RDP leaves out its sessions, and back.
+        mixed.toggle_kind(1);
+        assert_eq!(checked(&mixed), ["s1", "v1"]);
+        assert_eq!(
+            boxes(&mixed),
+            [(true, false), (false, false), (true, false)]
+        );
+        mixed.set_checked("r2", true);
+        assert_eq!(boxes(&mixed), [(true, false), (true, true), (true, false)]);
+        mixed.toggle_kind(0);
+        mixed.toggle_kind(2);
+        assert_eq!(checked(&mixed), ["r2"]);
+        assert!(mixed.can_import());
+        mixed.set_checked("r2", false);
+        assert!(!mixed.can_import());
+        assert_eq!(boxes(&mixed), [(false, false); 3]);
+        mixed.toggle_kind(1);
+        assert_eq!(checked(&mixed), ["r1", "r2"]);
+        mixed.close();
 
         // The report can be selected and copied (GitHub issue 10).
         let window = gtk::Window::new();

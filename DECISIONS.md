@@ -4494,3 +4494,15 @@ of one number.
     - Before, the closed folders were kept only while the program ran, and
       only those that could be seen; a folder inside a closed one forgot
       its state. Now a folder that cannot be seen keeps it.
+
+349. **Import by kind (GitHub issue 9, first part).**
+    - Where the file holds sessions of more than one kind, the import
+      dialog shows a check box for each kind, with its number, in the order
+      of the dialog of a new session. It sets the check boxes of all
+      sessions of that kind; a session checked or unchecked by hand makes
+      the box of its kind say "some" (inconsistent).
+    - No filter that hides rows: what is left out stays in sight.
+    - The second part of the issue, importing SSH sessions without the
+      Include line in ~/.ssh/config, touches decided architecture (the
+      Include line is how ssh finds Lotse's sessions) and waits for the
+      user's decision.

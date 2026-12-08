@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-08 11:06+0100\n"
+"POT-Creation-Date: 2026-12-08 11:16+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -113,7 +113,7 @@ msgstr ""
 msgid "without its ProxyCommand"
 msgstr ""
 
-#: core/src/exchange.rs:518 src/import_dialog.rs:98
+#: core/src/exchange.rs:518 src/import_dialog.rs:115
 msgid "The file is not UTF-8."
 msgstr ""
 
@@ -278,7 +278,7 @@ msgstr ""
 #: core/src/import.rs:256 core/src/manage.rs:475 core/src/store.rs:454
 #: core/src/store.rs:490 core/src/store.rs:550 core/src/store.rs:572
 #: core/src/store.rs:583 core/src/store.rs:607 core/src/store.rs:1314
-#: src/import_dialog.rs:420
+#: src/import_dialog.rs:521
 msgid "A session of this name exists already."
 msgstr ""
 
@@ -807,7 +807,7 @@ msgstr ""
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr ""
 
-#: core/src/store.rs:615 src/import_dialog.rs:479 src/window.rs:2221
+#: core/src/store.rs:615 src/import_dialog.rs:580 src/window.rs:2221
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr ""
 
@@ -947,7 +947,7 @@ msgid "Answer"
 msgstr ""
 
 #: src/askpass.rs:522 src/export_dialog.rs:226 src/ftp_tab.rs:198
-#: src/helpers.rs:544 src/import_dialog.rs:181 src/multi_exec.rs:106
+#: src/helpers.rs:544 src/import_dialog.rs:233 src/multi_exec.rs:106
 #: src/new_session.rs:473 src/new_session.rs:1367 src/new_session.rs:2198
 #: src/new_session.rs:2234 src/rdp/dialogs.rs:82 src/rdp/dialogs.rs:174
 #: src/tree_actions.rs:74 src/tree_actions.rs:391 src/tunnel_dialog.rs:391
@@ -992,7 +992,7 @@ msgstr ""
 
 #: src/carriers.rs:207 src/carriers.rs:231 src/carriers.rs:238
 #: src/carriers.rs:259 src/carriers.rs:340 src/carriers.rs:440
-#: src/export_dialog.rs:453 src/import_dialog.rs:286 src/opened.rs:218
+#: src/export_dialog.rs:453 src/import_dialog.rs:387 src/opened.rs:218
 #: src/opened.rs:224 src/rdp/tab.rs:1133 src/rdp/tab.rs:1191 src/window.rs:1739
 #: src/window.rs:2067 src/window.rs:2325 src/window.rs:2404 src/window.rs:2864
 #: src/window.rs:3746
@@ -1449,87 +1449,91 @@ msgstr ""
 msgid "Bring sessions along"
 msgstr ""
 
-#: src/import_dialog.rs:70
+#: src/import_dialog.rs:87
 msgid "Import from MobaXterm"
 msgstr ""
 
-#: src/import_dialog.rs:71
+#: src/import_dialog.rs:88
 msgid "Import Sessions"
 msgstr ""
 
-#: src/import_dialog.rs:88
+#: src/import_dialog.rs:105
 msgid "The file is too large."
 msgstr ""
 
-#: src/import_dialog.rs:140
+#: src/import_dialog.rs:157
 msgid ""
 "Choose the sessions to take over into the session tree. The file is only "
 "read, never changed."
 msgstr ""
 
-#: src/import_dialog.rs:151
+#: src/import_dialog.rs:193
+msgid "Kinds of sessions to import:"
+msgstr ""
+
+#: src/import_dialog.rs:203
 msgid "The file holds no session that can be imported."
 msgstr ""
 
-#: src/import_dialog.rs:165
+#: src/import_dialog.rs:217
 msgid "Lines that were left out or changed"
 msgstr ""
 
-#: src/import_dialog.rs:182
+#: src/import_dialog.rs:234
 msgid "_Import"
 msgstr ""
 
-#: src/import_dialog.rs:341
+#: src/import_dialog.rs:442
 msgid "Import Finished"
 msgstr ""
 
-#: src/import_dialog.rs:384
+#: src/import_dialog.rs:485
 msgid "top level"
 msgstr ""
 
-#: src/import_dialog.rs:416
+#: src/import_dialog.rs:517
 msgid "Skip"
 msgstr ""
 
-#: src/import_dialog.rs:416 src/sftp_browser.rs:1428
+#: src/import_dialog.rs:517 src/sftp_browser.rs:1428
 msgid "Rename"
 msgstr ""
 
-#: src/import_dialog.rs:416 src/transfer_panel.rs:563
+#: src/import_dialog.rs:517 src/transfer_panel.rs:563
 msgid "Replace"
 msgstr ""
 
-#: src/import_dialog.rs:422
+#: src/import_dialog.rs:523
 msgid "Name taken"
 msgstr ""
 
-#: src/import_dialog.rs:439
+#: src/import_dialog.rs:540
 msgid ""
 "Sessions in the file: {count}. Passwords, keys and host keys are never "
 "imported."
 msgstr ""
 
-#: src/import_dialog.rs:445
+#: src/import_dialog.rs:546
 msgid "Line {line}: {text}"
 msgstr ""
 
-#: src/import_dialog.rs:460
+#: src/import_dialog.rs:561
 msgid "Imported: {count}"
 msgstr ""
 
-#: src/import_dialog.rs:462
+#: src/import_dialog.rs:563
 msgid "Renamed: {old} to {new}"
 msgstr ""
 
-#: src/import_dialog.rs:466
+#: src/import_dialog.rs:567
 msgid "Replaced: {name}"
 msgstr ""
 
-#: src/import_dialog.rs:469
+#: src/import_dialog.rs:570
 msgid "Not imported: {name}: {reason}"
 msgstr ""
 
-#: src/import_dialog.rs:476
+#: src/import_dialog.rs:577
 msgid "Folder created: {folder}"
 msgstr ""
 

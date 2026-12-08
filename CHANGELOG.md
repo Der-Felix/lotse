@@ -18,7 +18,9 @@ published; none of them was uploaded.
 
 ### Changed
 - Import from MobaXterm or a file: sessions whose name is taken are listed
-  first, with their choice to skip, rename or replace.
+  first, with their choice to skip, rename or replace. Where the file holds
+  several kinds of sessions, a check box for each kind takes or leaves all
+  of its sessions, for example to import only RDP.
 - The reports at the end of an import or export can be selected and
   copied, and scroll where they are long.
 - Folders in the session tree are in the order of their names, at every
