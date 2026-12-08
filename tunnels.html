@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.4.2</span>
+  <span class="version">1.5.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -41,7 +41,9 @@
 host behind the server, a port of the server to a host on this side, or a
 SOCKS proxy for the browser. Tunnels are kept for an SSH session and run
 without a terminal tab, over the shared connection of their session. They
-end with Lotse.</p>
+end with Lotse. Windows shares no connections: there each tunnel logs in by
+itself, and Lotse asks in a dialog what ssh asks (a password or a
+passphrase).</p>
 <p><strong>Tunneling</strong> in the toolbar opens the overview of all saved tunnels: one
 row each with a dot for its state (green running, blue starting, grey
 stopped, red failed, with the reason below), its name or else its way, and

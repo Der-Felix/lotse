@@ -103,3 +103,38 @@ Description: native remote client with SSH, SFTP, FTPS and RDP tabs
  encryption is only used after a warning, and FTP passwords are kept in the
  Secret Service too.
 
+Package: lotse
+Architecture: amd64
+Version: 1.5.0-1
+Static-Built-Using: rustc (= 1.85.1+dfsg1-1+deb13u1)
+Priority: optional
+Section: net
+Maintainer: Felix <212129953+Der-Felix@users.noreply.github.com>
+Installed-Size: 11124
+Depends: libadwaita-1-0 (>= 1.7), libc6 (>= 2.39), libcairo2 (>= 1.10.0), libfreerdp-client3-3 (>= 3.15), libfreerdp3-3 (>= 3.15), libgcc-s1 (>= 4.2), libglib2.0-0t64 (>= 2.64.0), libgraphene-1.0-0 (>= 1.5.4), libgtk-4-1 (>= 4.18), libpango-1.0-0 (>= 1.45.5), libsecret-1-0 (>= 0.21), libvncclient1 (>= 0.9.15), libvte-2.91-gtk4-0 (>= 0.78), libwinpr3-3 (>= 3.0.0), librsvg2-common, openssh-client
+Recommends: hicolor-icon-theme, iputils-ping
+Filename: pool/main/l/lotse/lotse_1.5.0-1_amd64.deb
+Size: 4212984
+MD5sum: 2ac5c7b01c7728303edd6825871aff96
+SHA1: ba2e9b58517edfa0229246491612e396418d5efd
+SHA256: 092123cda7bcd08b4d40da2be5f5f10042d9b9874af1a42f440d7ea9eff6a067
+SHA512: a2dfbfe7291f53d975ed28ec19ff0d5a669a88a4eae92c194df2683e43f04895e1b347281dcd663be2267ca94862a4815ce6c17da595f99b849761e287c0cfde
+Homepage: https://github.com/Der-Felix/lotse
+Description: native remote client with SSH, SFTP, FTPS and RDP tabs
+ Lotse is a GTK 4 remote client. It groups sessions in a sidebar tree and opens
+ them in tabs, which can be shown side by side.
+ .
+ SSH sessions run in a terminal with the system OpenSSH client and its
+ configuration. On the same connection, a file browser in the sidebar uploads
+ and downloads files over SFTP, and tunnels (local, remote and SOCKS) can be
+ added while the session runs.
+ .
+ RDP sessions use FreeRDP, each in a process of its own, with a clipboard for
+ text and pictures. RDP passwords are kept in the Secret Service (GNOME
+ keyring).
+ .
+ Telnet sessions and serial lines open in a terminal tab as well. FTP and
+ FTPS servers open in a tab with the same file browser as SFTP; FTP without
+ encryption is only used after a warning, and FTP passwords are kept in the
+ Secret Service too.
+

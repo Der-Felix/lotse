@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.4.2</span>
+  <span class="version">1.5.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -606,7 +606,11 @@ Only what is known for sure is read:</p>
   A line with any other text there is left out.</li>
 <li>SSH: field 1 host, 2 port, 3 user, 7 command at the start, 8/9/10 the jump
   hosts with their ports and users, several divided by <code>__PIPE__</code>. They
-  become <code>ProxyJump</code> in the same order, <code>user@host:port</code> each.</li>
+  become <code>ProxyJump</code> in the same order, <code>user@host:port</code> each.
+  A user of a domain (<code>me@corp.example</code>, <code>CORP\me</code>) is kept as it is.
+  A command at the start that ssh would not take is left out, with a note.
+  Jump hosts or a gateway that cannot be used leave the session without
+  them, unchecked in the preview, until they are removed or replaced there.</li>
 <li>RDP: field 1 host, 2 port, 3 user, 13/14/15 the SSH gateway with ports
   and users, several stations divided by <code>__PIPE__</code>. They become <code>gateway</code>
   of the profile in the same order, <code>user@host:port</code> each. A user like <code>.\Administrator</code> is kept as
@@ -637,11 +641,10 @@ SSH name that is not one word (spaces, umlauts) is changed into one
 sessions are written; each line is made from a fixed line of MobaXterm, in
 which only host, port, user (RDP <code>domain\user</code>), command at the start, the
 jump hosts (fields 8 to 10, <code>__PIPE__</code> between stations), the SSH gateway of
-RDP (one station), the symbol number and the comment are set. Sessions in no
+RDP (fields 13 to 15, field 18 with one empty key file for each station), the symbol number and the comment are set. Sessions in no
 folder go to <code>[Bookmarks]</code>, each folder gets <code>[Bookmarks_N]</code> with
 <code>SubRep=A\B</code>. The file is Windows-1252 with CRLF.</p>
-<p>Left out and named in the report: other kinds, a gateway of several
-stations, values with <code>%</code>, <code>#</code>, <code>__PIPE__</code> or a line break, a name with <code>=</code>,
+<p>Left out and named in the report: other kinds, values with <code>%</code>, <code>#</code>, <code>__PIPE__</code> or a line break, a name with <code>=</code>,
 and characters that Windows-1252 has not. Not taken along and named: key
 file, ProxyCommand, forwardings, X11, agent, compression, keepalive,
 terminal look and recording. A session without comment is written as

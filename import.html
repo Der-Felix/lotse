@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.4.2</span>
+  <span class="version">1.5.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -63,7 +63,14 @@
   take is left out or named in a report after the export.</li>
 <li>Before anything is written, a preview lists the sessions with check boxes;
   a name that exists already is skipped unless you choose to rename or
-  replace it. See <a href="configuration.html#import-from-mobaxterm">the configuration files</a>.</li>
+  replace it. These sessions are listed first. Where the file holds
+  sessions of several kinds, a check box for each kind (such as SSH or RDP)
+  takes or leaves all sessions of that kind.</li>
+<li>"Jump hosts and SSH gateways" in the preview keeps them as in the file,
+  removes them from all sessions, or replaces them in all sessions with
+  stations you enter (host, port, user, in their order). A session whose
+  jump hosts Lotse cannot use is shown unchecked with the reason; it can be
+  imported once they are removed or replaced. See <a href="configuration.html#import-from-mobaxterm">the configuration files</a>.</li>
 </ul>
 </main>
 </div>
