@@ -190,6 +190,8 @@ start_sshd() {
     # What SFTP sees first, instead of the home directory of the user.
     mkdir -p "$dir/files/sub/deep"
     echo one > "$dir/files/one.txt"
+    # Without penalties: the tests end many connections before they log
+    # in, and OpenSSH would refuse 127.0.0.1 for a while after that.
     cat > "$dir/sshd_config" <<EOF
 ListenAddress 127.0.0.1:3391
 ListenAddress 127.0.0.1:3392
@@ -202,6 +204,7 @@ Subsystem sftp internal-sftp -d $dir/files
 StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
+PerSourcePenalties no
 EOF
     cat > "$dir/config" <<EOF
 Host shell same
@@ -310,6 +313,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitOpen 127.0.0.1:$next
+PerSourcePenalties no
 EOF
         /usr/sbin/sshd -D -f "$dir/chain$n" -E "$dir/chain$n.log" &
         server="$server $!"
