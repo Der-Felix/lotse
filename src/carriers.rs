@@ -145,12 +145,244 @@ pub fn release(session: &str) {
 
 /// Lotse ends: the holders go, the masters are ended with all others.
 pub fn forget_all() {
+    end_all_own();
     for (_, mut carrier) in CARRIERS.take() {
         if let Some(stop) = carrier.stop.take() {
             let _ = stop.send(());
         }
     }
     STOPPED.with_borrow_mut(|s| s.extend(STARTING.with_borrow(Clone::clone)));
+}
+
+thread_local! {
+    /// Where connections cannot be shared (Windows): the ssh of each tunnel
+    /// that runs by itself, by the name it is known by in `forwards`.
+    static OWN: RefCell<BTreeMap<PathBuf, oneshot::Sender<()>>> = RefCell::default();
+}
+
+/// The name of a tunnel that runs in an ssh of its own: no path of a
+/// socket, only a key that no control path can be.
+fn own_name(pid: u32) -> PathBuf {
+    PathBuf::from(format!("lotse-tunnel:{pid}"))
+}
+
+/// Ends the ssh of a tunnel that runs by itself. Whether it was one.
+pub fn end_own(name: &Path) -> bool {
+    let Some(stop) = OWN.with_borrow_mut(|own| own.remove(name)) else {
+        return false;
+    };
+    let _ = stop.send(());
+    true
+}
+
+/// Lotse ends: the tunnels that run by themselves end with it.
+fn end_all_own() {
+    for (_, stop) in OWN.take() {
+        let _ = stop.send(());
+    }
+}
+
+/// Where connections cannot be shared (Windows): starts a tunnel in an ssh
+/// of its own (`ssh -N` with the forwarding), which logs in by itself and
+/// asks what ssh asks. Returns the name that `forwards` knows it by once
+/// ssh has logged in and kept the forwarding; it runs until `end_own` or
+/// until ssh ends, which `forwards::lost` hears of.
+pub async fn own_tunnel(
+    session: &str,
+    tunnel: &lotse_core::tunnels::Tunnel,
+    given_up: impl Fn() -> bool,
+) -> Result<PathBuf, String> {
+    let target = Target::alias(session);
+    let asked = target.clone();
+    let resolved = gio::spawn_blocking(move || platform::ssh().resolve(&asked, None))
+        .await
+        .unwrap_or_default();
+    let mut stations = resolved.jumps;
+    stations.push(session.to_owned());
+    let way = stations.clone();
+    let mut command = platform::ssh().command(&target, None);
+    // Ends at once if the forwarding cannot be made; says when it has
+    // logged in.
+    let options = [
+        "-N",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "LogLevel=VERBOSE",
+        tunnel.kind.flag(),
+    ];
+    let mut inserted: Vec<String> = options.map(str::to_owned).to_vec();
+    inserted.push(tunnel.spec());
+    command.argv.splice(1..1, inserted);
+    if let Some(socket) = crate::askpass::serving() {
+        command
+            .env
+            .extend(crate::askpass::environment(&socket, &askpass_program()));
+    }
+    let (program, args) = command
+        .argv
+        .split_first()
+        .ok_or_else(|| gettext("internal error"))?;
+    let mut process = tokio::process::Command::new(program);
+    process
+        .args(args)
+        .envs(command.env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    io::apart(&mut process);
+    let (stop, stopped) = oneshot::channel::<()>();
+    let (up, came_up) = oneshot::channel::<Result<u32, String>>();
+    let name_of = session.to_owned();
+    // The process lives in this task until it ends or is stopped.
+    let ran = io::start(async move {
+        let mut child = match process.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = up.send(Err(error.to_string()));
+                return;
+            }
+        };
+        let pid = child.id().unwrap_or_default();
+        let registered = crate::askpass::Registered::new(
+            pid,
+            crate::askpass::Purpose::Tunnels,
+            &name_of,
+            stations,
+        );
+        let mut errors = child.stderr.take();
+        let mut said = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let mut up = Some(up);
+        let mut stopped = stopped;
+        // Once logged in: a moment in which a forwarding that fails ends it.
+        let mut settled: Option<tokio::time::Instant> = None;
+        let mut tick = tokio::time::interval(Duration::from_millis(200));
+        loop {
+            tokio::select! {
+                _ = child.wait() => break,
+                read = async {
+                    match errors.as_mut() {
+                        Some(errors) => errors.read(&mut buffer).await,
+                        None => std::future::pending().await,
+                    }
+                } => match read {
+                    Ok(0) | Err(_) => errors = None,
+                    Ok(count) if up.is_some() => {
+                        let room = MAX_SAID.saturating_sub(said.len());
+                        said.extend_from_slice(&buffer[..count.min(room)]);
+                        if settled.is_none() && logged_in(&said) {
+                            settled = Some(tokio::time::Instant::now() + Duration::from_secs(1));
+                        }
+                    }
+                    // What it says later is dropped.
+                    Ok(_) => {}
+                },
+                _ = &mut stopped => {
+                    let _ = child.kill().await;
+                    break;
+                }
+                _ = tick.tick() => {
+                    if up.is_none() {
+                        continue;
+                    }
+                    if registered.cancelled() {
+                        let _ = child.kill().await;
+                        if let Some(up) = up.take() {
+                            let _ = up.send(Err(String::new()));
+                        }
+                        break;
+                    }
+                    if registered.idle() > LOGIN_TIME && settled.is_none() {
+                        let _ = child.kill().await;
+                        if let Some(up) = up.take() {
+                            let _ = up.send(Err(gettext("No answer in time.")));
+                        }
+                        break;
+                    }
+                    if settled.is_some_and(|at| tokio::time::Instant::now() >= at) {
+                        if let Some(up) = up.take() {
+                            let _ = up.send(Ok(pid));
+                        }
+                    }
+                }
+            }
+        }
+        let _ = child.wait().await;
+        if let Some(up) = up.take() {
+            let said = String::from_utf8_lossy(&said);
+            let _ = up.send(Err(failure_lines(&said)));
+        }
+    });
+    let ran = ran.ok_or_else(|| gettext("internal error"))?;
+    let given = came_up
+        .await
+        .unwrap_or_else(|_| Err(gettext("internal error")));
+    let pid = match given {
+        Ok(pid) => pid,
+        Err(said) if said.is_empty() => {
+            return Err(gettext("The login to {name} was cancelled.").replace("{name}", session));
+        }
+        Err(said) => {
+            let levels = crate::gateway_link::log_levels(way[1..].to_vec()).await;
+            return Err(lotse_core::tunnels::login_failure(&way, &said, &levels));
+        }
+    };
+    let name = own_name(pid);
+    if given_up() {
+        let _ = stop.send(());
+        return Err(gettext("Stopped."));
+    }
+    OWN.with_borrow_mut(|own| own.insert(name.clone(), stop));
+    let watched = name.clone();
+    glib::spawn_future_local(async move {
+        let _ = ran.await;
+        // Ended by itself, or by `end_own`, which took it out before.
+        if OWN.with_borrow_mut(|own| own.remove(&watched)).is_some() {
+            crate::forwards::lost(&watched);
+        }
+    });
+    Ok(name)
+}
+
+/// Whether what ssh said with LogLevel VERBOSE tells that it has logged in.
+fn logged_in(said: &[u8]) -> bool {
+    String::from_utf8_lossy(said)
+        .lines()
+        .any(|line| line.starts_with("Authenticated to "))
+}
+
+/// What ssh said about a failure, without the lines that LogLevel VERBOSE
+/// adds while all goes well.
+fn failure_lines(said: &str) -> String {
+    let chatter = [
+        "Authenticated to ",
+        "Authenticating to ",
+        "Connecting to ",
+        "Connection established",
+        "Server host key: ",
+        "Host '",
+        "Local connections to ",
+        "Remote connections from ",
+        "Will attempt key: ",
+        "Offering public key: ",
+        "Server accepts key: ",
+        "Authentications that can continue: ",
+        "Next authentication method: ",
+        "Authentication succeeded",
+        "Requesting no-more-sessions",
+        "Entering interactive session",
+        "Transferred: ",
+        "Bytes per second: ",
+        "Exit status ",
+        "Remote: ",
+    ];
+    said.lines()
+        .filter(|line| !chatter.iter().any(|start| line.starts_with(start)))
+        .filter(|line| !line.starts_with("debug"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The holder of a connection, until it is run.

@@ -100,6 +100,9 @@ fn main() -> glib::ExitCode {
             glib::ExitCode::FAILURE
         };
     }
+    // What Lotse starts ends with it, also when it is ended from outside.
+    #[cfg(windows)]
+    platform::end_children_with_lotse();
     let app = adw::Application::builder()
         .application_id(APP_ID)
         .flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE)

@@ -4561,3 +4561,23 @@ Each entry: decision, alternatives, reason.
      (Enter in the askpass dialog counted as cancel). The askpass dialog,
      the dialog for new keys and the one of MultiExec now let `closed` act
      on the next idle turn. Linux (1.7) is not affected either way.
+334. **Tunnels on Windows: an ssh for each.** Without shared connections a
+     saved tunnel that the overview starts (or that starts with Lotse) runs
+     in `ssh -N -o ExitOnForwardFailure=yes -o LogLevel=VERBOSE <flag>
+     <spec> -- session` of its own, with the askpass of Lotse. It counts as
+     running once ssh says "Authenticated to" and has not ended a second
+     later (a forwarding it cannot make ends it). `forwards` knows it by a
+     name instead of a control path (`lotse-tunnel:PID`); stopping it ends
+     its ssh, and an ssh that ends by itself marks the tunnel as ended.
+     Tested: a local tunnel at start-up, asked for the passphrase, carried
+     the banner of the server. Not there yet on Windows: tunnels that start
+     with every connection of a session, and tunnels of the tab dialog
+     (both need a shared connection), gateways for RDP and VNC.
+335. **What Lotse starts on Windows ends with it.** Lotse puts itself into
+     a job object that ends its processes when it closes
+     (KILL_ON_JOB_CLOSE, BREAKAWAY_OK for programs that ask to leave).
+     Without it the ssh of a tunnel ran on after Lotse was ended from
+     outside. Tested by ending Lotse with Stop-Process.
+336. **UI test: the session dialog is waited for.** The first UI test of a
+     run measured the dialog after a fixed 100 ms and found it without a
+     width while the machine was busy; it now waits until it is laid out.

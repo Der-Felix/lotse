@@ -355,6 +355,11 @@ pub async fn start(path: &Path, tunnel: &Tunnel) -> Result<(), String> {
 pub async fn stop(path: &Path, tunnel: &Tunnel) -> Result<(), String> {
     let busy = gettext("This tunnel is being started or ended.");
     let _busy = Busy::take(path, tunnel).ok_or(busy)?;
+    // A tunnel in an ssh of its own ends with it.
+    if crate::carriers::end_own(path) {
+        forget(path);
+        return Ok(());
+    }
     if let Err(reason) = ask(path, tunnel, false).await {
         // If the connection is gone, so is the tunnel.
         let check = platform::ssh().check_command(path);
@@ -470,6 +475,18 @@ pub async fn start_saved(session: &str, tunnel: &Tunnel) -> Result<(), String> {
         }
         if stopped() {
             return Err(String::new());
+        }
+        // Without shared connections (Windows) the tunnel runs in an ssh of
+        // its own, which is its connection.
+        if platform::ssh().sharing().is_err() {
+            let name = crate::carriers::own_tunnel(session, tunnel, stopped).await?;
+            STATE.with_borrow_mut(|state| {
+                let sessions = state.sessions.entry(name.clone()).or_default();
+                sessions.insert(session.to_owned());
+                state.active.entry(name).or_default().push(tunnel.clone());
+                changed(state);
+            });
+            return Ok(());
         }
         let path = crate::carriers::hold(session, stopped).await?;
         STATE.with_borrow_mut(|state| {

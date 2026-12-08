@@ -20,7 +20,7 @@ compile_error!("Lotse has no platform code for this system yet, see docs/PORTING
 #[cfg(windows)]
 pub use windows::CREATE_NO_WINDOW;
 #[cfg(windows)]
-pub use windows::{parent_process, pipe_client, process_start};
+pub use windows::{end_children_with_lotse, parent_process, pipe_client, process_start};
 
 pub use lotse_core::platform::Account;
 use lotse_core::platform::{Passwords, Paths};
