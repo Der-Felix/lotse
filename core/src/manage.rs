@@ -1464,7 +1464,7 @@ mod tests {
         names.iter().map(|name| (*name).to_owned()).collect()
     }
 
-    const START: &str = "Prod(Old(legacy Office PC) Web(web1) Desk(Office PC) legacy web1) Lab()";
+    const START: &str = "Lab() Prod(Desk(Office PC) Old(legacy Office PC) Web(web1) legacy web1)";
 
     #[test]
     fn a_host_of_the_ssh_configuration_is_edited_placed_and_deleted() {
@@ -1574,7 +1574,7 @@ mod tests {
         let again = read_config_host(&home.0, &config, "db1", true).expect("read");
         assert_eq!(again.session.folder, "Lab");
         assert_eq!(again.session.extras.comment, "new");
-        assert_eq!(home.shown(), "Prod(Web(web1) Desk(Office PC)) Lab(db1)");
+        assert_eq!(home.shown(), "Lab(db1) Prod(Desk(Office PC) Web(web1))");
         // Who goes through it by the further name goes through it.
         let web = WEB.replace("Compression yes", "ProxyJump db2");
         fs::write(home.ssh("web1"), web).expect("write");
@@ -1687,7 +1687,7 @@ mod tests {
             .replace("web9-copy-2 web9-copy", "web9-copy web9-copy-2");
         assert_eq!(
             shown,
-            "Prod(Old(legacy Office PC) Web(web9-copy web9-copy-2) Desk(Office PC) legacy) Lab()"
+            "Lab() Prod(Desk(Office PC) Old(legacy Office PC) Web(web9-copy web9-copy-2) legacy)"
         );
         // The comment behind a name stays when the name after it goes.
         let listed =
@@ -1801,7 +1801,7 @@ mod tests {
         fs::write(sessions_file(&config), tree).expect("write");
         assert_eq!(
             home.shown(),
-            "Prod(Old(legacy Office PC) Web(web1) Desk(Office PC) legacy web1) Lab(Switch web1 files)"
+            "Lab(Switch web1 files) Prod(Desk(Office PC) Old(legacy Office PC) Web(web1) legacy web1)"
         );
         assert_eq!(home.favorites(), ["legacy", "web1", "Office PC", "Switch"]);
         let switch_target = Target::Plain("switch".into());
@@ -2299,7 +2299,7 @@ mod tests {
         move_to(&home.0, &config, &web, " Lab / New ").expect("move");
         assert_eq!(
             home.shown(),
-            "Prod(Old(legacy Office PC) Desk(Office PC) legacy) Lab(New(web1))"
+            "Lab(New(web1)) Prod(Desk(Office PC) Old(legacy Office PC) legacy)"
         );
         assert!(
             fs::read_to_string(home.ssh("web1"))
@@ -2310,7 +2310,7 @@ mod tests {
         move_to(&home.0, &config, &legacy, "Lab/New").expect("move");
         assert_eq!(
             home.shown(),
-            "Prod(Old(Office PC) Desk(Office PC)) Lab(New(legacy web1))"
+            "Lab(New(legacy web1)) Prod(Desk(Office PC) Old(Office PC))"
         );
         assert!(
             home.tree()
@@ -2318,11 +2318,11 @@ mod tests {
         );
         assert!(home.tree().contains("'legacy',   # old"));
         move_to(&home.0, &config, &office, "Lab").expect("move");
-        assert_eq!(home.shown(), "Prod(Old()) Lab(New(legacy web1) Office PC)");
+        assert_eq!(home.shown(), "Lab(New(legacy web1) Office PC) Prod(Old())");
         // Out of all folders.
         move_to(&home.0, &config, &legacy, "").expect("move");
         move_to(&home.0, &config, &web, "").expect("move");
-        assert_eq!(home.shown(), "Prod(Old()) Lab(New() Office PC)");
+        assert_eq!(home.shown(), "Lab(New() Office PC) Prod(Old())");
         assert!(move_to(&home.0, &config, &web, "a\u{1b}b").is_err());
         // Without a sessions.toml none is made for nothing.
         fs::remove_file(sessions_file(&config)).expect("remove");
@@ -2330,7 +2330,7 @@ mod tests {
         move_to(&home.0, &config, &web, "X").expect("move");
         assert!(!sessions_file(&config).exists());
         move_to(&home.0, &config, &legacy, "X").expect("move");
-        assert_eq!(home.shown(), "X(legacy web1) Lab(Office PC)");
+        assert_eq!(home.shown(), "Lab(Office PC) X(legacy web1)");
     }
 
     #[test]
@@ -2341,7 +2341,7 @@ mod tests {
         create_folder(&home.0, &config, &path(&["Zoo"])).expect("create");
         assert_eq!(
             home.shown(),
-            "Prod(Old(legacy Office PC) Web(Blue() web1) Desk(Office PC) legacy web1) Lab() Zoo()"
+            "Lab() Prod(Desk(Office PC) Old(legacy Office PC) Web(Blue() web1) legacy web1) Zoo()"
         );
         assert!(
             home.tree()
@@ -2373,7 +2373,7 @@ mod tests {
         rename_folder(&home.0, &config, &path(&["Live", "Web"]), "Net").expect("rename");
         assert_eq!(
             home.shown(),
-            "Live(Old(legacy Office PC) Net(Blue() web1) Desk(Office PC) legacy web1) Lab() Zoo()"
+            "Lab() Live(Desk(Office PC) Net(Blue() web1) Old(legacy Office PC) legacy web1) Zoo()"
         );
         let web = fs::read_to_string(home.ssh("web1")).expect("read");
         assert_eq!(web, WEB.replace("Prod/Web", "Live/Net"));
@@ -2390,7 +2390,7 @@ mod tests {
         assert_eq!(web, WEB.replace("Prod/Web", "Live"));
         assert_eq!(
             home.shown(),
-            "Live(Desk(Office PC) legacy web1 Office PC) Lab() Zoo()"
+            "Lab() Live(Desk(Office PC) legacy web1 Office PC) Zoo()"
         );
         delete_folder(&home.0, &config, &path(&["Live"])).expect("delete");
         // At the top Lotse's own sessions show without a folder.

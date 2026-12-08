@@ -2,8 +2,11 @@
 //! Session tree: hosts from the SSH configuration and RDP profiles, in folders
 //! from sessions.toml or from the profile itself.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::iter::Peekable;
 use std::path::Path;
+use std::str::Chars;
 
 use crate::document::{self, Lines, Step};
 use crate::extras::{Extras, Icon};
@@ -250,6 +253,56 @@ fn filter_nodes(nodes: &[Node], hit: &impl Fn(&Host) -> bool) -> Vec<Node> {
         .collect()
 }
 
+/// Orders names as people read them: without regard to case, and numbers by
+/// their value, so that "Rack 2" comes before "Rack 10". Names that are equal
+/// so are ordered by their characters.
+pub fn natural_order(a: &str, b: &str) -> Ordering {
+    fn digits(chars: &mut Peekable<Chars>) -> String {
+        let mut number = String::new();
+        while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+            number.push(digit);
+        }
+        number
+    }
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        let order = match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let (m, n) = (digits(&mut x), digits(&mut y));
+                let (m, n) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
+                m.len().cmp(&n.len()).then_with(|| m.cmp(n))
+            }
+            (Some(c), Some(d)) => {
+                x.next();
+                y.next();
+                c.to_lowercase().cmp(d.to_lowercase())
+            }
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+}
+
+/// Puts the folders of `nodes` and of all folders below in the order of
+/// their names (GitHub issue 12), before the hosts, which keep their order.
+fn sort_folders(nodes: &mut [Node]) {
+    nodes.sort_by(|a, b| match (a, b) {
+        (Node::Folder { name: x, .. }, Node::Folder { name: y, .. }) => natural_order(x, y),
+        (Node::Folder { .. }, Node::Host(_)) => Ordering::Less,
+        (Node::Host(_), Node::Folder { .. }) => Ordering::Greater,
+        (Node::Host(_), Node::Host(_)) => Ordering::Equal,
+    });
+    for node in nodes {
+        if let Node::Folder { children, .. } = node {
+            sort_folders(children);
+        }
+    }
+}
+
 /// Number of different hosts in `nodes`, at any depth.
 fn count(nodes: &[Node]) -> usize {
     fn collect(nodes: &[Node], seen: &mut HashSet<String>) {
@@ -430,6 +483,7 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
             place(&mut folders, &path, &host);
         }
     }
+    sort_folders(&mut folders);
     limit_problems(&mut problems);
     Tree {
         favorites,
@@ -785,8 +839,8 @@ mod tests {
             let path: Vec<String> = path.iter().map(|p| (*p).to_owned()).collect();
             tree.hosts_in(&path).iter().map(Host::key).collect()
         };
-        // As the tree shows them: its folders first.
-        assert_eq!(names(&["Office"]), ["telnet:sw", "db", "rdp:desk", "web"]);
+        // As the tree shows them: its folders first, by name.
+        assert_eq!(names(&["Office"]), ["rdp:desk", "telnet:sw", "db", "web"]);
         assert_eq!(names(&["Office", "Lab"]), ["telnet:sw", "db"]);
         assert_eq!(names(&["Office", "Floor"]), ["rdp:desk"]);
         assert!(names(&["Lab"]).is_empty());
@@ -914,6 +968,61 @@ mod tests {
         assert!(matches!(tree.host_by_key("rdp:loose"), Some(Host::Rdp(_))));
         assert_eq!(tree.host_by_key("nothing"), None);
         assert_eq!(tree.host_by_key(""), None);
+    }
+
+    #[test]
+    fn names_in_natural_order() {
+        let mut names = [
+            "rack 10", "Rack 2", "rack 2", "b", "A", "333", "4", "04", "1", "", "rack",
+        ];
+        names.sort_by(|a, b| natural_order(a, b));
+        assert_eq!(
+            names,
+            [
+                "", "1", "04", "4", "333", "A", "b", "rack", "Rack 2", "rack 2", "rack 10"
+            ]
+        );
+    }
+
+    #[test]
+    fn folders_are_sorted_by_name_at_every_depth() {
+        let home = crate::testdir::TestDir::new("sess-sort");
+        let config = home.join(".config");
+        std::fs::create_dir_all(home.join(".ssh")).expect("dir");
+        std::fs::create_dir_all(config.join("lotse/rdp.d")).expect("dir");
+        std::fs::write(home.join(".ssh/config"), "Host a\nHost b\n").expect("write");
+        // Folders made by a profile come after those of sessions.toml.
+        std::fs::write(
+            config.join("lotse/rdp.d/p.toml"),
+            "host = 'p'\nfolder = '1/Z'\n",
+        )
+        .expect("write");
+        let text = "[[folder]]\nname = '10'\nhosts = ['b']\n\
+                    [[folder]]\nname = '2'\nhosts = ['a']\n\
+                    [[folder.folder]]\nname = 'y'\n\
+                    [[folder.folder]]\nname = 'X'\nhosts = ['b']\n";
+        std::fs::write(config.join("lotse/sessions.toml"), text).expect("write");
+        let tree = load(&home, &config);
+        assert!(tree.problems.is_empty(), "{:?}", tree.problems);
+        fn shown(nodes: &[Node]) -> Vec<String> {
+            let mut out = Vec::new();
+            for node in nodes {
+                match node {
+                    Node::Folder { name, children, .. } => {
+                        out.push(format!("{name}/"));
+                        out.extend(shown(children).iter().map(|n| format!("  {n}")));
+                    }
+                    Node::Host(host) => out.push(host.name().to_owned()),
+                }
+            }
+            out
+        }
+        assert_eq!(
+            shown(&tree.folders),
+            [
+                "1/", "  Z/", "    p", "2/", "  X/", "    b", "  y/", "  a", "10/", "  b"
+            ]
+        );
     }
 
     #[test]

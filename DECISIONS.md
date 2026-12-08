@@ -4437,3 +4437,18 @@ of one number.
       is only a favorite stays in the section: "Favorites" is no place.
     - The tree keeps all hosts in `Tree::ssh_hosts`: filter, quick connect
       and the names of sessions.toml still know every one.
+
+344. **Folders in the order of their names (GitHub issue 12).**
+    - Folders were in the order of sessions.toml, and folders that only a
+      session named (its file, an RDP profile) came after them, in the
+      order they were read. After an import that made folders anew they
+      stood at the end: "4, 5, ..., 333, 1, 2, 3".
+    - Now `sessions::load` sorts the folders at every depth, before the
+      hosts, which keep their order. No setting: the issue asks for one
+      only as an alternative, and the order of sessions.toml could not be
+      changed in Lotse anyway.
+    - `natural_order`: case does not count, and a run of digits counts by
+      its value, so "Rack 2" comes before "Rack 10". Names that are equal
+      so ("04" and "4", "Rack" and "rack") are ordered by their characters,
+      so that the order is always the same.
+    - sessions.toml is not rewritten: only the tree shows them sorted.

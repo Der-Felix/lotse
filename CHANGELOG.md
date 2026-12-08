@@ -10,6 +10,11 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Changed
+- Folders in the session tree are in the order of their names, at every
+  depth, with numbers by their value ("Rack 2" before "Rack 10"). New
+  folders were added at the end before.
+
 ### Fixed
 - The section "SSH configuration" lists only the hosts that "User sessions"
   does not hold already: no session made or imported in Lotse, and no host

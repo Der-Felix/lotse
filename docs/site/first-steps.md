@@ -59,7 +59,8 @@ then a filter field and these parts:
   `~/.config/lotse/sessions.toml`, and sessions that are marked as favorite
   themselves.
 - **User sessions**, the top node of the tree: the folders of
-  `sessions.toml`, nested to any depth, with the number of hosts in each. Sessions created in Lotse and RDP profiles name their
+  `sessions.toml`, nested to any depth, in the order of their names, with
+  the number of hosts in each. Sessions created in Lotse and RDP profiles name their
   own folder. A session without any place is listed below the folders.
 - **SSH configuration**: the hosts of `~/.ssh/config` that are not under
   "User sessions" already. This section is off by default (Settings).
