@@ -53,7 +53,6 @@ pub struct Received {
 
 /// How a worker ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(windows, allow(dead_code, reason = "no worker runs on Windows yet"))]
 pub enum Ending {
     /// By itself, whatever its exit status.
     Exited,
@@ -73,7 +72,10 @@ impl Ending {
 
 /// Why a process cannot be a worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(windows, allow(dead_code, reason = "no worker runs on Windows yet"))]
+#[cfg_attr(
+    windows,
+    allow(dead_code, reason = "Windows has no check that could fail")
+)]
 pub enum EnterError {
     Unprotected,
     NoChannel,

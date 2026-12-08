@@ -4581,3 +4581,30 @@ Each entry: decision, alternatives, reason.
 336. **UI test: the session dialog is waited for.** The first UI test of a
      run measured the dialog after a fixed 100 ms and found it without a
      width while the machine was busy; it now waits until it is laid out.
+
+## Windows port, stage 4: RDP and VNC
+
+337. **The transport of workers on Windows.** `Handle` is a section of the
+     paging file (`CreateFileMappingW`); it cannot shrink, so a view never
+     loses pages. A view is refused if a file backs it or if not all of its
+     pages are committed, so a section from the worker cannot make the main
+     process wait or fault. `Channel` is a named pipe in message mode with
+     a random name, one instance, `FILE_FLAG_FIRST_PIPE_INSTANCE`, no remote
+     clients and a check that the client is this process before the worker
+     gets its end as input (no DACL of its own: nobody else can connect to
+     the one instance). Reads and writes are overlapped: one read always
+     runs, and its manual-reset event is the `WaitHandle` that the shim
+     waits for and GLib polls (a small GSource of our own, glib-rs has none
+     for handles); one write may run, and while it runs `send` says
+     WouldBlock. Handles travel as numbers; the main process holds the
+     process handle of the worker and moves them both ways (into it, and out
+     of it with `DUPLICATE_CLOSE_SOURCE` and only the rights of a section),
+     so a worker needs no handle of the main process. A worker that ends
+     waits up to 5 s for its last message to be taken. `Worker` is a handle
+     of the process with a GLib child watch; the job of Lotse (335) ends it
+     with the main process; `kill` ends it with STATUS_CONTROL_C_EXIT, and
+     every code 0xC... counts as a crash. `enter_worker` turns off error
+     dialogs and Windows Error Reporting, which would take the memory with
+     the password along, takes the pipe from the input and puts NUL there.
+     Tests: the Linux ones, plus a real worker process (the test program
+     started again) that gets a section and answers with one of its own.

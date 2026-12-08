@@ -9,9 +9,11 @@ mod output;
 mod palette;
 pub mod paths;
 pub mod rdp;
+mod shm;
 pub mod signals;
 pub mod ssh;
 pub mod terminal;
+mod watch;
 
 /// No console window for a helper that runs in the background.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
