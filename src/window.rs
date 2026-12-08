@@ -11999,6 +11999,9 @@ mod tests {
         let window = rdp_window();
         settle(300);
         let dialog = window.new_session();
+        // Laid out once it has a width; under load that takes longer than
+        // a fixed pause.
+        wait_until("laid out", || dialog.width_and_buttons().0 > 0);
         settle(100);
         let (width, buttons) = dialog.width_and_buttons();
         // The height is that of what is shown (another test).
