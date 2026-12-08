@@ -2281,7 +2281,8 @@ pub mod tests {
                 Some(
                     ["sh", "-c", &script, "sh", &dir]
                         .map(str::to_owned)
-                        .to_vec(),
+                        .to_vec()
+                        .into(),
                 )
             }))
         }
