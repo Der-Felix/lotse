@@ -81,7 +81,8 @@ impl Flow {
 /// A serial line and how it is set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Serial {
-    /// The device file, such as /dev/ttyUSB0.
+    /// The device file, such as /dev/ttyUSB0, or a port of Windows, such as
+    /// COM3.
     pub device: String,
     pub baud: u32,
     pub data_bits: u8,
@@ -105,12 +106,31 @@ impl Default for Serial {
 
 impl Serial {
     /// A device is a path from the root without anything that could mean
-    /// something else to a program that gets it as an argument.
+    /// something else to a program that gets it as an argument, or a port of
+    /// Windows from COM1 to COM256. Both are taken on every system: sessions
+    /// are the same files everywhere, and the wrong kind fails to open.
     pub fn valid_device(device: &str) -> bool {
-        device.starts_with('/')
+        let path = device.starts_with('/')
             && device.len() > 1
             && device.len() <= MAX_FIELD
-            && !device.contains(char::is_control)
+            && !device.contains(char::is_control);
+        path || Self::port_number(device).is_some()
+    }
+
+    /// The number of a port of Windows, such as 3 for COM3 or com3.
+    pub fn port_number(device: &str) -> Option<u16> {
+        let prefix = device.get(..3)?;
+        let digits = device.get(3..)?;
+        if !prefix.eq_ignore_ascii_case("com")
+            || digits.is_empty()
+            || digits.len() > 3
+            || digits.starts_with('0')
+            || !digits.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let number: u16 = digits.parse().ok()?;
+        (1..=256).contains(&number).then_some(number)
     }
 
     pub fn is_valid(&self) -> bool {
@@ -637,6 +657,8 @@ mod tests {
         assert_eq!(label("sftp://me@files:2222"), ok("me@files:2222"));
         assert_eq!(label("sftp://files"), ok("files"));
         assert_eq!(label("serial:/dev/ttyUSB0"), ok("/dev/ttyUSB0 (9600 8N1)"));
+        assert_eq!(label("serial:COM3"), ok("COM3 (9600 8N1)"));
+        assert_eq!(label("serial:com256:115200"), ok("com256 (115200 8N1)"));
         assert_eq!(
             label("serial:/dev/ttyS0:115200"),
             ok("/dev/ttyS0 (115200 8N1)")
@@ -657,6 +679,12 @@ mod tests {
             "serial:/dev/ttyUSB0:99999999999999999999",
             "serial:/",
             "serial:/dev/a\u{7}",
+            "serial:COM0",
+            "serial:COM257",
+            "serial:COM03",
+            "serial:COM",
+            "serial:COM+1",
+            "serial:LPT1",
         ] {
             assert_eq!(label(bad), Some(Err(TargetError::Invalid)), "{bad}");
         }

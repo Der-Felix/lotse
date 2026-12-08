@@ -111,6 +111,13 @@ fn tile(icon: &str, text: &str, tooltip: &str) -> gtk::ToggleButton {
 }
 
 /// A text field; what it is for stands in its label.
+/// A serial device as the system names them.
+const EXAMPLE_DEVICE: &str = if cfg!(windows) {
+    "COM3"
+} else {
+    "/dev/ttyUSB0"
+};
+
 fn entry(placeholder: Option<String>) -> gtk::Entry {
     let entry = gtk::Entry::builder().activates_default(true).build();
     entry.set_placeholder_text(placeholder.as_deref());
@@ -645,7 +652,7 @@ impl NewSessionDialog {
                 &gettext("Graphics hardware (GPU)"),
                 &gettext("Processor (CPU)"),
             ]),
-            device: entry(Some("/dev/ttyUSB0".to_owned())),
+            device: entry(Some(EXAMPLE_DEVICE.to_owned())),
             baud: choice(
                 &BAUD_RATES
                     .map(|b| b.to_string())
@@ -1774,6 +1781,9 @@ impl NewSessionDialog {
             Some(Field::Command) => gettext("The command cannot be used."),
             Some(Field::Keepalive) => {
                 gettext("The keepalive must be a number of seconds from 1 to 86400.")
+            }
+            Some(Field::Device) if cfg!(windows) => {
+                gettext("The device must be a port such as COM3.")
             }
             Some(Field::Device) => gettext("The device must be a path such as /dev/ttyUSB0."),
             Some(Field::TerminalFont) => gettext("The font cannot be used."),

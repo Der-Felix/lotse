@@ -4506,3 +4506,17 @@ Each entry: decision, alternatives, reason.
      logged in; the SFTP test after the screenshot tests failed in every
      full run and never alone. The password server had `PerSourcePenalties
      no` already; the main server and the chain have it now too.
+329. **Telnet and serial lines on Windows.** The helper of Lotse runs in
+     the console of ConPTY as on Linux (`lotse --telnet`, `lotse --serial`,
+     `windows/line.rs`). The console reads raw with VT input and UTF-8 code
+     pages; output goes out with WriteFile, because the standard output of
+     Rust refuses bytes that are no UTF-8. The line mode of the console did
+     not work under ConPTY (the line came twice and ended with "\r\0"), so
+     until the server echoes, Lotse edits the line itself: shown at once,
+     Backspace removes a whole character, Enter sends the line with "\n".
+     Serial ports are `COM1` to `COM256`, opened as `\\.\COMn` with the
+     settings in a DCB and a read timeout of 50 ms. The core accepts these
+     names as devices next to absolute paths (`Serial::port_number`), the
+     dialog shows "COM3" as the example on Windows. Tested with a telnet
+     test server on 127.0.0.1; a serial port was not at hand, the DCB is
+     checked by a unit test only.
