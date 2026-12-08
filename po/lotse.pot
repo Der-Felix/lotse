@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-08 12:25+0100\n"
+"POT-Creation-Date: 2026-12-08 12:30+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -475,7 +475,7 @@ msgstr ""
 msgid "\"{character}\" cannot be written for MobaXterm (Windows-1252)."
 msgstr ""
 
-#: core/src/mobaxterm.rs:791 core/src/mobaxterm.rs:902
+#: core/src/mobaxterm.rs:791 core/src/mobaxterm.rs:903
 msgid "MobaXterm sessions are written for SSH and RDP only."
 msgstr ""
 
@@ -488,7 +488,7 @@ msgid ""
 "A value holds %, #, __PIPE__ or a line break, which MobaXterm cannot take."
 msgstr ""
 
-#: core/src/mobaxterm.rs:843
+#: core/src/mobaxterm.rs:843 core/src/mobaxterm.rs:889
 msgid "A jump host cannot be written for MobaXterm."
 msgstr ""
 
@@ -500,23 +500,19 @@ msgstr ""
 msgid "without X11, agent, compression and keepalive as set here"
 msgstr ""
 
-#: core/src/mobaxterm.rs:895
-msgid "Its SSH gateway has more than one station; MobaXterm takes one."
-msgstr ""
-
-#: core/src/mobaxterm.rs:911
+#: core/src/mobaxterm.rs:912
 msgid "without its terminal look and recording"
 msgstr ""
 
-#: core/src/mobaxterm.rs:915
+#: core/src/mobaxterm.rs:916
 msgid "The comment cannot be written for MobaXterm."
 msgstr ""
 
-#: core/src/mobaxterm.rs:979
+#: core/src/mobaxterm.rs:980
 msgid "Folder \"{folder}\": \"\\\" became \"-\"."
 msgstr ""
 
-#: core/src/mobaxterm.rs:988
+#: core/src/mobaxterm.rs:989
 msgid ""
 "Folder \"{folder}\": characters that Windows-1252 cannot write became \"-\"."
 msgstr ""

@@ -4591,3 +4591,13 @@ of one number.
       pass through itself, a ProxyCommand set by hand) is named in the
       message at the end, the others are changed. Sessions of other kinds
       (Telnet, serial, FTP, SFTP) are not counted.
+
+354. **Export to MobaXterm: an SSH gateway of several stations.**
+    - The export left out RDP sessions whose gateway had more than one
+      station, assuming MobaXterm takes one. The line of GitHub issue 1,
+      written by MobaXterm, has two: hosts, ports and users in fields 13
+      to 15 divided by `__PIPE__`, and field 18 `__PIPE__`, one empty key
+      file for each station, as field 15 of an SSH line.
+    - The export writes them so; a test reads the file back to the same
+      stations. That MobaXterm itself reads a line written by Lotse is
+      assumed from that line, not tested.

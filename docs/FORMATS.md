@@ -575,12 +575,11 @@ The export dialog offers the format "MobaXterm (.mxtsessions)". SSH and RDP
 sessions are written; each line is made from a fixed line of MobaXterm, in
 which only host, port, user (RDP `domain\user`), command at the start, the
 jump hosts (fields 8 to 10, `__PIPE__` between stations), the SSH gateway of
-RDP (one station), the symbol number and the comment are set. Sessions in no
+RDP (fields 13 to 15, field 18 with one empty key file for each station), the symbol number and the comment are set. Sessions in no
 folder go to `[Bookmarks]`, each folder gets `[Bookmarks_N]` with
 `SubRep=A\B`. The file is Windows-1252 with CRLF.
 
-Left out and named in the report: other kinds, a gateway of several
-stations, values with `%`, `#`, `__PIPE__` or a line break, a name with `=`,
+Left out and named in the report: other kinds, values with `%`, `#`, `__PIPE__` or a line break, a name with `=`,
 and characters that Windows-1252 has not. Not taken along and named: key
 file, ProxyCommand, forwardings, X11, agent, compression, keepalive,
 terminal look and recording. A session without comment is written as

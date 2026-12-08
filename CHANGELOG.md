@@ -27,6 +27,9 @@ published; none of them was uploaded.
   hosts and SSH gateways of those sessions at once.
 
 ### Changed
+- Export to MobaXterm: an RDP session whose SSH gateway has several
+  stations is written with all of them, as MobaXterm writes such a line,
+  instead of being left out.
 - Import from MobaXterm or a file: sessions whose name is taken are listed
   first, with their choice to skip, rename or replace. Where the file holds
   several kinds of sessions, a check box for each kind takes or leaves all

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-08 12:25+0100\n"
+"POT-Creation-Date: 2026-12-08 12:30+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -514,7 +514,7 @@ msgid "\"{character}\" cannot be written for MobaXterm (Windows-1252)."
 msgstr "„{character}“ lässt sich für MobaXterm nicht schreiben (Windows-1252)."
 
 #
-#: core/src/mobaxterm.rs:791 core/src/mobaxterm.rs:902
+#: core/src/mobaxterm.rs:791 core/src/mobaxterm.rs:903
 msgid "MobaXterm sessions are written for SSH and RDP only."
 msgstr "Sitzungen für MobaXterm werden nur für SSH und RDP geschrieben."
 
@@ -531,7 +531,7 @@ msgstr ""
 "nicht aufnehmen kann."
 
 #
-#: core/src/mobaxterm.rs:843
+#: core/src/mobaxterm.rs:843 core/src/mobaxterm.rs:889
 msgid "A jump host cannot be written for MobaXterm."
 msgstr "Ein Sprunghost lässt sich für MobaXterm nicht schreiben."
 
@@ -544,26 +544,21 @@ msgstr "ohne ihre Portweiterleitungen"
 msgid "without X11, agent, compression and keepalive as set here"
 msgstr "ohne X11, Agent, Komprimierung und Keepalive wie hier eingestellt"
 
-#
-#: core/src/mobaxterm.rs:895
-msgid "Its SSH gateway has more than one station; MobaXterm takes one."
-msgstr "Ihr SSH-Gateway hat mehr als eine Station; MobaXterm nimmt nur eine."
-
-#: core/src/mobaxterm.rs:911
+#: core/src/mobaxterm.rs:912
 msgid "without its terminal look and recording"
 msgstr "ohne Aussehen des Terminals und Aufzeichnung"
 
 #
-#: core/src/mobaxterm.rs:915
+#: core/src/mobaxterm.rs:916
 msgid "The comment cannot be written for MobaXterm."
 msgstr "Der Kommentar lässt sich für MobaXterm nicht schreiben."
 
 #
-#: core/src/mobaxterm.rs:979
+#: core/src/mobaxterm.rs:980
 msgid "Folder \"{folder}\": \"\\\" became \"-\"."
 msgstr "Ordner „{folder}“: Aus „\\“ wurde „-“."
 
-#: core/src/mobaxterm.rs:988
+#: core/src/mobaxterm.rs:989
 msgid ""
 "Folder \"{folder}\": characters that Windows-1252 cannot write became \"-\"."
 msgstr ""
@@ -3754,7 +3749,9 @@ msgstr "Sprunghosts von {count} Sitzungen ändern"
 msgid ""
 "The jump hosts of SSH sessions and the SSH gateways of RDP and VNC sessions: "
 "{names}."
-msgstr "Die Sprunghosts der SSH-Sitzungen und die SSH-Gateways der RDP- und VNC-Sitzungen: {names}."
+msgstr ""
+"Die Sprunghosts der SSH-Sitzungen und die SSH-Gateways der RDP- und VNC-"
+"Sitzungen: {names}."
 
 #: src/tree_actions.rs:185
 msgid "Left as they are, as hosts of ~/.ssh/config: {names}"
@@ -3816,7 +3813,8 @@ msgstr "Hier gibt es keine Sitzung, deren Sprunghosts sich ändern lassen."
 
 #: src/tree_actions.rs:366
 msgid "Hosts of ~/.ssh/config are changed in their own dialog: {names}"
-msgstr "Hosts aus ~/.ssh/config werden in ihrem eigenen Dialog geändert: {names}"
+msgstr ""
+"Hosts aus ~/.ssh/config werden in ihrem eigenen Dialog geändert: {names}"
 
 #: src/tree_actions.rs:383 src/tree_actions.rs:398 src/tree_actions.rs:548
 msgid "The session could not be read."
@@ -4800,6 +4798,11 @@ msgstr ""
 "SSH, SFTP, RDP, VNC, Telnet, serielle Leitungen, FTP und FTPS in einem "
 "Fenster, mit Sitzungsbaum, Tunneln, MultiExec und Helfern wie Ping, "
 "Portprüfung und einem Dialog für SSH-Schlüssel."
+
+#
+#~ msgid "Its SSH gateway has more than one station; MobaXterm takes one."
+#~ msgstr ""
+#~ "Ihr SSH-Gateway hat mehr als eine Station; MobaXterm nimmt nur eine."
 
 #~ msgid "The SSH gateway of the session cannot be used."
 #~ msgstr "Das SSH-Gateway der Sitzung ist nicht verwendbar."

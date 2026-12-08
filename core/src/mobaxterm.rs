@@ -878,24 +878,25 @@ pub fn line_of(session: &NewSession) -> Result<(String, Vec<String>), String> {
             set(1, session.host.clone())?;
             set(2, port(&session.port, "3389"))?;
             set(3, user)?;
-            match session.gateway.as_slice() {
-                [] => {
-                    fields[13] = String::new();
-                    fields[14] = String::new();
-                    fields[15] = String::new();
+            // Several stations as the SSH jump hosts, divided by __PIPE__;
+            // field 18 holds a key file for each, empty here, as in the
+            // line of GitHub issue 1.
+            let (mut hosts, mut ports, mut users) = (Vec::new(), Vec::new(), Vec::new());
+            for station in &session.gateway {
+                let target = crate::chain::target(station);
+                for value in [&target.host, target.user.as_deref().unwrap_or_default()] {
+                    if unfit(value) {
+                        return Err(gettext("A jump host cannot be written for MobaXterm."));
+                    }
                 }
-                [station] => {
-                    let target = crate::chain::target(station);
-                    set(13, target.host.clone())?;
-                    set(14, target.port.unwrap_or(22).to_string())?;
-                    set(15, target.user.clone().unwrap_or_default())?;
-                }
-                _ => {
-                    return Err(gettext(
-                        "Its SSH gateway has more than one station; MobaXterm takes one.",
-                    ));
-                }
+                hosts.push(target.host);
+                ports.push(target.port.unwrap_or(22).to_string());
+                users.push(target.user.unwrap_or_default());
             }
+            fields[13] = hosts.join(PIPE);
+            fields[14] = ports.join(PIPE);
+            fields[15] = users.join(PIPE);
+            fields[18] = PIPE.repeat(session.gateway.len().saturating_sub(1));
         }
         _ => {
             return Err(gettext(
@@ -1184,7 +1185,6 @@ mod tests {
             names,
             [
                 "switch",
-                "Two",
                 "percent",
                 "smile\u{1f600}",
                 "a=b",
@@ -1197,6 +1197,20 @@ mod tests {
         assert_eq!(exported.changed[0].0, "keyed");
         assert!(exported.empty_comment);
         let text = String::from_utf8_lossy(&exported.bytes);
+        // A gateway of two stations, as in the line of GitHub issue 1, and
+        // read back the same.
+        assert!(
+            text.contains(
+                "%a.example.org__PIPE__b.example.org%22__PIPE__22%__PIPE__%0%0%__PIPE__%-1%"
+            ),
+            "{text}"
+        );
+        let back = parse(&exported.bytes);
+        let two = back.sessions.iter().find(|c| c.session.name == "Two");
+        assert_eq!(
+            two.expect("Two").session.gateway,
+            ["a.example.org:22", "b.example.org:22"]
+        );
         assert!(text.contains("keyed= #115#"), "{text}");
         assert!(text.contains("#0# #-1\r\n"), "{text}");
         assert!(!text.contains("id_x"));
