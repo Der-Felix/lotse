@@ -4625,3 +4625,14 @@ Each entry: decision, alternatives, reason.
      letters and digits typed into a terminal there, the worker ended with
      Lotse. VNC was tested the same way with TigerVNC: login, pictures,
      changes, keys up to AltGr and an umlaut, which reached the server.
+339. **Passwords on Windows: the Credential Manager.** Passwords of RDP,
+     VNC and FTP are generic credentials of this machine (they do not roam
+     with the profile), through windows-sys (Win32_Security_Credentials),
+     no crate of its own. The target name stands for the attributes of the
+     Secret Service: `lotse/<service>/<host>:<port>/<domain>\<user>`, the
+     host in lower case and `%`, `/`, `\`, `:` in the parts escaped, so that
+     no two accounts share one. The password is the blob, in UTF-8, wiped
+     after reading; one longer than a worker takes counts as none. Tested:
+     a unit test that stores and finds under names of its own
+     (`lotse-test/...`) and removes them, and a VNC login with "Save in the
+     keyring" that the next start of Lotse used without asking.
