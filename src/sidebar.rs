@@ -681,12 +681,13 @@ impl Inner {
             true,
             tree.folders.clone(),
         );
+        // Only those that the sessions above do not hold (GitHub issue 14).
         if show_hosts {
             section(
                 gettext("SSH configuration"),
                 None,
                 false,
-                hosts(&tree.ssh_hosts),
+                hosts(&tree.unplaced_ssh_hosts()),
             );
         }
         let model = gtk::TreeListModel::new(rows, false, true, |item| {
@@ -1264,9 +1265,12 @@ mod tests {
         assert_eq!(list.texts().len(), 10);
         list.0.list.emit_by_name::<()>("activate", &[&5u32]);
 
+        // Without db1, which is in a folder (GitHub issue 14).
         list.set_show_ssh_hosts(true);
-        assert_eq!(list.texts().len(), 16);
-        assert_eq!(list.texts()[11], "[SSH configuration]");
+        assert_eq!(
+            list.texts()[11..],
+            ["[SSH configuration]", "web1", "quoted", "eq"]
+        );
 
         // Empty state, with its button only while the switch is off; the
         // first steps always.

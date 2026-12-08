@@ -4419,3 +4419,21 @@ Each entry: decision, alternatives, reason.
     - Opened and edited by the first name. Such a block names more than
       one host and could already only be read in the dialog (decision 291).
 
+## GitHub issues 7 to 14 (2026-12-08)
+
+The numbers go on after those of the Windows port (317 to 342, branch
+windows-port), so that both branches can be merged without two decisions
+of one number.
+
+343. **"SSH configuration" holds what "User sessions" does not (GitHub
+    issue 14).**
+    - The section listed every host of the SSH configuration. With the
+      Include line, the sessions made or imported in Lotse are hosts of it
+      too, so each of them was listed twice.
+    - Now it leaves out Lotse's own SSH sessions and every host that is in
+      a folder or at the top of "User sessions": `Tree::unplaced_ssh_hosts`.
+      This is what docs/FORMATS.md already said of `show-ssh-hosts` ("hosts
+      ... that are in no folder") and what decision 156 assumed. A host that
+      is only a favorite stays in the section: "Favorites" is no place.
+    - The tree keeps all hosts in `Tree::ssh_hosts`: filter, quick connect
+      and the names of sessions.toml still know every one.

@@ -220,6 +220,17 @@ impl Tree {
         collect(nodes, &mut HashSet::new(), &mut hosts);
         hosts
     }
+
+    /// The hosts of the SSH configuration that "User sessions" does not hold:
+    /// neither made by Lotse nor in a folder (GitHub issue 14).
+    pub fn unplaced_ssh_hosts(&self) -> Vec<SshHost> {
+        self.ssh_hosts
+            .iter()
+            .filter(|h| !self.own_ssh.contains(&h.alias))
+            .filter(|h| !contains(&self.folders, &Host::Ssh((*h).clone())))
+            .cloned()
+            .collect()
+    }
 }
 
 fn filter_nodes(nodes: &[Node], hit: &impl Fn(&Host) -> bool) -> Vec<Node> {
@@ -903,6 +914,20 @@ mod tests {
         assert!(matches!(tree.host_by_key("rdp:loose"), Some(Host::Rdp(_))));
         assert_eq!(tree.host_by_key("nothing"), None);
         assert_eq!(tree.host_by_key(""), None);
+    }
+
+    #[test]
+    fn unplaced_hosts_leave_out_sessions_and_folders() {
+        let mut tree = fixture();
+        let aliases = |tree: &Tree| -> Vec<String> {
+            let hosts = tree.unplaced_ssh_hosts();
+            hosts.into_iter().map(|h| h.alias).collect()
+        };
+        // db1 is in a folder; web1 is only a favorite.
+        assert_eq!(aliases(&tree), ["web1", "quoted", "eq"]);
+        // A session of Lotse, also where it is in no folder.
+        tree.own_ssh.insert("quoted".into());
+        assert_eq!(aliases(&tree), ["web1", "eq"]);
     }
 
     #[test]

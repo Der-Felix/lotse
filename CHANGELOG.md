@@ -10,6 +10,11 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Fixed
+- The section "SSH configuration" lists only the hosts that "User sessions"
+  does not hold already: no session made or imported in Lotse, and no host
+  in a folder.
+
 ## [1.4.2] - 2026-12-07
 
 ### Added
