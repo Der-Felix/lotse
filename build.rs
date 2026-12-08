@@ -25,6 +25,7 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     compile_icons();
     let linux = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "linux");
+    let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows");
     let (mut packages, mut sources) = (PACKAGES.to_vec(), SOURCES.to_vec());
     if linux {
         packages.extend(LINUX_PACKAGES);
@@ -61,7 +62,14 @@ fn main() {
         let object = out.join(stem).with_extension("o");
         let mut cmd = command(&cc);
         // Defaults first, so that the CFLAGS from the environment win.
-        cmd.args(["-std=gnu17", "-fPIC", "-Wall", "-Wextra"]);
+        cmd.args(["-std=gnu17", "-Wall", "-Wextra"]);
+        if windows {
+            // The C11 threads.h that winpr wants is not in mingw-w64; without
+            // it winpr takes __thread. Code there is never position dependent.
+            cmd.arg("-D__STDC_NO_THREADS__");
+        } else {
+            cmd.arg("-fPIC");
+        }
         cmd.arg(if optimise { "-O2" } else { "-O0" });
         if debug {
             cmd.arg("-g");

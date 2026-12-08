@@ -259,6 +259,37 @@ impl Session {
         }
         self.running.get() && self.connected.get().unwrap_or(true)
     }
+
+    /// An SFTP tab where connections cannot be shared (Windows): its files
+    /// log in by themselves (`files_start`), without the login terminal.
+    fn files_log_in(&self) -> bool {
+        self.kind == Kind::Sftp && platform::ssh().sharing().is_err()
+    }
+}
+
+/// How the files of an SSH or SFTP tab connect: through its shared
+/// connection, or where none can be shared, with a login of their own that
+/// asks what ssh asks in a dialog (askpass).
+fn files_start(
+    master: Option<u64>,
+    session: &std::rc::Weak<Session>,
+) -> Option<crate::sftp::Start> {
+    if let Some(path) = master.and_then(ssh_masters::path) {
+        return platform::ssh().sftp_command(&path).map(Into::into);
+    }
+    let session = session.upgrade()?;
+    let tab = session.command.borrow().as_ref()?.argv.clone();
+    let argv = platform::ssh().sftp_login_command(&tab)?;
+    let mut stations = session.jumps.borrow().clone();
+    stations.push(tab.last()?.clone());
+    let env = crate::askpass::serving()
+        .map(|socket| crate::askpass::environment(&socket, &crate::carriers::askpass_program()))
+        .unwrap_or_default();
+    Some(crate::sftp::Start {
+        argv,
+        env,
+        login: Some((session.label.clone(), stations)),
+    })
 }
 
 /// How often shared connections are asked whether they are alive.
@@ -1705,11 +1736,7 @@ impl MainWindow {
             let opened = gio::spawn_blocking(move || match place {
                 Place::File(path) => terminal_log::open(&path).map(|file| (path, file)),
                 Place::Folder(folder, title, time) => {
-                    use std::os::unix::fs::DirBuilderExt;
-                    std::fs::DirBuilder::new()
-                        .recursive(true)
-                        .mode(0o700)
-                        .create(&folder)?;
+                    lotse_core::files::create_private_dirs(&folder)?;
                     let mut number = 1;
                     loop {
                         let name = terminal_view::numbered_name(&title, &time, number);
@@ -2070,7 +2097,12 @@ impl MainWindow {
             };
             let dir = match prepared {
                 Ok(Some(dir)) => dir,
-                Ok(None) | Err(_) => {
+                Ok(None) => {
+                    // Not shared here (Windows): the login forwards itself.
+                    link.give_up();
+                    return Self::through_own_login(weak, tab, link, profile, look).await;
+                }
+                Err(_) => {
                     link.give_up();
                     let text = gettext(
                         "The SSH gateway needs a shared connection, which is not possible here.",
@@ -2210,6 +2242,122 @@ impl MainWindow {
                 }
             }
         });
+    }
+
+    /// Where connections cannot be shared: a terminal of its own logs in to
+    /// the gateway with a forwarding of its own, which stands as long as its
+    /// ssh runs. The way is there once the forwarding takes connections.
+    async fn through_own_login(
+        weak: Weak<Self>,
+        tab: Rc<RdpTab>,
+        link: Rc<gateway_link::Link>,
+        profile: Profile,
+        look: Look,
+    ) {
+        let mut target = link.gateway.target();
+        let resolve = |target: Target| async move {
+            gio::spawn_blocking(move || platform::ssh().resolve(&target, None))
+                .await
+                .unwrap_or_default()
+        };
+        // A session as the only station brings its own jump hosts.
+        let jumps = resolve(target.clone()).await.jumps;
+        if target.jump.is_none()
+            && !jumps.is_empty()
+            && lotse_core::chain::first_wrong(&jumps).is_none()
+        {
+            target.jump = Some(lotse_core::chain::join(&jumps));
+        }
+        if link.is_closed() {
+            return;
+        }
+        let (login, port) = match (link.login(), link.local_port()) {
+            (Some(login), Some(port)) => (login, port),
+            _ => {
+                link.forget_login();
+                let port = gio::spawn_blocking(lotse_core::gateway::free_port)
+                    .await
+                    .ok()
+                    .and_then(Result::ok);
+                let Some(port) = port else {
+                    return tab.fail(&gettext("No free port was found on this computer."));
+                };
+                let command = gateway_link::own_login_command(
+                    &target,
+                    &link.gateway,
+                    port,
+                    &link.host,
+                    link.port,
+                );
+                let Some(command) = command else {
+                    let text =
+                        gettext("The SSH gateway {gateway} did not forward to {target}: {reason}")
+                            .replace("{gateway}", &link.gateway.label())
+                            .replace("{target}", &link.target())
+                            .replace("{reason}", &gettext("ssh could not be started."));
+                    return tab.fail(&text);
+                };
+                let (widget, term) = platform::create_terminal(&look);
+                let login = link.set_login(&widget, term.clone());
+                let notice = lotse_core::chain::notice(link.gateway.stations(), &link.target());
+                let fed = Instant::now();
+                term.feed(notice.as_bytes());
+                login.shown_since(fed, NOTICE_TIME).await;
+                if link.is_closed() {
+                    return;
+                }
+                let ended = login.ended.clone();
+                term.connect_ended(Box::new(move || ended.set(true)));
+                let ended = login.ended.clone();
+                term.spawn(
+                    &command,
+                    Box::new(move |result| {
+                        if result.is_err() {
+                            ended.set(true);
+                        }
+                    }),
+                );
+                link.set_own_forward(port);
+                (login, port)
+            }
+        };
+        let mut asked = 0;
+        loop {
+            if link.is_closed() {
+                return;
+            }
+            if login.ended.get() {
+                let said = login.term.since_start(usize::MAX);
+                link.forget_login();
+                let later = link.gateway.stations()[1..].to_vec();
+                let levels = gateway_link::log_levels(later).await;
+                let text = link.gateway.login_message(&said, &link.target(), &levels);
+                return tab.fail(&text);
+            }
+            if gateway_link::listens(port).await {
+                break;
+            }
+            // Asked for a password, a key or a host key: the user answers
+            // in the terminal.
+            asked += 1;
+            if asked == 2 {
+                tab.show_login(&login.widget);
+                login.term.grab_focus();
+            }
+            glib::timeout_future(Duration::from_millis(250)).await;
+        }
+        if link.is_closed() {
+            return;
+        }
+        tab.set_through(Some(port));
+        if tab.is_vnc() {
+            tab.connect_vnc(&profile);
+        } else {
+            tab.connect(&profile);
+        }
+        if let Some(this) = weak.upgrade() {
+            this.check_connections();
+        }
     }
 
     fn new_session(self: &Rc<Self>) -> Rc<NewSessionDialog> {
@@ -2780,7 +2928,7 @@ impl MainWindow {
         let Some(arguments) = session.helper_arguments() else {
             return;
         };
-        let mut argv = vec![own_program()];
+        let mut argv = vec![platform::line_program(own_program())];
         argv.extend(arguments);
         let command = Command {
             env: Vec::new(),
@@ -2967,8 +3115,16 @@ impl MainWindow {
                     session.notice.replace(Some(notice));
                 }
             }
+            if session.files_log_in() {
+                // No terminal: the files log in by themselves.
+                drop(start);
+                if let Some(this) = weak.upgrade() {
+                    this.update_status();
+                }
+            } else {
+                start();
+            }
             drop(session);
-            start();
             let found = match shared {
                 Some(_) => resolved.control_path.map_or(Found::Unclear, Found::Path),
                 None => Found::NotShared,
@@ -3196,13 +3352,13 @@ impl MainWindow {
         let look = Self::look_of(&self.settings.borrow(), &extras);
         let (widget, term) = platform::create_terminal(&look);
         let view = TerminalView::new(&widget, term.clone());
+        // The session, once it is made, for the files of an SFTP tab.
+        let own: Rc<RefCell<std::rc::Weak<Session>>> = Rc::default();
         let (files, browser) = if kind == Kind::Sftp {
             let stack = gtk::Stack::new();
             stack.add_named(view.widget(), Some("login"));
-            let browser = SftpBrowser::new(Box::new(move || {
-                let path = ssh_masters::path(master?)?;
-                platform::ssh().sftp_command(&path)
-            }));
+            let of = own.clone();
+            let browser = SftpBrowser::new(Box::new(move || files_start(master, &of.borrow())));
             browser.without_terminal();
             let view = FilesView::new(&browser);
             self.place_divider(&view);
@@ -3262,6 +3418,7 @@ impl MainWindow {
             load: RefCell::default(),
             gateway: None,
         });
+        *own.borrow_mut() = Rc::downgrade(&session);
         if let Some(browser) = browser {
             let window = self.window.downgrade();
             browser.connect_changed(move || {
@@ -3718,11 +3875,8 @@ impl MainWindow {
         if let Some(browser) = &*session.browser.borrow() {
             return browser.clone();
         }
-        let master = session.master;
-        let browser = SftpBrowser::new(Box::new(move || {
-            let path = ssh_masters::path(master?)?;
-            platform::ssh().sftp_command(&path)
-        }));
+        let (master, of) = (session.master, Rc::downgrade(session));
+        let browser = SftpBrowser::new(Box::new(move || files_start(master, &of)));
         browser.set_sidebar();
         browser.set_server_name(&session.label);
         if session.extras.follow_folder {
@@ -3794,7 +3948,7 @@ impl MainWindow {
             return;
         };
         // ssh itself goes once the connection stands in the background.
-        let ready = session.shows_connected();
+        let ready = session.shows_connected() || session.files_log_in();
         let name = if ready { "files" } else { "login" };
         if stack.visible_child_name().as_deref() != Some(name) {
             stack.set_visible_child_name(name);
@@ -4267,7 +4421,9 @@ fn build_sidebar(sessions: &SessionList, quick: &gtk::Box) -> Sidebar {
     }
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::rdp::proto::{ClipMode, Decode, ToWorker};
@@ -12066,6 +12222,9 @@ mod tests {
         let window = rdp_window();
         settle(300);
         let dialog = window.new_session();
+        // Laid out once it has a width; under load that takes longer than
+        // a fixed pause.
+        wait_until("laid out", || dialog.width_and_buttons().0 > 0);
         settle(100);
         let (width, buttons) = dialog.width_and_buttons();
         // The height is that of what is shown (another test).

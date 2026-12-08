@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Lotse: native remote client.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+// The helpers that tests of the window use go unused where those tests do
+// not run yet.
+#![cfg_attr(
+    all(test, not(unix)),
+    allow(dead_code, reason = "the tests of the window run on Unix for now")
+)]
 
 mod askpass;
 mod carriers;
@@ -94,6 +101,9 @@ fn main() -> glib::ExitCode {
             glib::ExitCode::FAILURE
         };
     }
+    // What Lotse starts ends with it, also when it is ended from outside.
+    #[cfg(windows)]
+    platform::end_children_with_lotse();
     let app = adw::Application::builder()
         .application_id(APP_ID)
         .flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE)

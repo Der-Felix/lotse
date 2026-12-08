@@ -515,6 +515,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn strange_file_names_do_not_panic() {
         use std::os::unix::ffi::OsStrExt;
@@ -533,6 +534,7 @@ mod tests {
         assert_eq!(fixture("does-not-exist"), SshConfig::default());
     }
 
+    #[cfg(unix)]
     #[test]
     fn special_files_are_refused() {
         assert!(read_regular(Path::new("/dev/zero")).is_err());

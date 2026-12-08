@@ -130,8 +130,12 @@ impl Chooser {
                 on_start(this.ticked());
             }
         });
+        // Not before the answer: libadwaita 1.10 closes the dialog first.
         this.dialog.connect_closed(move |_| {
-            keep.take();
+            let keep = keep.clone();
+            gtk::glib::idle_add_local_once(move || {
+                keep.take();
+            });
         });
         this
     }

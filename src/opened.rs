@@ -22,6 +22,7 @@ use std::time::{Duration, SystemTime};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use lotse_core::files::{self, Access};
 use lotse_core::remote;
 
 use crate::i18n::gettext;
@@ -54,13 +55,12 @@ pub fn remove_all() {
 /// Removes a folder of a browser with its files. The folders inside are
 /// made writable first: what a server sent cannot keep them.
 fn remove(folder: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     if std::fs::remove_dir_all(folder).is_ok() || !folder.exists() {
         return;
     }
     let mut open = vec![folder.to_owned()];
     while let Some(dir) = open.pop() {
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        let _ = files::reclaim_dir(&dir);
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -77,9 +77,8 @@ fn remove(folder: &Path) {
 /// a crash. Not on the main thread.
 pub fn clear_left() {
     let _ = std::thread::Builder::new().spawn(|| {
-        use std::os::unix::fs::PermissionsExt;
         let base = base();
-        let _ = std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700));
+        let _ = files::reclaim_dir(&base);
         let Ok(entries) = std::fs::read_dir(&base) else {
             return;
         };
@@ -88,15 +87,12 @@ pub fn clear_left() {
             let pid = name
                 .to_str()
                 .and_then(|name| name.split('-').next())
-                .and_then(|pid| pid.parse::<i32>().ok());
+                .and_then(|pid| pid.parse::<u32>().ok());
             // A name without a process ID is not one of these.
             let Some(pid) = pid.filter(|pid| *pid > 0) else {
                 continue;
             };
-            // SAFETY: signal 0 only asks whether the process exists.
-            let gone = unsafe { libc::kill(pid, 0) } != 0
-                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
-            if gone {
+            if crate::platform::process_gone(pid) {
                 remove(&entry.path());
             }
         }
@@ -208,10 +204,12 @@ impl Opened {
     ) -> Result<(), String> {
         let path = local.clone();
         let stamp = io::run(async move {
-            use std::os::unix::fs::PermissionsExt;
             // A file, not what a server may have sent in its place.
             stamp_of(&path).await?;
-            tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await?;
+            let at = path.clone();
+            tokio::task::spawn_blocking(move || files::set_access_at(&at, Access::PRIVATE))
+                .await
+                .map_err(std::io::Error::other)??;
             stamp_of(&path).await
         })
         .await
@@ -474,9 +472,9 @@ pub fn may_run(local: &Path) -> bool {
 
 /// Makes a folder and those above it that are missing, each 0700.
 async fn make_private(folder: PathBuf) -> std::io::Result<()> {
-    let mut builder = tokio::fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder.create(&folder).await
+    tokio::task::spawn_blocking(move || files::create_private_dirs(&folder))
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 async fn stamp_of(path: &Path) -> std::io::Result<Stamp> {

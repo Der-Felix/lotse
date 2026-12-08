@@ -12,6 +12,10 @@ pub type Typed = Box<dyn Fn(&[u8])>;
 pub enum Source {
     Clipboard,
     /// What is selected, as the middle mouse button pastes it.
+    #[cfg_attr(
+        windows,
+        allow(dead_code, reason = "no terminal pastes it on Windows yet")
+    )]
     Primary,
 }
 

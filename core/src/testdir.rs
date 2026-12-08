@@ -51,6 +51,7 @@ impl TestDir {
                 }
                 remove(&path);
             }
+            #[cfg_attr(not(unix), expect(unused_mut))]
             let mut builder = fs::DirBuilder::new();
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -133,6 +134,10 @@ fn writable(path: &Path) {
     #[cfg(not(unix))]
     if meta.permissions().readonly() {
         let mut permissions = meta.permissions();
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "Windows has no mode bits to open to others"
+        )]
         permissions.set_readonly(false);
         let _ = fs::set_permissions(path, permissions);
     }

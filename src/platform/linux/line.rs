@@ -38,6 +38,12 @@ pub fn main(arguments: &[String]) -> Option<ExitCode> {
     })
 }
 
+/// The program that a terminal starts for a telnet or serial session: Lotse
+/// itself (`own`).
+pub fn program(own: String) -> String {
+    own
+}
+
 /// A line for the user, in a terminal that may not move the cursor back by
 /// itself.
 fn say(text: &str) {

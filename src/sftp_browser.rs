@@ -28,9 +28,10 @@ use crate::widgets;
 pub const SHELL_LINE: &str =
     r#"PROMPT_COMMAND+=('printf "\033]7;file://%s%s\033\\" "$HOSTNAME" "$PWD"')"#;
 
-/// Returns the command that speaks SFTP for this tab, once its shared connection
-/// is known.
-pub type CommandSource = Box<dyn Fn() -> Option<Vec<String>>>;
+/// Returns how the process that speaks SFTP for this tab starts: on its shared
+/// connection once that is known, or where none can be shared, with a login of
+/// its own.
+pub type CommandSource = Box<dyn Fn() -> Option<crate::sftp::Start>>;
 
 enum Target {
     /// Where the session starts, which is the home directory as a rule.
@@ -765,22 +766,20 @@ impl SftpBrowser {
     /// The folder that is shown, as a path of this computer: for the column
     /// of this computer.
     pub fn local_folder(&self) -> Option<PathBuf> {
-        use std::os::unix::ffi::OsStrExt;
         let current = self.0.state.borrow().current.clone()?;
-        Some(std::ffi::OsStr::from_bytes(&current).into())
+        Some(crate::sftp::local::path_of(&current))
     }
 
     /// The selected entries as paths of this computer: for the column of
     /// this computer.
     pub fn selected_paths(&self) -> Vec<PathBuf> {
-        use std::os::unix::ffi::OsStrExt;
         let Some((folder, entries)) = self.selected() else {
             return Vec::new();
         };
-        let folder = std::path::Path::new(std::ffi::OsStr::from_bytes(&folder));
+        let folder = crate::sftp::local::path_of(&folder);
         entries
             .iter()
-            .map(|entry| folder.join(std::ffi::OsStr::from_bytes(&entry.name)))
+            .map(|entry| folder.join(crate::sftp::local::path_of(&entry.name)))
             .collect()
     }
 
@@ -1644,7 +1643,7 @@ impl SftpBrowser {
                     Some(client) => client,
                     None => match (spare, command) {
                         (Some(spare), _) => spare,
-                        (None, Some(command)) => match Client::connect(&command).await {
+                        (None, Some(command)) => match Client::start(&command).await {
                             Ok(client) => client,
                             Err(error) => return (None, Err(Some(error))),
                         },
@@ -1985,9 +1984,11 @@ fn drag_base() -> PathBuf {
 /// later. On the runtime.
 async fn drag_folder() -> Option<PathBuf> {
     let folder = drag_base().join(glib::uuid_string_random().as_str());
-    let mut builder = tokio::fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder.create(&folder).await.ok()?;
+    let made = folder.clone();
+    tokio::task::spawn_blocking(move || lotse_core::files::create_private_dirs(&made))
+        .await
+        .ok()?
+        .ok()?;
     Some(folder)
 }
 
@@ -2218,9 +2219,8 @@ fn entry_icon(entry: &Entry) -> gio::Icon {
             crate::icons::plain_file()
         }
         Kind::File | Kind::Link | Kind::Other => {
-            use std::os::unix::ffi::OsStrExt;
-            let name = std::path::Path::new(std::ffi::OsStr::from_bytes(&entry.name));
-            let (kind, _) = gio::content_type_guess(Some(name), None);
+            let name = crate::sftp::local::path_of(&entry.name);
+            let (kind, _) = gio::content_type_guess(Some(&name), None);
             crate::icons::file_type(&kind)
         }
     }
@@ -2258,7 +2258,9 @@ fn row_texts(entry: &Entry, now: Option<glib::DateTime>) -> [String; 3] {
     [name, size, date.unwrap_or_default()]
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 pub mod tests {
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
@@ -2279,7 +2281,8 @@ pub mod tests {
                 Some(
                     ["sh", "-c", &script, "sh", &dir]
                         .map(str::to_owned)
-                        .to_vec(),
+                        .to_vec()
+                        .into(),
                 )
             }))
         }
@@ -2530,7 +2533,8 @@ pub mod tests {
             Some(
                 ["sh", "-c", &script, "sh", &dir]
                     .map(str::to_owned)
-                    .to_vec(),
+                    .to_vec()
+                    .into(),
             )
         }));
         let window = gtk::Window::builder()
@@ -3703,7 +3707,7 @@ pub mod tests {
         );
         assert!(browser.names().is_empty() && browser.is_idle());
         // A process that is no server.
-        let browser = SftpBrowser::new(Box::new(|| Some(vec!["true".to_owned()])));
+        let browser = SftpBrowser::new(Box::new(|| Some(vec!["true".to_owned()].into())));
         browser.start();
         wait("message", || browser.message().is_some());
         assert!(browser.names().is_empty());

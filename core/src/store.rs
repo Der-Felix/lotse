@@ -825,7 +825,8 @@ pub fn ssh_placements(home: &Path) -> BTreeMap<String, Placement> {
     out
 }
 
-#[cfg(test)]
+// The tests rely on modes, symbolic links and the ssh of Unix.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::fs::Permissions;

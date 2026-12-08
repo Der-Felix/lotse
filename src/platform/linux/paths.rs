@@ -8,6 +8,9 @@ use lotse_core::platform::Paths;
 
 pub struct LinuxPaths;
 
+/// The name that every system gives its paths.
+pub use LinuxPaths as SystemPaths;
+
 impl Paths for LinuxPaths {
     fn home(&self) -> PathBuf {
         glib::home_dir()

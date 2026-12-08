@@ -67,7 +67,12 @@ pub fn askpass_main() -> Option<std::process::ExitCode> {
 /// What a program printed, when it ends within `time`.
 async fn output(argv: Vec<String>, time: Duration) -> Result<(bool, String, String), String> {
     let (program, args) = argv.split_first().ok_or_else(String::new)?;
-    let child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    // Lotse has no console on Windows: without this, every helper would
+    // open a console window of its own for a moment.
+    #[cfg(windows)]
+    command.creation_flags(crate::platform::CREATE_NO_WINDOW);
+    let child = command
         .args(args)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -293,6 +298,8 @@ pub async fn make_key(request: KeyRequest, program: String) -> Result<String, St
         .map_err(problem)?;
     let (program_name, args) = argv.split_first().ok_or_else(String::new)?;
     let mut command = tokio::process::Command::new(program_name);
+    #[cfg(windows)]
+    command.creation_flags(crate::platform::CREATE_NO_WINDOW);
     command
         .args(args)
         .env("LC_ALL", "C")
@@ -376,10 +383,7 @@ impl Scratch {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let path = next_to.join(format!(".lotse-key-{}-{stamp}", std::process::id()));
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&path).map_err(|error| error.to_string())?;
+        lotse_core::files::create_private_dir(&path).map_err(|error| error.to_string())?;
         Ok(Self(path))
     }
 
@@ -436,16 +440,7 @@ fn prepare_folder(folder: Option<PathBuf>) -> Result<(), String> {
     if folder != ssh {
         return Err(gettext("The folder does not exist."));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&folder)
-            .map_err(|error| error.to_string())
-    }
-    #[cfg(not(unix))]
-    std::fs::create_dir(&folder).map_err(|error| error.to_string())
+    lotse_core::files::create_private_dir(&folder).map_err(|error| error.to_string())
 }
 
 /// The first of ~/.ssh/id_KIND, id_KIND_2, ... that does not exist. Blocking.
@@ -611,10 +606,12 @@ impl KeyDialog {
                 done(made.unwrap_or_else(|| Err(gettext("ssh-keygen failed."))));
             });
         });
-        // The dialog keeps the rest until it is closed.
+        // The dialog keeps the rest until it is closed, and its answer has
+        // come: libadwaita 1.10 closes it before it says which button it was.
         let keep = std::cell::RefCell::new(Some(this.clone()));
         this.dialog.connect_closed(move |_| {
-            keep.take();
+            let kept = keep.take();
+            glib::idle_add_local_once(move || drop(kept));
         });
         this.dialog.present(Some(parent));
         this
@@ -757,6 +754,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn askpass_is_found_from_another_process() {
         let mapped = askpass_program("/proc/self/exe");
         assert_eq!(mapped, format!("/proc/{}/exe", std::process::id()));
@@ -814,6 +812,7 @@ mod tests {
     /// Run with: scripts/ui-test.sh. Makes keys with ssh-keygen in a folder
     /// of the test, with and without a passphrase.
     #[test]
+    #[cfg(unix)]
     #[ignore = "runs ssh-keygen and this program as askpass"]
     fn keys_are_made_with_the_passphrase_from_a_pipe() {
         let program = std::env::var("LOTSE_TEST_WORKER").expect("LOTSE_TEST_WORKER");

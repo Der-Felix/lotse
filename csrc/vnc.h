@@ -34,8 +34,8 @@ bool lotse_vnc_connect(LotseVnc* vnc, const char* host, uint16_t port);
 const char* lotse_vnc_error(const LotseVnc* vnc);
 /* The server refused the password. */
 bool lotse_vnc_auth_failed(const LotseVnc* vnc);
-/* Waits for the server or for `channel` (a file descriptor) and handles what
- * the server sent. */
+/* Waits for the server or for `channel` (a file descriptor, on Windows an
+ * event handle) and handles what the server sent. */
 unsigned lotse_vnc_poll(LotseVnc* vnc, int channel, int timeout_ms);
 
 /* The image: B, G, R, unused for each pixel, rows of `width` pixels. */

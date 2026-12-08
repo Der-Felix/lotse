@@ -368,6 +368,13 @@ pub trait Launcher: Sync {
         None
     }
 
+    /// Where connections cannot be shared: the command whose input and
+    /// output speak SFTP over a login of its own, made from the command of
+    /// the tab (`command`). It may ask the user, through askpass.
+    fn sftp_login_command(&self, _tab: &[String]) -> Option<Vec<String>> {
+        None
+    }
+
     /// The command that prints the load of the server over this shared
     /// connection; `None` where connections are not shared.
     fn load_command(&self, _control_path: &Path) -> Option<Vec<String>> {
@@ -452,7 +459,18 @@ pub fn gateway_command(
     port: u16,
     start: bool,
 ) -> Option<Vec<String>> {
-    // A host that ssh could read as more than a host is none.
+    let spec = forward_spec(listen, host, port)?;
+    let mut argv = through(control_path)?;
+    let request = if start { "forward" } else { "cancel" };
+    argv.extend(["-O", request, "-L"].map(str::to_owned));
+    argv.push(spec);
+    argv.extend(["--", "lotse"].map(str::to_owned));
+    Some(argv)
+}
+
+/// `-L` of a forwarding from `listen` on 127.0.0.1 to the desktop. None for
+/// a host that ssh could read as more than a host, and for port 0.
+fn forward_spec(listen: u16, host: &str, port: u16) -> Option<String> {
     let plain = !host.is_empty()
         && !host.starts_with('-')
         && host
@@ -466,12 +484,23 @@ pub fn gateway_command(
     } else {
         host.to_owned()
     };
-    let mut argv = through(control_path)?;
-    let request = if start { "forward" } else { "cancel" };
-    argv.extend(["-O", request, "-L"].map(str::to_owned));
-    argv.push(format!("127.0.0.1:{listen}:{host}:{port}"));
-    argv.extend(["--", "lotse"].map(str::to_owned));
-    Some(argv)
+    Some(format!("127.0.0.1:{listen}:{host}:{port}"))
+}
+
+/// Where connections are not shared: the login to the gateway, an `ssh`
+/// command, forwards `listen` to the desktop itself, without a shell, and
+/// ends if it cannot listen there.
+pub fn own_forwarding(argv: &[String], listen: u16, host: &str, port: u16) -> Option<Vec<String>> {
+    let spec = forward_spec(listen, host, port)?;
+    let (program, rest) = argv.split_first()?;
+    if program != "ssh" {
+        return None;
+    }
+    let mut out = vec![program.clone()];
+    out.extend(["-N", "-o", "ExitOnForwardFailure=yes", "-L"].map(str::to_owned));
+    out.push(spec);
+    out.extend_from_slice(rest);
+    Some(out)
 }
 
 /// Reads the load of the server over this shared connection: only /proc
@@ -486,6 +515,25 @@ pub fn load_command(control_path: &Path) -> Option<Vec<String>> {
 pub fn sftp_command(control_path: &Path) -> Option<Vec<String>> {
     let mut argv = through(control_path)?;
     argv.extend(["-T", "-s", "--", "lotse", "sftp"].map(str::to_owned));
+    Some(argv)
+}
+
+/// Speaks SFTP over a login of its own: the command of a tab as `command`
+/// makes it (`ssh <options> -- <host>`, with `-N` after `ssh` for an SFTP
+/// tab), with the subsystem instead of a shell. `None` for any other shape.
+pub fn sftp_login_command(tab: &[String]) -> Option<Vec<String>> {
+    let (host, rest) = tab.split_last()?;
+    let (dashes, options) = rest.split_last()?;
+    if options.first().map(String::as_str) != Some("ssh") || dashes != "--" || host.is_empty() {
+        return None;
+    }
+    let mut argv = options.to_vec();
+    if argv.get(1).map(String::as_str) == Some("-N") {
+        argv.remove(1);
+    }
+    argv.extend(["-T", "-s", "--"].map(str::to_owned));
+    argv.push(host.clone());
+    argv.push("sftp".to_owned());
     Some(argv)
 }
 
@@ -542,6 +590,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn files_log_in_by_themselves_with_the_command_of_the_tab() {
+        let owned = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let target = Target {
+            user: Some("me".into()),
+            port: Some(2222),
+            ..Target::alias("box")
+        };
+        let tab = command(&target, None).argv;
+        assert_eq!(
+            sftp_login_command(&tab),
+            Some(owned(
+                "ssh -o ControlMaster=no -o ControlPath=none -l me -p 2222 -T -s -- box sftp"
+            ))
+        );
+        // An SFTP tab logs in with -N; the files do not.
+        let mut sftp_tab = tab.clone();
+        sftp_tab.insert(1, "-N".to_owned());
+        assert_eq!(sftp_login_command(&sftp_tab), sftp_login_command(&tab));
+        // A user called -N stays.
+        let odd = owned("ssh -l -N -- box");
+        assert_eq!(
+            sftp_login_command(&odd),
+            Some(owned("ssh -l -N -T -s -- box sftp"))
+        );
+        for wrong in ["ssh box", "ssh -- box extra", "sh -c -- box", "ssh --", ""] {
+            assert_eq!(sftp_login_command(&owned(wrong)), None, "{wrong}");
+        }
+    }
+
+    #[test]
     fn the_forwarding_of_a_gateway_is_started_and_ended() {
         let path = Path::new("/run/user/1000/lotse/0123");
         let start = gateway_command(path, 40123, "desk.example.org", 3389, true).expect("start");
@@ -588,6 +666,27 @@ mod tests {
                 "{host}"
             );
         }
+    }
+
+    #[test]
+    fn a_login_of_its_own_forwards_by_itself() {
+        let login = command(&Target::alias("gw"), None).argv;
+        let own = own_forwarding(&login, 40123, "fd00::5", 3389).expect("own");
+        assert_eq!(
+            own[..6],
+            [
+                "ssh",
+                "-N",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-L",
+                "127.0.0.1:40123:[fd00::5]:3389"
+            ]
+        );
+        assert_eq!(own[6..], login[1..]);
+        assert_eq!(own_forwarding(&login, 40123, "-oProxyCommand=x", 1), None);
+        assert_eq!(own_forwarding(&["sh".to_owned()], 1, "a", 1), None);
+        assert_eq!(own_forwarding(&[], 1, "a", 1), None);
     }
 
     #[test]

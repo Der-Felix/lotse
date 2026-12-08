@@ -72,6 +72,10 @@ impl Ending {
 
 /// Why a process cannot be a worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    windows,
+    allow(dead_code, reason = "Windows has no check that could fail")
+)]
 pub enum EnterError {
     Unprotected,
     NoChannel,

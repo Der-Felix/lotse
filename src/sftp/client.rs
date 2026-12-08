@@ -13,7 +13,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::oneshot;
 
 use super::transfer::{self, ReadAt, WriteAt};
-use super::{Attributes, Entry, Error};
+use super::{Attributes, Entry, Error, Start};
+use crate::i18n::gettext;
 
 /// A directory with more entries is refused. The largest that was tried has
 /// 50 000; this and the next two limits keep a server from filling the memory.
@@ -27,12 +28,51 @@ const MAX_NAMES: usize = 64 * 1024 * 1024;
 const START_TIME: Duration = Duration::from_secs(20);
 /// For every later answer.
 const ANSWER_SECONDS: u64 = 30;
+/// For the first answer of a process that logs in by itself, at most.
+const LOGIN_SECONDS: u64 = 3600;
 /// Bytes per request if the server names no limits, as the protocol guarantees.
 const SAFE_CHUNK: u32 = 32 * 1024;
 /// More per request does not make it faster.
 const MAX_CHUNK: u32 = 128 * 1024;
 /// How much of what the process says about its failure is kept.
 const MAX_COMPLAINT: u64 = 2048;
+
+/// The first answer of the server, or why there is none.
+enum Answer<T> {
+    Given(T),
+    /// The user cancelled a question of the login.
+    Cancelled,
+    Late,
+}
+
+/// Waits for the first answer: `START_TIME` at most, or with a login of its
+/// own as long as questions are open and `START_TIME` after the last one.
+async fn first_answer<T>(
+    work: impl std::future::Future<Output = T>,
+    login: Option<&crate::askpass::Registered>,
+) -> Answer<T> {
+    let Some(login) = login else {
+        return match tokio::time::timeout(START_TIME, work).await {
+            Ok(given) => Answer::Given(given),
+            Err(_) => Answer::Late,
+        };
+    };
+    tokio::pin!(work);
+    let mut tick = tokio::time::interval(Duration::from_millis(200));
+    loop {
+        tokio::select! {
+            given = &mut work => return Answer::Given(given),
+            _ = tick.tick() => {
+                if login.cancelled() {
+                    return Answer::Cancelled;
+                }
+                if login.idle() > START_TIME {
+                    return Answer::Late;
+                }
+            }
+        }
+    }
+}
 
 /// Cheap to clone; the connection ends with the last clone.
 #[derive(Clone)]
@@ -50,17 +90,38 @@ struct Inner {
 
 impl Client {
     /// Starts the command and greets the server on its input and output.
+    #[cfg(test)]
     pub async fn connect(argv: &[String]) -> Result<Self, Error> {
-        let (program, args) = argv.split_first().ok_or(Error::Closed)?;
-        let mut child = tokio::process::Command::new(program)
+        Self::start(&Start::from(argv.to_vec())).await
+    }
+
+    /// The same for a process with its environment, which may log in by
+    /// itself: then its questions are answered while it does, and the time
+    /// for the first answer runs only while none is open.
+    pub async fn start(start: &Start) -> Result<Self, Error> {
+        let (program, args) = start.argv.split_first().ok_or(Error::Closed)?;
+        let mut command = tokio::process::Command::new(program);
+        command
             .args(args)
+            .envs(start.env.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // Signals of the terminal are meant for the program, not for this.
-            .process_group(0)
+            .stderr(Stdio::piped());
+        let mut child = crate::io::apart(&mut command)
             .spawn()
             .map_err(|e| Error::local(&e))?;
+        let login = match (&start.login, child.id()) {
+            (Some((session, stations)), Some(pid)) => Some((
+                session.clone(),
+                crate::askpass::Registered::new(
+                    pid,
+                    crate::askpass::Purpose::Files,
+                    session,
+                    stations.clone(),
+                ),
+            )),
+            _ => None,
+        };
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -102,9 +163,20 @@ impl Client {
         };
         let max_packet = config.max_packet_len;
         let mut raw = RawSftpSession::new_with_config(tokio::io::join(stdout, stdin), config);
-        let version = match tokio::time::timeout(START_TIME, raw.init()).await {
-            Ok(Ok(version)) => version,
-            Ok(Err(_)) => {
+        // A login of its own takes as long as the user needs for its questions;
+        // `first_answer` keeps the time instead.
+        if login.is_some() {
+            raw.set_timeout(LOGIN_SECONDS);
+        }
+        let version = match first_answer(raw.init(), login.as_ref().map(|(_, l)| l)).await {
+            Answer::Cancelled => {
+                let name = login.map(|(session, _)| session).unwrap_or_default();
+                return Err(Error::Local(
+                    gettext("The login to {name} was cancelled.").replace("{name}", &name),
+                ));
+            }
+            Answer::Given(Ok(version)) => version,
+            Answer::Given(Err(_)) => {
                 // The process has ended, so what it said is complete.
                 let said = tokio::time::timeout(Duration::from_secs(2), complaint).await;
                 let text = said.ok().and_then(Result::ok).unwrap_or_default();
@@ -113,8 +185,10 @@ impl Client {
                     text => Error::Process(remote::display(text)),
                 });
             }
-            Err(_) => return Err(Error::Timeout),
+            Answer::Late => return Err(Error::Timeout),
         };
+        drop(login);
+        raw.set_timeout(ANSWER_SECONDS);
         let posix_rename = version
             .extensions
             .get("posix-rename@openssh.com")
@@ -435,7 +509,9 @@ impl WriteAt for Handle {
     }
 }
 
-#[cfg(test)]
+// Their servers, files and signals are those of Unix; on Windows they run
+// once the parts they test are there (docs/PORTING.md).
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, symlink};

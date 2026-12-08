@@ -4419,7 +4419,292 @@ Each entry: decision, alternatives, reason.
     - Opened and edited by the first name. Such a block names more than
       one host and could already only be read in the dialog (decision 291).
 
-## GitHub issues 7 to 14 (2026-12-08)
+## Windows port, stage 1 (2026-12-08, branch windows-port, without the user)
+
+317. **Windows: its own OpenSSH, no shared connections, no russh.**
+     The user's decision of 2026-12-07 on PORTING 11.4: option 1. Every tab,
+     file browser and tunnel logs in by itself. `OpenSsh::sharing` says why;
+     `ssh::prepare` then gives no control directory, and every command
+     carries `ControlMaster=no` and `ControlPath=none`, which OpenSSH for
+     Windows 9.5 accepts (checked with `ssh -G`). Alternatives: russh on
+     Windows only, or waiting for multiplexing upstream. Reason: no second
+     SSH implementation, the same configuration and host keys as the user's
+     own ssh.
+318. **The Windows build runs on the Windows machine itself.** rustup with
+     exactly 1.85.1-x86_64-pc-windows-gnu, MSYS2 UCRT64 for GTK 4,
+     libadwaita, FreeRDP 3, libvncclient and gcc. MINGW64 has no GTK 4
+     packages any more. Alternatives: cross builds from Debian, MSVC.
+     Reason: the user's wish to test there directly; GNU fits the
+     pkg-config build of the shim.
+319. **Paths on Windows.** Configuration in APPDATA (roaming, it follows the
+     user in a domain), state in LOCALAPPDATA, cache in the temporary
+     folder of the user, no runtime folder; translations and documentation
+     next to the program (`..\share`). The XDG variables win, for tests.
+     Alternative: glib's folders, whose cache is the one of the Internet
+     Explorer.
+320. **Stage 1 has placeholders, said where they are.** Terminal (a text
+     view; starting a program fails with a message), telnet and serial
+     lines, passwords (nothing is stored, the user is asked each time),
+     RDP and VNC workers (types without values) and the askpass socket.
+     Ctrl+C and SIGTERM do not exist for a Windows program with a window;
+     `watch_end_signals` does nothing there.
+321. **Unix calls of the app go through two places.** `lotse_core::files`
+     (new: `set_access_at`, `create_private_dirs`, `reclaim_dir`,
+     `no_follow`) and the platform (`process_gone`, `CREATE_NO_WINDOW`).
+     `io::apart` starts helpers in a process group of their own on Unix and
+     without a console window on Windows. The random tail of a hidden file
+     next to an upload comes from `RandomState` on all systems instead of
+     getrandom. Local paths of the file browser are UTF-8 with forward
+     slashes on Windows, without the `\?\` prefix.
+322. **Tests that need Unix run on Unix only, for now.** The tests of the
+     window, the browsers, transfers, FTP and the terminal log use Unix
+     servers, modes, links and signals. On Windows a test build allows dead
+     code for their helpers (src/main.rs). 189 tests of the core and 48 of
+     the app run on Windows.
+323. **windows-sys 0.61, only for Windows.** The version that tokio and
+     others pull in there already; no new crate in Cargo.lock.
+
+
+## Windows port, stage 2: the terminal (2026-12-08, without the user)
+
+324. **The terminal on Windows: alacritty_terminal 0.26 and a widget of
+     Lotse's own.** alacritty_terminal (Apache-2.0, builds with 1.85, no
+     default features) brings the terminal state, the parser and ConPTY;
+     a `gtk::Widget` subclass draws the cells with Pango into the snapshot
+     of GTK, runs of plain characters with the same look in one layout, so
+     that no new crate (pangocairo) is needed. Keys as xterm sends them
+     (`windows/keys.rs`), text through the input method of GTK, AltGr as
+     text. Mouse: selection by click, double and triple click, reports to
+     programs in SGR or the old encoding, the wheel scrolls or sends arrows
+     on the screen of full-screen programs. OSC 52 is off. alacritty does
+     not pass on OSC 7: `directory()` gives nothing on Windows, Follow
+     Folder works with the sync button only. Alternatives: VTE (does not
+     run on Windows), wezterm-term (not on crates.io), a terminal of our
+     own (much more code). New in Cargo.lock: alacritty_terminal and what
+     it needs (vte 0.15, polling, piper, miow, windows-sys 0.59). For the
+     Debian package it is a Windows-only dependency: `cargo vendor` must
+     leave it out or keep it unused; checked before the next release.
+325. **Rows keep their numbers on Windows.** alacritty_terminal drops the
+     oldest rows of its history without counting them. Lotse lets it hold
+     10,000 rows more than it keeps and cuts the history back to 10,000 after
+     every output, counting what it cut (`windows/output.rs`). A recording
+     of the output notes missing output when the room ran out or the
+     history was cleared, and goes on from the cursor.
+326. **A process starts once the widget has its size.** ConPTY draws the
+     screen anew for the old size when the size changes right after the
+     start, and the first lines got lost (only ">" of the prompt was left).
+     `spawn` waits for the first allocation and starts the process on the
+     next idle turn, not while GTK lays out the widgets.
+327. **Ending a process on Windows.** `end_process` ends the process
+     through a copy of its handle (never another process with the same
+     number); programs that it started in the same console end when the
+     console closes with it. A closed tab sends Shutdown to the thread of
+     the console and ends the process.
+328. **UI tests: no penalties of the test sshd.** OpenSSH 10 refuses an
+     address for a while after many connections that ended before they
+     logged in; the SFTP test after the screenshot tests failed in every
+     full run and never alone. The password server had `PerSourcePenalties
+     no` already; the main server and the chain have it now too.
+329. **Telnet and serial lines on Windows.** The helper of Lotse runs in
+     the console of ConPTY as on Linux (`lotse --telnet`, `lotse --serial`,
+     `windows/line.rs`). The console reads raw with VT input and UTF-8 code
+     pages; output goes out with WriteFile, because the standard output of
+     Rust refuses bytes that are no UTF-8. The line mode of the console did
+     not work under ConPTY (the line came twice and ended with "\r\0"), so
+     until the server echoes, Lotse edits the line itself: shown at once,
+     Backspace removes a whole character, Enter sends the line with "\n".
+     Serial ports are `COM1` to `COM256`, opened as `\\.\COMn` with the
+     settings in a DCB and a read timeout of 50 ms. The core accepts these
+     names as devices next to absolute paths (`Serial::port_number`), the
+     dialog shows "COM3" as the example on Windows. Tested with a telnet
+     test server on 127.0.0.1; a serial port was not at hand, the DCB is
+     checked by a unit test only.
+330. **CI builds the whole program on Windows.** The job takes MSYS2
+     UCRT64 (msys2/setup-msys2, the packages of the Windows machine) and
+     rustup with exactly 1.85.1-x86_64-pc-windows-gnu, then fmt, clippy,
+     build and the tests, as on Linux. It has not run on GitHub yet and
+     stays `continue-on-error` until it has passed once. The same steps ran
+     here in a login shell of MSYS2 without the variables of
+     windows-env.ps1.
+
+
+## Windows port, stage 3: files and questions (2026-12-08, without the user)
+
+331. **askpass on Windows over a named pipe.** `\\.\pipe\lotse-askpass-PID-
+     RANDOM`, made as the first instance (nobody can have made it before),
+     without clients of other computers. A pipe has no end of one direction,
+     so request and answer carry their length first (4 bytes, little
+     endian). The process at the other end (GetNamedPipeClientProcessId)
+     must descend from a registered ssh; parents come from a snapshot of
+     the processes and count only if they started before the child
+     (Windows keeps numbers of parents that ended). The helper cannot read
+     the arguments of ssh there; the station follows from how many steps
+     up the login is (the ssh of a jump host is started by the one of the
+     station after it). OpenSSH for Windows 9.5 starts SSH_ASKPASS with
+     SSH_ASKPASS_REQUIRE=force: tested with the passphrase of a key and an
+     unknown host key.
+332. **The files of a tab log in by themselves on Windows.** Without
+     shared connections the browser starts `ssh <the options of the tab>
+     -T -s -- host sftp` (`ssh::sftp_login_command`) with the askpass of
+     Lotse, registered for the dialog ("Login for the Files"). An SFTP tab
+     there shows its files at once and starts no login terminal. While it
+     logs in, the time for the first answer runs only while no question is
+     open (as for tunnels); russh-sftp's own limit of a request is an hour
+     for that first answer. Tested: an SFTP tab with a passphrase answered
+     after 45 s, and an unknown host key answered no. Not tested: the files
+     in the sidebar of an SSH tab (the same code, opened by a click) and
+     transfers (they need the mouse).
+333. **Dialogs: the answer before closed.** libadwaita 1.10 (MSYS2) closes
+     an AdwAlertDialog before it emits the response; whatever `closed`
+     dropped or decided at once was gone or wrong when the answer came
+     (Enter in the askpass dialog counted as cancel). The askpass dialog,
+     the dialog for new keys and the one of MultiExec now let `closed` act
+     on the next idle turn. Linux (1.7) is not affected either way.
+334. **Tunnels on Windows: an ssh for each.** Without shared connections a
+     saved tunnel that the overview starts (or that starts with Lotse) runs
+     in `ssh -N -o ExitOnForwardFailure=yes -o LogLevel=VERBOSE <flag>
+     <spec> -- session` of its own, with the askpass of Lotse. It counts as
+     running once ssh says "Authenticated to" and has not ended a second
+     later (a forwarding it cannot make ends it). `forwards` knows it by a
+     name instead of a control path (`lotse-tunnel:PID`); stopping it ends
+     its ssh, and an ssh that ends by itself marks the tunnel as ended.
+     Tested: a local tunnel at start-up, asked for the passphrase, carried
+     the banner of the server. Not there yet on Windows: tunnels that start
+     with every connection of a session, and tunnels of the tab dialog
+     (both need a shared connection), gateways for RDP and VNC.
+335. **What Lotse starts on Windows ends with it.** Lotse puts itself into
+     a job object that ends its processes when it closes
+     (KILL_ON_JOB_CLOSE, BREAKAWAY_OK for programs that ask to leave).
+     Without it the ssh of a tunnel ran on after Lotse was ended from
+     outside. Tested by ending Lotse with Stop-Process.
+336. **UI test: the session dialog is waited for.** The first UI test of a
+     run measured the dialog after a fixed 100 ms and found it without a
+     width while the machine was busy; it now waits until it is laid out.
+
+## Windows port, stage 4: RDP and VNC
+
+337. **The transport of workers on Windows.** `Handle` is a section of the
+     paging file (`CreateFileMappingW`); it cannot shrink, so a view never
+     loses pages. A view is refused if a file backs it or if not all of its
+     pages are committed, so a section from the worker cannot make the main
+     process wait or fault. `Channel` is a named pipe in message mode with
+     a random name, one instance, `FILE_FLAG_FIRST_PIPE_INSTANCE`, no remote
+     clients and a check that the client is this process before the worker
+     gets its end as input (no DACL of its own: nobody else can connect to
+     the one instance). Reads and writes are overlapped: one read always
+     runs, and its manual-reset event is the `WaitHandle` that the shim
+     waits for and GLib polls (a small GSource of our own, glib-rs has none
+     for handles); one write may run, and while it runs `send` says
+     WouldBlock. Handles travel as numbers; the main process holds the
+     process handle of the worker and moves them both ways (into it, and out
+     of it with `DUPLICATE_CLOSE_SOURCE` and only the rights of a section),
+     so a worker needs no handle of the main process. A worker that ends
+     waits up to 5 s for its last message to be taken. `Worker` is a handle
+     of the process with a GLib child watch; the job of Lotse (335) ends it
+     with the main process; `kill` ends it with STATUS_CONTROL_C_EXIT, and
+     every code 0xC... counts as a crash. `enter_worker` turns off error
+     dialogs and Windows Error Reporting, which would take the memory with
+     the password along, takes the pipe from the input and puts NUL there.
+     Tests: the Linux ones, plus a real worker process (the test program
+     started again) that gets a section and answers with one of its own.
+338. **RDP on Windows: sockets and keys.** FreeRDP leaves the start of
+     Windows sockets to its clients; without `WSAStartup` every name failed
+     to resolve ("The DNS host name was not found", also for 127.0.0.1).
+     The shim does it in FreeRDP's GlobalInit, on Windows only
+     (libvncclient does it itself). Keys go to the worker as XKB keycodes,
+     the place of the key, as GTK gives them on Linux; GTK on Windows gives
+     the virtual key instead, which follows the layout. The main process
+     turns it into the scancode (MapVirtualKeyW with the layout of GTK's
+     thread; the arrows and other keys that Windows does not mark as
+     extended are marked by their virtual key) and that into the XKB
+     keycode of the same place. Shift, Ctrl and Alt without a side are the
+     right one if it is down, and the release takes the side of the press.
+     Tested with FreeRDP's shadow server in WSL (NLA, a SAM file of a test
+     user): certificate dialog, login, picture in the size of the tab,
+     letters and digits typed into a terminal there, the worker ended with
+     Lotse. VNC was tested the same way with TigerVNC: login, pictures,
+     changes, keys up to AltGr and an umlaut, which reached the server.
+339. **Passwords on Windows: the Credential Manager.** Passwords of RDP,
+     VNC and FTP are generic credentials of this machine (they do not roam
+     with the profile), through windows-sys (Win32_Security_Credentials),
+     no crate of its own. The target name stands for the attributes of the
+     Secret Service: `lotse/<service>/<host>:<port>/<domain>\<user>`, the
+     host in lower case and `%`, `/`, `\`, `:` in the parts escaped, so that
+     no two accounts share one. The password is the blob, in UTF-8, wiped
+     after reading; one longer than a worker takes counts as none. Tested:
+     a unit test that stores and finds under names of its own
+     (`lotse-test/...`) and removes them, and a VNC login with "Save in the
+     keyring" that the next start of Lotse used without asking.
+340. **RDP and VNC through an SSH gateway without shared connections.**
+     The forwarding of a gateway (254) is asked of the shared
+     connection; Windows has none (317). There the login terminal of the
+     gateway forwards by itself: `ssh -N -o ExitOnForwardFailure=yes
+     -L 127.0.0.1:<free port>:<host>:<port> <gateway>`, with the jump hosts
+     of the session as on Linux. ssh opens the port only after the login,
+     so Lotse tries every 250 ms whether it takes connections; from the
+     second try on the terminal is shown and has the focus (also when it is
+     not yet on screen: then once it is mapped), so that a password, a
+     passphrase or a host key can be answered there. The forwarding goes
+     with that ssh: when the login ends, the link forgets the port, and the
+     next attempt logs in again. Where the shared connection is possible,
+     nothing changes. Tested on Windows: VNC through a test sshd in WSL
+     with a key that has a passphrase, typed into the login terminal; the
+     desktop came in the tab with "Through lotsetest".
+
+## Windows port, stage 5: packaging
+
+341. **Lotse is a program of the Windows subsystem; telnet and serial get a
+     console program of their own.** As a console program, Lotse opened a
+     console window next to its own when started from the Start menu or
+     Explorer. As a program of the Windows subsystem it does not, but such a
+     program gets no console under a pseudo console either: the telnet tab
+     ended at once. AllocConsole opens a new, visible console instead of
+     the pseudo console (tried). So a small console program, `lotse-line`
+     (line/, a workspace member that is not a default member: Linux and
+     Debian never build it; its only dependency is windows-sys), runs in the
+     terminal of the tab and starts the `lotse.exe` next to it with the same
+     arguments; Lotse takes over the console of that parent
+     (`AttachConsole(ATTACH_PARENT_PROCESS)`, then CONIN$/CONOUT$ as the
+     standard handles). It ignores Ctrl+C, which Lotse inherits until it
+     sets the modes of the console. Without `lotse-line` next to it, Lotse
+     starts itself as before. The other programs that Lotse starts as
+     itself need no console: the RDP worker has its pipe, the askpass
+     helpers have the pipes of ssh. ping, `ssh -G` and ssh-keygen are
+     started without a console window, as ssh already was. Tested on
+     Windows with the GUI build: a telnet tab (output, typed text, the end
+     of the line, closing a running tab ends both processes), an RDP login
+     with the worker, a tunnel whose passphrase the askpass helper asked.
+     Not shown any more: the output of `lotse --help` in a console.
+342. **The Windows bundle: a folder from MSYS2, a zip, an MSIX.**
+     `scripts/windows-bundle.ps1` lays out the layout of a prefix (`bin`,
+     `lib`, `share`), because GTK, GLib and Lotse (`installed()` in the
+     paths of Windows) find their data next to the folder of their DLL or
+     program. The DLLs are those that `ldd` of MSYS2 lists for both
+     programs and the image loaders, nothing else of the prefix; the
+     settings schemas only those of GTK (its file chooser reads them); the
+     icons Adwaita and the hicolor folder with the icon of Lotse. The
+     licenses of the MSYS2 packages and a list of their versions go along,
+     for the sources that the GPL and LGPL ask for. The script removes
+     nothing: it stops if its output exists. The MSIX is laid out from the
+     same folder with a manifest template (`packaging/windows/`), packed by
+     makeappx and left unsigned for the Store; the Windows SDK is not
+     installed on the machine of the port, so that part is not tested.
+     Two files that ldd does not see go along: `gdbus.exe`, which GLib
+     starts as the session bus of Windows (without it a second start of
+     Lotse opens a second Lotse instead of handing its arguments to the
+     first, and GLib warns), and the providers of OpenSSL in
+     `lib\ossl-modules` (MSYS2 looks for them next to its prefix; without
+     the legacy provider FreeRDP logged that MD4 failed, though NLA still
+     worked with its own MD4).
+     Tested: the zip is 82 MB with 121 DLLs; the bundled Lotse started with
+     a PATH of Windows only (no MSYS2) loaded none of its modules from
+     MSYS2 (also not the RDP worker), found its German translation, ran a
+     telnet tab through `lotse-line`, logged in over RDP with NLA without
+     a message on stderr, and a second start with `--connect` opened its
+     tab in the first window; gdbus showed no window. A setup program (NSIS
+     or Inno Setup) and an icon in the `.exe` are not there yet.
+
+## GitHub issues 7 to 15 (2026-12-08)
 
 The numbers go on after those of the Windows port (317 to 342, branch
 windows-port), so that both branches can be merged without two decisions

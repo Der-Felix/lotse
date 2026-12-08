@@ -8,7 +8,9 @@ A tunnel leads a port through an SSH session: a port of this computer to a
 host behind the server, a port of the server to a host on this side, or a
 SOCKS proxy for the browser. Tunnels are kept for an SSH session and run
 without a terminal tab, over the shared connection of their session. They
-end with Lotse.
+end with Lotse. Windows shares no connections: there each tunnel logs in by
+itself, and Lotse asks in a dialog what ssh asks (a password or a
+passphrase).
 
 **Tunneling** in the toolbar opens the overview of all saved tunnels: one
 row each with a dot for its state (green running, blue starting, grey
