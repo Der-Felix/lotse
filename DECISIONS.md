@@ -4914,3 +4914,13 @@ of one number.
     - A UI test measures the middle of the label, the "i" and the first
       field of each shown list of stations; they may differ by 2 px (the
       "i" is 26 px high, a field 28 px).
+
+357. **debian/copyright with the crates of the Windows port (release 1.5.0).**
+    - `release.sh -B` stopped at `cursor-icon` 1.2.0 (through
+      alacritty_terminal): "MIT OR Apache-2.0 OR Zlib", and
+      `scripts/vendor-finish.py` knew no Zlib. It now maps Zlib to the
+      DEP-5 name Zlib and takes its text from the crate's licence file,
+      from "This software is provided 'as-is'" on.
+    - `scripts/vendor.sh` wrote debian/copyright anew: the 25 crates that
+      came with the Windows port are used by no Linux target, so they are
+      reduced to their manifest, and listed with their licences.

@@ -39,7 +39,7 @@ NAMES = {
     "Unicode-3.0": "Unicode-3.0",
     "Apache-2.0 WITH LLVM-exception": "Apache-2.0 with LLVM exception",
     "ISC": "ISC", "BSD-3-Clause": "BSD-3-clause",
-    "CDLA-Permissive-2.0": "CDLA-Permissive-2.0",
+    "CDLA-Permissive-2.0": "CDLA-Permissive-2.0", "Zlib": "Zlib",
 }
 COMMON = {
     "Apache-2.0": "Apache License, Version 2.0", "CC0-1.0": "CC0 1.0 Universal licence",
@@ -202,6 +202,9 @@ def main():
             if "BSD-3-Clause" in p["license"] and "Redistribution and use in source" in text:
                 body = text[text.index("Redistribution and use in source"):]
                 texts.setdefault("BSD-3-clause", {}).setdefault(normal(body), (directory.name, body))
+            if "Zlib" in p["license"] and "This software is provided 'as-is'" in text:
+                body = text[text.index("This software is provided 'as-is'"):]
+                texts.setdefault("Zlib", {}).setdefault(normal(body), (directory.name, body))
             if "CDLA-Permissive-2.0" in p["license"] and "Data License Agreement - Permissive" in text:
                 texts.setdefault("CDLA-Permissive-2.0", {}).setdefault(normal(text), (directory.name, text))
             m = re.search(r"--- LLVM Exceptions to the Apache 2.0 License ----(.*)", text, re.S)
