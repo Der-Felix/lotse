@@ -4419,3 +4419,48 @@ Each entry: decision, alternatives, reason.
     - Opened and edited by the first name. Such a block names more than
       one host and could already only be read in the dialog (decision 291).
 
+
+## Windows port, stage 1 (2026-12-08, branch windows-port, without the user)
+
+317. **Windows: its own OpenSSH, no shared connections, no russh.**
+     The user's decision of 2026-12-07 on PORTING 11.4: option 1. Every tab,
+     file browser and tunnel logs in by itself. `OpenSsh::sharing` says why;
+     `ssh::prepare` then gives no control directory, and every command
+     carries `ControlMaster=no` and `ControlPath=none`, which OpenSSH for
+     Windows 9.5 accepts (checked with `ssh -G`). Alternatives: russh on
+     Windows only, or waiting for multiplexing upstream. Reason: no second
+     SSH implementation, the same configuration and host keys as the user's
+     own ssh.
+318. **The Windows build runs on the Windows machine itself.** rustup with
+     exactly 1.85.1-x86_64-pc-windows-gnu, MSYS2 UCRT64 for GTK 4,
+     libadwaita, FreeRDP 3, libvncclient and gcc. MINGW64 has no GTK 4
+     packages any more. Alternatives: cross builds from Debian, MSVC.
+     Reason: the user's wish to test there directly; GNU fits the
+     pkg-config build of the shim.
+319. **Paths on Windows.** Configuration in APPDATA (roaming, it follows the
+     user in a domain), state in LOCALAPPDATA, cache in the temporary
+     folder of the user, no runtime folder; translations and documentation
+     next to the program (`..\share`). The XDG variables win, for tests.
+     Alternative: glib's folders, whose cache is the one of the Internet
+     Explorer.
+320. **Stage 1 has placeholders, said where they are.** Terminal (a text
+     view; starting a program fails with a message), telnet and serial
+     lines, passwords (nothing is stored, the user is asked each time),
+     RDP and VNC workers (types without values) and the askpass socket.
+     Ctrl+C and SIGTERM do not exist for a Windows program with a window;
+     `watch_end_signals` does nothing there.
+321. **Unix calls of the app go through two places.** `lotse_core::files`
+     (new: `set_access_at`, `create_private_dirs`, `reclaim_dir`,
+     `no_follow`) and the platform (`process_gone`, `CREATE_NO_WINDOW`).
+     `io::apart` starts helpers in a process group of their own on Unix and
+     without a console window on Windows. The random tail of a hidden file
+     next to an upload comes from `RandomState` on all systems instead of
+     getrandom. Local paths of the file browser are UTF-8 with forward
+     slashes on Windows, without the `\?\` prefix.
+322. **Tests that need Unix run on Unix only, for now.** The tests of the
+     window, the browsers, transfers, FTP and the terminal log use Unix
+     servers, modes, links and signals. On Windows a test build allows dead
+     code for their helpers (src/main.rs). 189 tests of the core and 48 of
+     the app run on Windows.
+323. **windows-sys 0.61, only for Windows.** The version that tokio and
+     others pull in there already; no new crate in Cargo.lock.

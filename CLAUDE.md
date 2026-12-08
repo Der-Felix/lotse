@@ -25,6 +25,11 @@ kein Zero-Copy/DMA-BUF (erst wenn eine Messung es rechtfertigt).
 - Debian 13 (trixie), GNOME unter Wayland, auf der Dev-VM
 - Rust NUR aus Debian: rustc/cargo 1.85.1. Kein rustup, kein nightly.
   Ausnahme: rustup ist in der CI fuer macOS und Windows erlaubt, nur dort (kein nightly).
+  Ausnahme Windows-Port: auf dem Windows-Rechner des Nutzers rustup mit genau
+  1.85.1-x86_64-pc-windows-gnu und MSYS2 UCRT64 (GTK, libadwaita, FreeRDP,
+  libvncclient, gcc); Umgebung aus ~/.cache/lotse-nightly/windows-env.ps1.
+- Verteilung: Windows ueber den Microsoft Store (MSIX) und als .exe auf GitHub;
+  macOS spaeter ueber den App Store und als .dmg auf GitHub.
   Die CI ist auf Rust 1.85 festgelegt.
 - GTK 4.18.6, libadwaita 1.7.6, VTE 0.80.1 (GTK4), FreeRDP 3.15.0, libsecret 0.21.7
 - RDP-Testziel: ein Windows-RDS-Server mit NLA im eigenen Netz (hier 192.0.2.10 Port 3389 genannt)
@@ -43,8 +48,11 @@ drei Systemen gelten unveraendert: die Regeln zu ~/.ssh/config, "GTK-Main-Thread
 blockiert nie auf I/O", je RDP-Verbindung ein eigener Worker-Prozess, Secrets nur im
 Passwortspeicher des Systems und nie im Klartext, RDP-Zertifikate per TOFU,
 Konfiguration nur in Plaintext (TOML), die Regel fuer Aenderungen auf dem Server (siehe SFTP).
-"KEIN russh" gilt fuer Linux und macOS. Fuer Windows ist es offen, weil dort
-ControlMaster fehlt; das entscheidet der Nutzer vor dem Windows-Port.
+"KEIN russh" gilt auf allen drei Systemen. Windows nimmt sein eigenes OpenSSH
+ohne ControlMaster: Tab, SFTP-Browser und Tunnel melden sich dort je fuer sich
+an (beschlossen 2026-12-07, DECISIONS 317). Eigenes Terminal auf Windows mit
+ConPTY und alacritty_terminal; neue Abhaengigkeiten nur fuer Windows:
+alacritty_terminal, windows-sys.
 - GUI: GTK4 + minimal libadwaita (AdwTabView, Dark-Mode), kompaktes CSS.
   Layout: linke Seitenleiste (Session-Baum / SFTP-Browser umschaltbar),
   Quick-Connect-Leiste oben, Tabs, Split-Views per GtkPaned.

@@ -355,8 +355,13 @@ there is no C file for them. [PLAN] `vte4` is a dependency for Linux only
 
 ### 11.4 The open question for Windows: ssh without ControlMaster
 
-[PLAN] This is the user's decision, to be made before the Windows port
-(CLAUDE.md: "No russh" holds for Linux and macOS and is open for Windows).
+[DECIDED 2026-12-07] Option 1: OpenSSH only, each part logs in by itself
+(DECISIONS 317). OpenSSH for Windows 9.5 accepts `ControlMaster=no` and
+`ControlPath=none`. Stage 1 of the port is on the branch windows-port: the
+app builds and shows its window; terminal, SFTP, tunnels, RDP and VNC follow
+in stages 2 to 4, the Credential Manager and the MSIX package in stage 5.
+
+The question as it stood before:
 
 Without a shared connection, three features have nothing to run on: the SFTP
 browser, tunnels added to a running session, and the dot that asks the
