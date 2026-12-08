@@ -12,7 +12,6 @@
 use crate::gateway::Gateway;
 use crate::i18n::gettext;
 use crate::import::{Candidate, Folder, Parsed};
-use crate::ssh::Target;
 use crate::store::{Kind, NewSession};
 
 /// Divides several jump hosts in one field.
@@ -233,6 +232,16 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
         let text = gettext("Renamed from \"{name}\": SSH names are one word.");
         candidate.notes.push(text.replace("{name}", name));
     }
+    // A command that ssh would not take costs only the command.
+    if session.problem() == Some(crate::store::Field::Command) {
+        let said =
+            gettext("Runs at the start: {command}").replace("{command}", &session.ssh.command);
+        candidate.notes.retain(|note| *note != said);
+        session.ssh.command.clear();
+        candidate.notes.push(gettext(
+            "The command at the start was left out: ssh would not take it.",
+        ));
+    }
     if session.problem().is_some() {
         let text = gettext("The value of \"{field}\" cannot be used.");
         let field = crate::import::field_name(session.problem());
@@ -277,8 +286,10 @@ fn jumps(hosts: &str, ports: &str, users: &str) -> Result<String, String> {
         if !port.is_empty() {
             station += &format!(":{port}");
         }
-        // The same rules as for any target of ssh.
-        Target::parse(&station).map_err(|_| gettext("A jump host cannot be used."))?;
+        // The same rules as for any station of ssh.
+        if !crate::chain::station_ok(&station) {
+            return Err(gettext("A jump host cannot be used."));
+        }
         stations.push(station);
     }
     Ok(stations.join(","))
@@ -1421,6 +1432,55 @@ mod tests {
             let parsed = parse(line.as_bytes());
             assert!(parsed.sessions.is_empty(), "{before}");
         }
+    }
+
+    /// Users of a domain on jump hosts, gateways and SSH sessions, and a
+    /// command that ssh would not take (GitHub issue 1).
+    #[test]
+    fn users_of_a_domain_are_imported() {
+        let ssh = |name: &str, user: &str, command: &str, users: &str| {
+            format!(
+                "{name}= #109#0%srv.example.org%22%{user}%%-1%-1%{command}%jump.example.org%22%{users}%0%-1%0%%%-1#MobaFont#0# #-1"
+            )
+        };
+        let rdp = |users: &str| {
+            format!(
+                "desk=;  logout#91#4%desk.example.org%3389%me@corp.example%0%0%0%0%-1%0%0%-1%%j1.example.org__PIPE__j2.example.org%22__PIPE__22%{users}%0%0%__PIPE__%-1#MobaFont#0# #-1"
+            )
+        };
+        let text = [
+            "[Bookmarks]".to_owned(),
+            "SubRep=".to_owned(),
+            ssh("upn", "me@corp.example", "", "jumper@corp.example"),
+            ssh("domain", "CORP\\me", "", "CORP\\jumper"),
+            ssh("quote", "me", "echo \"a", ""),
+            rdp("jumper@corp.example__PIPE__CORP\\jumper"),
+        ]
+        .join("\r\n");
+        let parsed = parse(text.as_bytes());
+        assert!(parsed.skipped.is_empty(), "{:?}", parsed.skipped);
+        let s = &by_name(&parsed, "upn").session;
+        assert_eq!(s.user, "me@corp.example");
+        assert_eq!(s.ssh.jump, "jumper@corp.example@jump.example.org:22");
+        let s = &by_name(&parsed, "domain").session;
+        assert_eq!(s.user, "CORP\\me");
+        assert_eq!(s.ssh.jump, "CORP\\jumper@jump.example.org:22");
+        let quote = by_name(&parsed, "quote");
+        assert_eq!(quote.session.ssh.command, "");
+        // Its jump host is named, the command only as left out.
+        assert_eq!(quote.notes.len(), 2, "{:?}", quote.notes);
+        assert!(quote.notes[1].contains("left out"), "{:?}", quote.notes);
+        assert!(!quote.notes.iter().any(|n| n.contains("echo")));
+        assert_eq!(
+            by_name(&parsed, "desk").session.gateway,
+            [
+                "jumper@corp.example@j1.example.org:22",
+                "CORP\\jumper@j2.example.org:22"
+            ]
+        );
+        // Still no user that could reach a shell.
+        let text = format!("[Bookmarks]\r\n{}", ssh("x", "me", "", "a$(id)"));
+        assert_eq!(parse(text.as_bytes()).sessions.len(), 0);
     }
 
     #[test]

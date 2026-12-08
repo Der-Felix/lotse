@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-08 11:27+0100\n"
+"POT-Creation-Date: 2026-12-08 11:59+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -28,28 +28,28 @@ msgstr "der Server {name}"
 msgid "jump host {number} of {count} ({name})"
 msgstr "Sprunghost {number} von {count} ({name})"
 
-#: core/src/chain.rs:175
+#: core/src/chain.rs:184
 msgid "Station {number}"
 msgstr "Station {number}"
 
-#: core/src/chain.rs:179 src/tunnel_editor.rs:435
+#: core/src/chain.rs:188 src/tunnel_editor.rs:435
 msgid "Then"
 msgstr "Danach"
 
-#: core/src/chain.rs:180
+#: core/src/chain.rs:189
 msgid "Lotse: way through SSH"
 msgstr "Lotse: Weg über SSH"
 
-#: core/src/chain.rs:269
+#: core/src/chain.rs:278
 msgid "station {number} of {count} ({name})"
 msgstr "Station {number} von {count} ({name})"
 
-#: core/src/chain.rs:280
+#: core/src/chain.rs:289
 msgid "The way through SSH broke at {station}: it cannot be reached."
 msgstr ""
 "Der Weg über SSH ist bei {station} abgebrochen: Diese ist nicht erreichbar."
 
-#: core/src/chain.rs:283
+#: core/src/chain.rs:292
 msgid ""
 "The way through SSH broke at {station}: it is neither an SSH session nor a "
 "host that can be found."
@@ -57,13 +57,13 @@ msgstr ""
 "Der Weg über SSH ist bei {station} abgebrochen: Diese ist weder eine SSH-"
 "Sitzung noch ein auffindbarer Host."
 
-#: core/src/chain.rs:286
+#: core/src/chain.rs:295
 msgid "The way through SSH broke at {station}: it refused the login."
 msgstr ""
 "Der Weg über SSH ist bei {station} abgebrochen: Diese hat die Anmeldung "
 "abgelehnt."
 
-#: core/src/chain.rs:289
+#: core/src/chain.rs:298
 msgid ""
 "The way through SSH broke at {station}: its host key is not the one that is "
 "known."
@@ -71,19 +71,19 @@ msgstr ""
 "Der Weg über SSH ist bei {station} abgebrochen: Der Hostschlüssel dieser "
 "Station ist nicht der bekannte."
 
-#: core/src/chain.rs:292
+#: core/src/chain.rs:301
 msgid "The way through SSH broke at {station}: it cannot reach {next}."
 msgstr ""
 "Der Weg über SSH ist bei {station} abgebrochen: Diese erreicht {next} nicht."
 
-#: core/src/chain.rs:295
+#: core/src/chain.rs:304
 msgid ""
 "The way through SSH broke at {station}: it cannot reach {next} ({reason})."
 msgstr ""
 "Der Weg über SSH ist bei {station} abgebrochen: Diese erreicht {next} nicht "
 "({reason})."
 
-#: core/src/chain.rs:308
+#: core/src/chain.rs:317
 msgid ""
 "The way through SSH ({way}) broke. Lotse cannot tell at which station, "
 "because {name} logs below INFO (LogLevel)."
@@ -91,7 +91,7 @@ msgstr ""
 "Der Weg über SSH ({way}) ist abgebrochen. Lotse kann nicht sagen, bei "
 "welcher Station, weil {name} unterhalb von INFO protokolliert (LogLevel)."
 
-#: core/src/chain.rs:311
+#: core/src/chain.rs:320
 msgid "The way through SSH ({way}) broke; ssh did not say where."
 msgstr "Der Weg über SSH ({way}) ist abgebrochen; ssh hat nicht gesagt, wo."
 
@@ -124,11 +124,11 @@ msgstr "ihr Link für MobaXterm {what}"
 msgid "no link for MobaXterm: {reason}"
 msgstr "kein Link für MobaXterm: {reason}"
 
-#: core/src/exchange.rs:344 core/src/mobaxterm.rs:832
+#: core/src/exchange.rs:344 core/src/mobaxterm.rs:843
 msgid "without its key file"
 msgstr "ohne ihre Schlüsseldatei"
 
-#: core/src/exchange.rs:347 core/src/mobaxterm.rs:835
+#: core/src/exchange.rs:347 core/src/mobaxterm.rs:846
 msgid "without its ProxyCommand"
 msgstr "ohne ihren ProxyCommand"
 
@@ -161,16 +161,16 @@ msgid "The file is read up to this session; the rest is left out."
 msgstr ""
 "Die Datei wird bis zu dieser Sitzung gelesen; der Rest wird ausgelassen."
 
-#: core/src/exchange.rs:699 core/src/mobaxterm.rs:226
+#: core/src/exchange.rs:699 core/src/mobaxterm.rs:225
 msgid "Sessions of type {type} are not imported."
 msgstr "Sitzungen vom Typ {type} werden nicht importiert."
 
-#: core/src/exchange.rs:744 core/src/mobaxterm.rs:216
+#: core/src/exchange.rs:744 core/src/mobaxterm.rs:215
 msgid "Through the SSH gateway {gateway}"
 msgstr "Über das SSH-Gateway {gateway}"
 
 #: core/src/exchange.rs:783 core/src/exchange.rs:787 core/src/import.rs:294
-#: core/src/mobaxterm.rs:237
+#: core/src/mobaxterm.rs:246
 msgid "The value of \"{field}\" cannot be used."
 msgstr "Der Wert von „{field}“ ist nicht verwendbar."
 
@@ -178,11 +178,11 @@ msgstr "Der Wert von „{field}“ ist nicht verwendbar."
 msgid "Records every tab into {folder}"
 msgstr "Schneidet jeden Tab mit in {folder}"
 
-#: core/src/exchange.rs:808 core/src/mobaxterm.rs:200
+#: core/src/exchange.rs:808 core/src/mobaxterm.rs:199
 msgid "Jump hosts: {count}"
 msgstr "Sprunghosts: {count}"
 
-#: core/src/exchange.rs:811 core/src/mobaxterm.rs:187
+#: core/src/exchange.rs:811 core/src/mobaxterm.rs:186 core/src/mobaxterm.rs:238
 msgid "Runs at the start: {command}"
 msgstr "Führt beim Start aus: {command}"
 
@@ -298,9 +298,9 @@ msgstr "SSH-Gateway"
 msgid "Comment"
 msgstr "Kommentar"
 
-#: core/src/import.rs:256 core/src/manage.rs:475 core/src/store.rs:454
-#: core/src/store.rs:490 core/src/store.rs:550 core/src/store.rs:572
-#: core/src/store.rs:583 core/src/store.rs:607 core/src/store.rs:1314
+#: core/src/import.rs:256 core/src/manage.rs:475 core/src/store.rs:461
+#: core/src/store.rs:497 core/src/store.rs:557 core/src/store.rs:579
+#: core/src/store.rs:590 core/src/store.rs:614 core/src/store.rs:1321
 #: src/import_dialog.rs:521
 msgid "A session of this name exists already."
 msgstr "Eine Sitzung dieses Namens gibt es bereits."
@@ -366,7 +366,7 @@ msgstr ""
 "sessions.toml führt Ordner in einer Form, die Lotse nicht ändern kann; "
 "verwende [[folder]]-Tabellen."
 
-#: core/src/manage.rs:530 core/src/manage.rs:1005 core/src/store.rs:387
+#: core/src/manage.rs:530 core/src/manage.rs:1005 core/src/store.rs:394
 msgid "The input is not valid."
 msgstr "Die Eingabe ist ungültig."
 
@@ -376,7 +376,7 @@ msgid ""
 msgstr ""
 "Neben dem von Hand gesetzten ProxyCommand kann kein Jumphost gesetzt werden."
 
-#: core/src/manage.rs:599 core/src/manage.rs:671 core/src/store.rs:524
+#: core/src/manage.rs:599 core/src/manage.rs:671 core/src/store.rs:531
 msgid "The SSH gateway is not valid."
 msgstr "Das SSH-Gateway ist ungültig."
 
@@ -417,85 +417,89 @@ msgstr "Einen Ordner mit diesem Namen gibt es schon."
 msgid "The folder does not exist."
 msgstr "Den Ordner gibt es nicht."
 
-#: core/src/mobaxterm.rs:59
+#: core/src/mobaxterm.rs:58
 msgid "The file is read up to this line; the rest is left out."
 msgstr "Die Datei wird bis zu dieser Zeile gelesen; der Rest wird ausgelassen."
 
-#: core/src/mobaxterm.rs:82 core/src/mobaxterm.rs:438 core/src/mobaxterm.rs:567
+#: core/src/mobaxterm.rs:81 core/src/mobaxterm.rs:449 core/src/mobaxterm.rs:578
 msgid "The line cannot be read."
 msgstr "Die Zeile ist nicht lesbar."
 
-#: core/src/mobaxterm.rs:89 core/src/mobaxterm.rs:635
+#: core/src/mobaxterm.rs:88 core/src/mobaxterm.rs:646
 msgid "A folder name held \"/\", which became \"-\"."
 msgstr "Ein Ordnername enthielt „/“, daraus wurde „-“."
 
-#: core/src/mobaxterm.rs:145
+#: core/src/mobaxterm.rs:144
 msgid "The session has no name."
 msgstr "Die Sitzung hat keinen Namen."
 
-#: core/src/mobaxterm.rs:150 core/src/mobaxterm.rs:224
+#: core/src/mobaxterm.rs:149 core/src/mobaxterm.rs:223
 msgid "The line is cut off or cannot be read."
 msgstr "Die Zeile ist abgeschnitten oder nicht lesbar."
 
-#: core/src/mobaxterm.rs:157
+#: core/src/mobaxterm.rs:156
 msgid "The host field holds several hosts."
 msgstr "Das Host-Feld enthält mehrere Hosts."
 
-#: core/src/mobaxterm.rs:179
+#: core/src/mobaxterm.rs:178
 msgid "The comment was left out: it is too long or holds control characters."
 msgstr ""
 "Der Kommentar wurde ausgelassen: Er ist zu lang oder enthält Steuerzeichen."
 
-#: core/src/mobaxterm.rs:211 core/src/mobaxterm.rs:214
+#: core/src/mobaxterm.rs:210 core/src/mobaxterm.rs:213
 msgid "The SSH gateway of the session cannot be used."
 msgstr "Das SSH-Gateway der Sitzung ist nicht verwendbar."
 
-#: core/src/mobaxterm.rs:233
+#: core/src/mobaxterm.rs:232
 msgid "Renamed from \"{name}\": SSH names are one word."
 msgstr "Umbenannt von „{name}“: SSH-Namen sind ein Wort."
 
-#: core/src/mobaxterm.rs:264
+#: core/src/mobaxterm.rs:242
+msgid "The command at the start was left out: ssh would not take it."
+msgstr "Der Startbefehl wurde weggelassen: ssh würde ihn nicht annehmen."
+
+#: core/src/mobaxterm.rs:273
 msgid "A jump host has no name."
 msgstr "Ein Sprunghost hat keinen Namen."
 
-#: core/src/mobaxterm.rs:281
+#: core/src/mobaxterm.rs:291
 msgid "A jump host cannot be used."
 msgstr "Ein Sprunghost ist nicht verwendbar."
 
 #
-#: core/src/mobaxterm.rs:523
+#: core/src/mobaxterm.rs:534
 msgid "The link cannot be read."
 msgstr "Der Link ist nicht lesbar."
 
 #
-#: core/src/mobaxterm.rs:603 core/src/mobaxterm.rs:608
+#: core/src/mobaxterm.rs:614 core/src/mobaxterm.rs:619
 msgid "Its folder is not on the page."
 msgstr "Ihr Ordner steht nicht auf der Seite."
 
-#: core/src/mobaxterm.rs:614
+#: core/src/mobaxterm.rs:625
 msgid "Its folders are nested too deeply."
 msgstr "Ihre Ordner sind zu tief verschachtelt."
 
 #
-#: core/src/mobaxterm.rs:675
+#: core/src/mobaxterm.rs:686
 msgid "The page holds no session of MobaXterm."
 msgstr "Die Seite enthält keine Sitzung von MobaXterm."
 
-#: core/src/mobaxterm.rs:729
+#: core/src/mobaxterm.rs:740
 msgid "\"{character}\" cannot be written for MobaXterm (Windows-1252)."
 msgstr "„{character}“ lässt sich für MobaXterm nicht schreiben (Windows-1252)."
 
 #
-#: core/src/mobaxterm.rs:765 core/src/mobaxterm.rs:876
+#: core/src/mobaxterm.rs:776 core/src/mobaxterm.rs:887
 msgid "MobaXterm sessions are written for SSH and RDP only."
 msgstr "Sitzungen für MobaXterm werden nur für SSH und RDP geschrieben."
 
 #
-#: core/src/mobaxterm.rs:779
+#: core/src/mobaxterm.rs:790
 msgid "The name cannot be written for MobaXterm."
 msgstr "Der Name lässt sich für MobaXterm nicht schreiben."
 
-#: core/src/mobaxterm.rs:799
+#: core/src/mobaxterm.rs:810
 msgid ""
 "A value holds %, #, __PIPE__ or a line break, which MobaXterm cannot take."
 msgstr ""
@@ -503,39 +507,39 @@ msgstr ""
 "nicht aufnehmen kann."
 
 #
-#: core/src/mobaxterm.rs:817
+#: core/src/mobaxterm.rs:828
 msgid "A jump host cannot be written for MobaXterm."
 msgstr "Ein Sprunghost lässt sich für MobaXterm nicht schreiben."
 
 #
-#: core/src/mobaxterm.rs:839
+#: core/src/mobaxterm.rs:850
 msgid "without its port forwardings"
 msgstr "ohne ihre Portweiterleitungen"
 
-#: core/src/mobaxterm.rs:843
+#: core/src/mobaxterm.rs:854
 msgid "without X11, agent, compression and keepalive as set here"
 msgstr "ohne X11, Agent, Komprimierung und Keepalive wie hier eingestellt"
 
 #
-#: core/src/mobaxterm.rs:869
+#: core/src/mobaxterm.rs:880
 msgid "Its SSH gateway has more than one station; MobaXterm takes one."
 msgstr "Ihr SSH-Gateway hat mehr als eine Station; MobaXterm nimmt nur eine."
 
-#: core/src/mobaxterm.rs:885
+#: core/src/mobaxterm.rs:896
 msgid "without its terminal look and recording"
 msgstr "ohne Aussehen des Terminals und Aufzeichnung"
 
 #
-#: core/src/mobaxterm.rs:889
+#: core/src/mobaxterm.rs:900
 msgid "The comment cannot be written for MobaXterm."
 msgstr "Der Kommentar lässt sich für MobaXterm nicht schreiben."
 
 #
-#: core/src/mobaxterm.rs:953
+#: core/src/mobaxterm.rs:964
 msgid "Folder \"{folder}\": \"\\\" became \"-\"."
 msgstr "Ordner „{folder}“: Aus „\\“ wurde „-“."
 
-#: core/src/mobaxterm.rs:962
+#: core/src/mobaxterm.rs:973
 msgid ""
 "Folder \"{folder}\": characters that Windows-1252 cannot write became \"-\"."
 msgstr ""
@@ -748,7 +752,7 @@ msgstr "nicht unterstützter Include-Pfad {path}"
 msgid "too many files to search for Include"
 msgstr "zu viele Dateien für Include zu durchsuchen"
 
-#: core/src/ssh_config.rs:314 core/src/store.rs:765
+#: core/src/ssh_config.rs:314 core/src/store.rs:772
 msgid "not a regular file"
 msgstr "keine gewöhnliche Datei"
 
@@ -878,24 +882,24 @@ msgstr ""
 "Die Datei dieser Sitzung wurde so geändert, dass Lotse sie nicht bearbeiten "
 "kann."
 
-#: core/src/store.rs:586 core/src/store.rs:694
+#: core/src/store.rs:593 core/src/store.rs:701
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr "~/.ssh/config konnte nicht erweitert werden: {reason}"
 
-#: core/src/store.rs:615 src/import_dialog.rs:580 src/window.rs:2221
+#: core/src/store.rs:622 src/import_dialog.rs:580 src/window.rs:2221
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr "~/.ssh/config wurde erweitert. Sicherung: {file}"
 
-#: core/src/store.rs:687
+#: core/src/store.rs:694
 msgid "the path cannot be displayed"
 msgstr "der Pfad lässt sich nicht darstellen"
 
-#: core/src/store.rs:727
+#: core/src/store.rs:734
 msgid "the file is read-only, linked or belongs to somebody else"
 msgstr ""
 "die Datei ist schreibgeschützt, hart verlinkt oder gehört jemand anderem"
 
-#: core/src/store.rs:775
+#: core/src/store.rs:782
 msgid "the file has just been changed"
 msgstr "die Datei wurde gerade geändert"
 

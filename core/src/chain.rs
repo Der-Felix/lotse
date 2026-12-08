@@ -15,7 +15,9 @@ use crate::i18n::gettext;
 use crate::ssh::Target;
 
 /// One station: `[user@]host[:port]`, an IPv6 address in brackets. Nothing
-/// that ssh would read as an option or that could reach a shell.
+/// that ssh would read as an option or that could reach a shell. The user
+/// may be one of a domain, `user@domain` or `DOMAIN\user` (GitHub issue 1):
+/// ssh takes the last "@" as the end of the user.
 pub fn station_ok(part: &str) -> bool {
     let word = |text: &str| {
         !text.is_empty()
@@ -24,6 +26,13 @@ pub fn station_ok(part: &str) -> bool {
             && text
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    let user_ok = |user: &str| {
+        let plain: String = user.chars().filter(|c| !"@\\".contains(*c)).collect();
+        word(&plain)
+            && user.len() <= 255
+            && !user.starts_with(['-', '@', '\\'])
+            && !user.ends_with(['@', '\\'])
     };
     let (user, rest) = match part.rsplit_once('@') {
         Some((user, rest)) => (Some(user), rest),
@@ -57,7 +66,7 @@ pub fn station_ok(part: &str) -> bool {
             !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit());
         digits && port.parse::<u16>().is_ok_and(|port| port != 0)
     });
-    user.is_none_or(word) && host && port_ok
+    user.is_none_or(user_ok) && host && port_ok
 }
 
 /// The stations of a ProxyJump value, in order; empty for none.
@@ -366,6 +375,28 @@ mod tests {
             assert!(!station_ok(wrong), "{wrong}");
         }
         assert_eq!(first_wrong(&split("a,,b")), Some(1));
+        // Users of a domain, as ssh reads them.
+        for right in [
+            "me@corp.example@jump:22",
+            "CORP\\me@jump",
+            "a.b-c@d@[::1]:22",
+        ] {
+            assert!(station_ok(right), "{right}");
+        }
+        assert_eq!(
+            target("me@corp.example@jump:22").user.as_deref(),
+            Some("me@corp.example")
+        );
+        for wrong in [
+            "@me@jump",
+            "me\\@jump",
+            "\\me@jump",
+            "me$x@jump",
+            "me x@jump",
+            "a@b;c@jump",
+        ] {
+            assert!(!station_ok(wrong), "{wrong}");
+        }
     }
 
     #[test]

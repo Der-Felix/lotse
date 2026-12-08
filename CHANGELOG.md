@@ -34,6 +34,11 @@ published; none of them was uploaded.
 - The section "SSH configuration" lists only the hosts that "User sessions"
   does not hold already: no session made or imported in Lotse, and no host
   in a folder.
+- Import from MobaXterm: sessions whose jump hosts or SSH gateway log in
+  as a user of a domain (`me@corp.example`, `CORP\me`) are imported
+  instead of left out, and such users can be typed for jump hosts and SSH
+  sessions. A command at the start that ssh would not take is left out
+  instead of the whole session.
 
 ## [1.4.2] - 2026-12-07
 

@@ -341,7 +341,7 @@ mod tests {
         );
         assert_eq!(read("gateway-port = 22\n").expect_err("no host").0, HOST);
         assert_eq!(
-            read("gateway-host = 'b'\ngateway-user = 'a@b'\n")
+            read("gateway-host = 'b'\ngateway-user = 'a;b'\n")
                 .expect_err("user")
                 .0,
             USER

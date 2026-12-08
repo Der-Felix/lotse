@@ -236,7 +236,14 @@ impl NewSession {
         let user_ok = match self.kind {
             // "@" would be taken for the end of the user.
             Kind::Sftp => word(&self.user) && !self.user.contains('@'),
-            Kind::Ssh => word(&self.user),
+            // `DOMAIN\user`, which ssh takes as it is (GitHub issue 1); "@"
+            // is allowed by `word` already.
+            Kind::Ssh => match self.user.split_once('\\') {
+                Some((domain, user)) => {
+                    !domain.is_empty() && !user.is_empty() && word(domain) && word(user)
+                }
+                None => word(&self.user),
+            },
             // Telnet asks for the user by itself; VNC has none.
             Kind::Telnet | Kind::Vnc => self.user.is_empty(),
             Kind::Ftp | Kind::Ftps => Ftp::valid_user(&self.user),

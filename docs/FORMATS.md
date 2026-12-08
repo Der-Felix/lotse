@@ -539,6 +539,8 @@ Only what is known for sure is read:
 - SSH: field 1 host, 2 port, 3 user, 7 command at the start, 8/9/10 the jump
   hosts with their ports and users, several divided by `__PIPE__`. They
   become `ProxyJump` in the same order, `user@host:port` each.
+  A user of a domain (`me@corp.example`, `CORP\me`) is kept as it is.
+  A command at the start that ssh would not take is left out, with a note.
 - RDP: field 1 host, 2 port, 3 user, 13/14/15 the SSH gateway with ports
   and users, several stations divided by `__PIPE__`. They become `gateway`
   of the profile in the same order, `user@host:port` each. A user like `.\Administrator` is kept as

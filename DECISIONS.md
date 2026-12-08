@@ -4528,3 +4528,25 @@ of one number.
       failure stops the rest and is reported, the ones before stay done.
     - The key Delete asks what the menu would: for one session, several, or
       one folder.
+
+351. **Users of a domain on jump hosts and in SSH sessions (GitHub issue 1).**
+    - A MobaXterm import left out every session whose jump host or SSH
+      gateway had a user like `me@corp.example` or `CORP\me`: a station
+      allowed only letters, digits and `._-` in the user. ssh takes both
+      (OpenSSH 10.0, `ssh -G` and `ssh -v` checked): the last "@" ends the
+      user of a ProxyJump station, a backslash is a plain character there.
+    - A station's user may now hold "@" and "\\" besides those, not at its
+      start or end. Nothing else that could reach a shell.
+    - On Linux the stations become a ProxyCommand run by sh (decision 290).
+      There such a user goes as `-l '<user>'`, in single quotes, and the
+      address without it: `ssh://me@corp@j` would end the user at the first
+      "@". Other stations are written as before.
+    - The user of an SSH session may be `DOMAIN\user` (both parts plain
+      words); ssh reads `User CORP\me` as it is. Spaces and `$` stay
+      refused: they would reach a shell through a ProxyCommand with %r.
+    - A command at the start that ssh would refuse (an open quote) costs
+      only the command on import, with a note; before, the session was left
+      out.
+    - Not tested: a login through a real station with such a user (the test
+      sshd knows only the user of the test), and Windows, whose ssh makes
+      its own ProxyCommand of `-J`.

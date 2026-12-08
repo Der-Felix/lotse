@@ -476,16 +476,26 @@ fn proxy_command(jump: &str, errors: Errors) -> Option<String> {
     }
     let mut proxy: Option<String> = None;
     for station in &stations {
+        // A user of a domain (`me@corp`, `CORP\me`) cannot stand in the
+        // address, which ends the user at the first "@", and a backslash
+        // means something to sh: it goes with -l, quoted.
+        let (user, address) = match station.rsplit_once('@') {
+            Some((user, rest)) if user.contains(['@', '\\']) => (Some(user), rest),
+            _ => (None, station.as_str()),
+        };
         // A user or a port only as an address: "user@host:port" is no host.
-        let to = if station.contains(['@', ':', '[']) {
-            format!("ssh://{station}")
+        let to = if address.contains(['@', ':', '[']) {
+            format!("ssh://{address}")
         } else {
-            station.clone()
+            address.to_owned()
         };
         let mut line = "ssh -o ControlMaster=no -o ControlPath=none".to_owned();
         if let Some(inner) = &proxy {
             let inner = inner.replace('%', "%%");
             line += &format!(" -o {}", shell_quote(&format!("ProxyCommand={inner}")));
+        }
+        if let Some(user) = user {
+            line += &format!(" -l {}", shell_quote(user));
         }
         line += &format!(" -W '[%h]:%p' {to}");
         proxy = Some(line);
@@ -561,6 +571,18 @@ mod tests {
                 "me@[192.0.2.5]:2200",
                 " ssh://me@[192.0.2.5]:2200 2>/dev/tty",
             ),
+        ] {
+            target.jump = Some(jump.into());
+            let argv = OpenSsh.command(&target, None).argv;
+            assert!(argv[argv.len() - 3].ends_with(end), "{argv:?}");
+        }
+        // Users of a domain go with -l, quoted for sh.
+        for (jump, end) in [
+            (
+                "me@corp.example@j1:2200",
+                " -l 'me@corp.example' -W '[%h]:%p' ssh://j1:2200 2>/dev/tty",
+            ),
+            ("CORP\\me@j1", " -l 'CORP\\me' -W '[%h]:%p' j1 2>/dev/tty"),
         ] {
             target.jump = Some(jump.into());
             let argv = OpenSsh.command(&target, None).argv;
