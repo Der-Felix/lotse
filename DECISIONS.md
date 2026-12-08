@@ -4459,4 +4459,19 @@ of one number.
       it closes still asks. It acts when the button is let go over the
       tab, so that a click can still be taken back by moving away.
     - The tabs of AdwTabBar would do this themselves; the strip is Lotse's
-      own (decision of the tab strip), so it is done here.
+      own (decision 38), so it is done here.
+
+346. **The reports of import and export can be copied (GitHub issue 10).**
+    - The body of an AdwAlertDialog cannot be selected. The reports now
+      show their text in a selectable label of their own, in a scrolled
+      window up to 360 px high: an import of hundreds of sessions makes a
+      long report (`widgets::report_dialog`, for import and export).
+    - The button "Close" is the default and has the focus: a selectable
+      label that gets the focus selects all of its text.
+
+347. **Taken names first in the list of an import (GitHub issue 8).**
+    - The sessions whose name is taken are the ones that ask for a choice,
+      so the list shows them first, each part in the order of the file.
+    - Only the list is ordered so. The rows of the dialog keep the order of
+      the file, as the choices and the folders of the import count them by
+      it (`import::folders_for`).

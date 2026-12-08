@@ -113,15 +113,26 @@ impl ImportDialog {
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["boxed-list"])
             .build();
+        // The rows stay in the order of the file, as `chosen` and the folders
+        // of the import count them; the list shows those whose name is
+        // taken first, as they ask for a choice (GitHub issue 8).
         let mut rows = Vec::new();
+        let mut later = Vec::new();
         for (candidate, conflict) in parsed.sessions.iter().zip(conflicts) {
             let (row, check, choice) = row_of(candidate, *conflict);
-            list.append(&row);
+            if *conflict {
+                list.append(&row);
+            } else {
+                later.push(row);
+            }
             rows.push(Row {
                 candidate: candidate.clone(),
                 check,
                 choice,
             });
+        }
+        for row in &later {
+            list.append(row);
         }
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.add_css_class("import");
@@ -327,11 +338,7 @@ impl ImportDialog {
             Some(reason) => reason.to_owned(),
             None => report_text(report, &self.parsed),
         };
-        let alert = adw::AlertDialog::builder()
-            .heading(gettext("Import Finished"))
-            .body(body)
-            .build();
-        alert.add_response("close", &gettext("_Close"));
+        let alert = crate::widgets::report_dialog(&gettext("Import Finished"), &body);
         let this = self.clone();
         alert.connect_response(None, move |_, _| {
             if this.report.take().is_none() {
@@ -495,6 +502,23 @@ impl ImportDialog {
             .collect()
     }
 
+    /// The names of the rows in the order the list shows them.
+    pub fn listed(&self) -> Vec<String> {
+        let mut rows: Vec<(i32, String)> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let shown = row.check.ancestor(gtk::ListBoxRow::static_type());
+                let index = shown
+                    .and_downcast::<gtk::ListBoxRow>()
+                    .map_or(-1, |r| r.index());
+                (index, row.candidate.session.name.clone())
+            })
+            .collect();
+        rows.sort();
+        rows.into_iter().map(|(_, name)| name).collect()
+    }
+
     pub fn set_checked(&self, name: &str, on: bool) {
         let row = self
             .rows
@@ -526,7 +550,10 @@ impl ImportDialog {
     }
 
     pub fn report(&self) -> Option<String> {
-        self.report.borrow().as_ref().map(|r| r.body().to_string())
+        self.report
+            .borrow()
+            .as_ref()
+            .and_then(crate::widgets::report_of)
     }
 
     pub fn close_report(&self) {
@@ -549,5 +576,53 @@ impl ImportDialog {
         question.emit_by_name::<()>("response", &[&response]);
         question.force_close();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::NewSession;
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display"]
+    fn taken_names_come_first_and_the_report_can_be_copied() {
+        adw::init().expect("display");
+        let candidate = |name: &str| Candidate {
+            session: NewSession {
+                name: name.into(),
+                host: "192.0.2.1".into(),
+                ..NewSession::default()
+            },
+            ..Candidate::default()
+        };
+        let parsed = Parsed {
+            sessions: ["a", "b", "c", "d", "e"].map(candidate).to_vec(),
+            ..Parsed::default()
+        };
+        let conflicts = [false, true, false, true, false];
+        let dialog = ImportDialog::new("Import", parsed, &conflicts, |_| {});
+        // The list: the taken names first (GitHub issue 8), each part in the
+        // order of the file, which the rows themselves keep.
+        assert_eq!(dialog.listed(), ["b", "d", "a", "c", "e"]);
+        let names: Vec<String> = dialog.shown().into_iter().map(|row| row.0).collect();
+        assert_eq!(names, ["a", "b", "c", "d", "e"]);
+        dialog.set_checked("c", false);
+        let picked: Vec<String> = dialog
+            .picks()
+            .into_iter()
+            .map(|(c, _)| c.session.name)
+            .collect();
+        assert_eq!(picked, ["a", "b", "d", "e"]);
+
+        // The report can be selected and copied (GitHub issue 10).
+        let window = gtk::Window::new();
+        window.present();
+        dialog.present(&window);
+        dialog.show_report(&Report::default(), Some("a reason"));
+        assert_eq!(dialog.report().as_deref(), Some("a reason"));
+        dialog.close_report();
+        window.destroy();
     }
 }

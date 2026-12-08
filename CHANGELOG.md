@@ -14,6 +14,10 @@ published; none of them was uploaded.
 - A click with the middle mouse button on a tab closes it.
 
 ### Changed
+- Import from MobaXterm or a file: sessions whose name is taken are listed
+  first, with their choice to skip, rename or replace.
+- The reports at the end of an import or export can be selected and
+  copied, and scroll where they are long.
 - Folders in the session tree are in the order of their names, at every
   depth, with numbers by their value ("Rack 2" before "Rack 10"). New
   folders were added at the end before.

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Buttons that show a symbol and a text. A button with a symbol alone is for
 //! places without room, and carries a tooltip. And the click beside a dialog
-//! that closes it.
+//! that closes it. And the report at the end of an import or export.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::graphene;
+
+use crate::i18n::gettext;
 
 /// The name of the gesture of `close_beside`, by which the tests find it.
 pub const BESIDE: &str = "lotse-beside";
@@ -203,6 +205,56 @@ pub fn icon_label(icon: &str, text: &str) -> gtk::Box {
     root.append(&gtk::Image::from_icon_name(icon));
     root.append(&gtk::Label::new(Some(text)));
     root
+}
+
+/// The report at the end of an import or export: its text can be selected
+/// and copied, as elsewhere in Lotse (GitHub issue 10), and scrolls where it
+/// is long. The response "close" closes it.
+pub fn report_dialog(heading: &str, text: &str) -> adw::AlertDialog {
+    let label = gtk::Label::builder()
+        .label(text)
+        .selectable(true)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .xalign(0.0)
+        .yalign(0.0)
+        .build();
+    let scrolled = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(360)
+        .child(&label)
+        .build();
+    let alert = adw::AlertDialog::builder()
+        .heading(heading)
+        .extra_child(&scrolled)
+        .build();
+    alert.add_response("close", &gettext("_Close"));
+    // The button has the focus, not the text: a selectable label that gets
+    // it would select all of it.
+    alert.set_default_response(Some("close"));
+    alert.set_close_response("close");
+    alert
+}
+
+/// The text of a `report_dialog`, if it can be selected.
+#[cfg(test)]
+pub fn report_of(alert: &adw::AlertDialog) -> Option<String> {
+    fn label_in(widget: &gtk::Widget) -> Option<gtk::Label> {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            return Some(label.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if let Some(label) = label_in(&widget) {
+                return Some(label);
+            }
+            child = widget.next_sibling();
+        }
+        None
+    }
+    let label = label_in(&alert.extra_child()?)?;
+    label.is_selectable().then(|| label.label().to_string())
 }
 
 /// A row that shows its symbol in front of its text.

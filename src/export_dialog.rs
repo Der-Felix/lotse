@@ -474,11 +474,7 @@ impl ExportDialog {
     /// The report of what was left out or changed, as a dialog of its own;
     /// the export closes with it.
     fn show_report(self: &Rc<Self>, body: &str) {
-        let alert = adw::AlertDialog::builder()
-            .heading(gettext("Export Finished"))
-            .body(body)
-            .build();
-        alert.add_response("close", &gettext("_Close"));
+        let alert = crate::widgets::report_dialog(&gettext("Export Finished"), body);
         let this = self.clone();
         alert.connect_response(None, move |_, _| {
             if this.report.take().is_none() {
@@ -578,7 +574,10 @@ impl ExportDialog {
     }
 
     pub fn report(&self) -> Option<String> {
-        self.report.borrow().as_ref().map(|r| r.body().to_string())
+        self.report
+            .borrow()
+            .as_ref()
+            .and_then(crate::widgets::report_of)
     }
 
     pub fn close_report(&self) {
