@@ -80,6 +80,14 @@ if (Test-Path $root) {
 Write-Host "###### Bundle $name in $Out"
 $bin = New-Item -ItemType Directory -Force (Join-Path $root 'bin')
 Copy-Item "$release\lotse.exe", "$release\lotse-line.exe" $bin
+# GLib starts gdbus as the session bus of Windows, over which a second start
+# of Lotse hands its arguments to the first, as on Linux.
+Copy-Item "$Prefix\bin\gdbus.exe" $bin
+
+# The providers of OpenSSL: NTLM of FreeRDP asks for MD4, which is in the
+# legacy provider. OpenSSL of MSYS2 looks for them next to its prefix.
+New-Item -ItemType Directory -Force "$root\lib\ossl-modules" | Out-Null
+Copy-Item "$Prefix\lib\ossl-modules\*.dll" "$root\lib\ossl-modules"
 
 # The image loaders of GTK, with the list of them (its paths are relative).
 $loaders = 'lib\gdk-pixbuf-2.0\2.10.0'
@@ -90,7 +98,8 @@ Copy-Item "$Prefix\$loaders\loaders.cache" "$root\$loaders"
 # Every DLL of MSYS2 that the programs and the loaders load, as ldd sees it
 # (it lists the whole tree). DLLs of Windows itself stay out.
 $needed = [System.Collections.Generic.SortedSet[string]]::new()
-$roots = @(Get-ChildItem "$bin\*.exe") + @(Get-ChildItem "$root\$loaders\loaders\*.dll")
+$roots = @(Get-ChildItem "$bin\*.exe") + @(Get-ChildItem "$root\$loaders\loaders\*.dll") +
+    @(Get-ChildItem "$root\lib\ossl-modules\*.dll")
 foreach ($file in $roots) {
     foreach ($line in (& $ldd $file.FullName)) {
         if ($line -match "=> (/$prefixName/bin/\S+\.dll)") {

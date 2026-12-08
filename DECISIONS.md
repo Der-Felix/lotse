@@ -4690,8 +4690,17 @@ Each entry: decision, alternatives, reason.
      same folder with a manifest template (`packaging/windows/`), packed by
      makeappx and left unsigned for the Store; the Windows SDK is not
      installed on the machine of the port, so that part is not tested.
-     Tested: the zip is 81 MB with 121 DLLs; the bundled Lotse started with
-     a PATH of Windows only (no MSYS2) loaded none of its 236 modules from
-     MSYS2, found its German translation, and ran a telnet tab through
-     `lotse-line`. A setup program (NSIS or Inno Setup) and an icon in the
-     `.exe` are not there yet.
+     Two files that ldd does not see go along: `gdbus.exe`, which GLib
+     starts as the session bus of Windows (without it a second start of
+     Lotse opens a second Lotse instead of handing its arguments to the
+     first, and GLib warns), and the providers of OpenSSL in
+     `lib\ossl-modules` (MSYS2 looks for them next to its prefix; without
+     the legacy provider FreeRDP logged that MD4 failed, though NLA still
+     worked with its own MD4).
+     Tested: the zip is 82 MB with 121 DLLs; the bundled Lotse started with
+     a PATH of Windows only (no MSYS2) loaded none of its modules from
+     MSYS2 (also not the RDP worker), found its German translation, ran a
+     telnet tab through `lotse-line`, logged in over RDP with NLA without
+     a message on stderr, and a second start with `--connect` opened its
+     tab in the first window; gdbus showed no window. A setup program (NSIS
+     or Inno Setup) and an icon in the `.exe` are not there yet.
