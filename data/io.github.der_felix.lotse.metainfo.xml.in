@@ -55,6 +55,18 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.5.0" date="2026-12-08">
+      <description>
+        <p>Session tree and import:</p>
+        <ul>
+          <li>Several sessions selected together, to open, move or delete them</li>
+          <li>Buttons to open and close all folders; closed folders stay closed</li>
+          <li>Jump hosts kept, removed or replaced for all sessions of an import, or changed afterwards for a folder</li>
+          <li>Jump hosts with users of a domain; folders in the order of their names</li>
+          <li>The middle mouse button closes a tab</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.2" date="2026-12-07">
       <description>
         <p>SSH sessions:</p>

@@ -2,8 +2,9 @@
 
 # Architecture
 
-State: 2026-12-07, version 1.4.2. This describes what is in the tree. It
-runs on Linux only; docs/PORTING.md covers macOS and Windows. Decisions and
+State: 2026-12-08, version 1.5.0. This describes what is in the tree on
+Linux; the Windows port (a preview, decisions 317 to 342) is in
+docs/PORTING.md and docs/PACKAGING.md, as is macOS. Decisions and
 their reasons are in DECISIONS.md, cited here as "decision N". What was tested
 is in STATUS.md.
 

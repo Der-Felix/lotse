@@ -2,6 +2,26 @@
 
 # Status
 
+## Release preparation of 1.5.0
+
+GitHub issues 7 to 15 (DECISIONS 343 to 356): several sessions selected
+together, folders opened and closed together and kept so, folders in the
+order of their names, import by kind with taken names first and reports that
+can be copied, the jump hosts of an import kept, removed or replaced and
+changed afterwards, users of a domain on jump hosts, the middle button on a
+tab, and the lists of stations level with their labels. The Windows port
+(DECISIONS 317 to 342) is merged into main as a preview without a download.
+
+Tested in Debian 13 under WSL 2 on Windows, Xvfb, no graphics card, with
+`fonts-noto-core` and `GSK_RENDERER=cairo`: 82 unit tests of the app, 248
+of the core, 144 of 144 UI tests. On Windows (MSYS2 UCRT64, Rust 1.85.1):
+clippy, the build, 79 unit tests of the app and 198 of the core; one test of
+the RDP channel on Windows (`waiting_ends_after_the_timeout`) fails now and
+then and is to be looked at. Not checked: the new dialogs and menus on a
+real screen, a login through a jump host as a user of a domain, whether
+MobaXterm reads an RDP line with several gateway stations written by Lotse,
+and the release itself (signing and publishing come from the maintainer).
+
 ## Release preparation of 1.4.2
 
 GitHub issues 4 to 6: the names of one Host line are one session

@@ -10,7 +10,13 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-08
+
 ### Added
+- A preview of Windows: the source builds and runs on Windows with MSYS2
+  (UCRT64), see docs/PACKAGING.md. There is no download for Windows yet.
+  There, each tab, file browser and tunnel logs in by itself, as OpenSSH
+  for Windows shares no connections.
 - Several sessions can be selected in the tree with Ctrl and Shift; their
   menu opens, moves or deletes all of them. Enter opens the selected
   sessions, the key Delete asks to delete them. More than ten are opened

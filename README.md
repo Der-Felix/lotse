@@ -50,7 +50,9 @@ From source, with the Rust of Debian 13 (rustc 1.85, no rustup):
     cd lotse
     cargo run
 
-macOS and Windows are planned, not ported ([docs/PORTING.md](docs/PORTING.md)).
+Windows: a preview that builds from the source with MSYS2
+([docs/PACKAGING.md](docs/PACKAGING.md)); there is no download yet. macOS is
+planned, not ported ([docs/PORTING.md](docs/PORTING.md)).
 
 ## Bugs and contributing
 
