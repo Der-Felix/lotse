@@ -191,17 +191,51 @@ stops on raw HTML in a page, on a link to a page, heading or file that does
 not exist, and on a picture that is not a file of the repository. The site
 loads no fonts, scripts or files from other servers.
 
+## Windows
+
+Lotse for Windows is built with Rust 1.85.1 for `x86_64-pc-windows-gnu` and
+the GTK stack of MSYS2 UCRT64 (the packages of the Windows job in the CI).
+`lotse.exe` is a program of the Windows subsystem (no console window); the
+small console program `lotse-line.exe` (`line/`, Windows only) runs telnet
+and serial sessions in their terminal and must lie next to it (DECISIONS
+341).
+
+    scripts\windows-bundle.ps1 [-Out DIR] [-Docs DIR]
+
+builds the release and lays out `lotse-VERSION-windows-x86_64\` with `bin\`
+(both programs and every DLL of MSYS2 that they and the image loaders load,
+as `ldd` lists them), `lib\gdk-pixbuf-2.0\` (the image loaders), `share\`
+(the settings schemas of GTK, the Adwaita icons, the translations of Lotse,
+GTK, libadwaita and GLib, the licenses of the MSYS2 packages and a list of
+their versions in `share\doc\lotse\third-party.txt`) and makes a zip of it:
+the download for GitHub. `-Docs` takes the pages that `scripts/build-site.py`
+built; without them F1 opens the website. Windows has its own OpenSSH
+(`ssh.exe`, an optional feature that Windows 10 1803 and later install by
+default); the bundle has none.
+
+`-Msix -IdentityName NAME -Publisher CN=... -PublisherName NAME` also lays
+out and packs an MSIX for the Microsoft Store with `makeappx` of the Windows
+SDK, from `packaging\windows\AppxManifest.xml.in`, unsigned (the Store
+signs). The identity comes from Partner Center. The manifest turns off the
+redirection of writes to `%APPDATA%` (`unvirtualizedResources`, a restricted
+capability that the Store asks a reason for), so that the settings are the
+same as with the zip.
+
+Not yet: an installer as a setup `.exe` (NSIS or Inno Setup), an icon in
+the `.exe` itself, and signing of the zip.
+
 ## CI
 
 `.github/workflows/ci.yml`: Linux in a `debian:trixie` container with the rustc of
 Debian (fmt, clippy, build, tests, UI tests, wasm32 check of the core, vendoring,
-package build, lintian), macOS and Windows with rustup pinned to 1.85 and only
-`cargo check` and `cargo test` for `lotse-core`. It has not run yet: the work
-happens in a private Gitea, and the public repository on GitHub is new. Unknown in particular: whether the
-UI tests pass in a container (Xvfb, gnome-keyring, sshd as an ordinary user), and
-whether the core builds and passes its tests on macOS. On Windows it cannot
-build yet: `core/src/files/` has no implementation there and stops with a
-`compile_error`, so that job is marked `continue-on-error`.
+package build, lintian), macOS with rustup pinned to 1.85 and only
+`cargo check` and `cargo test` for `lotse-core`, Windows with rustup pinned to
+1.85.1 and MSYS2 UCRT64 (fmt, clippy, build and tests of the whole workspace).
+It has not run yet: the work happens in a private Gitea, and the public
+repository on GitHub is new. Unknown in particular: whether the UI tests pass
+in a container (Xvfb, gnome-keyring, sshd as an ordinary user), and whether
+the core builds and passes its tests on macOS. The Windows job is marked
+`continue-on-error` until it has passed once.
 
 ## Open questions for the maintainer
 

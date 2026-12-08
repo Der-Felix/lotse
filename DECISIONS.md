@@ -4676,3 +4676,22 @@ Each entry: decision, alternatives, reason.
      of the line, closing a running tab ends both processes), an RDP login
      with the worker, a tunnel whose passphrase the askpass helper asked.
      Not shown any more: the output of `lotse --help` in a console.
+342. **The Windows bundle: a folder from MSYS2, a zip, an MSIX.**
+     `scripts/windows-bundle.ps1` lays out the layout of a prefix (`bin`,
+     `lib`, `share`), because GTK, GLib and Lotse (`installed()` in the
+     paths of Windows) find their data next to the folder of their DLL or
+     program. The DLLs are those that `ldd` of MSYS2 lists for both
+     programs and the image loaders, nothing else of the prefix; the
+     settings schemas only those of GTK (its file chooser reads them); the
+     icons Adwaita and the hicolor folder with the icon of Lotse. The
+     licenses of the MSYS2 packages and a list of their versions go along,
+     for the sources that the GPL and LGPL ask for. The script removes
+     nothing: it stops if its output exists. The MSIX is laid out from the
+     same folder with a manifest template (`packaging/windows/`), packed by
+     makeappx and left unsigned for the Store; the Windows SDK is not
+     installed on the machine of the port, so that part is not tested.
+     Tested: the zip is 81 MB with 121 DLLs; the bundled Lotse started with
+     a PATH of Windows only (no MSYS2) loaded none of its 236 modules from
+     MSYS2, found its German translation, and ran a telnet tab through
+     `lotse-line`. A setup program (NSIS or Inno Setup) and an icon in the
+     `.exe` are not there yet.
