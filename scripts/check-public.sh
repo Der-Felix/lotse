@@ -129,12 +129,15 @@ fi
 # Every own file names its licence: an SPDX line in its first ten lines, or
 # an entry of REUSE.toml. LICENSE and REUSE.toml are the exceptions. An
 # entry that names no file, or a licence other than the two of Lotse, is a
-# hit as well.
+# hit as well. The one copy of another project, vis-network for the code map
+# of the website (DECISIONS 358), may have its own licence, in its folder
+# only.
 licence=$(tr '\0' '\n' < "$work/all" | python3 -c '
 import re, sys, tomllib
 from pathlib import Path
 
 KNOWN = {"GPL-3.0-or-later", "CC0-1.0"}
+FOREIGN = {"Apache-2.0 OR MIT": ["docs/graph/vis-network/*"]}
 # The whole expression up to the end of the comment, so that
 # "GPL-3.0-or-later OR MIT" is not taken for the first name alone.
 LINE = re.compile(r"SPDX-License-Identifier:[ \t]*(.*?)[ \t]*(\*/|-->)?[ \t]*$")
@@ -168,7 +171,8 @@ for number, entry in enumerate(table.get("annotations", []), 1):
     paths = entry.get("path", [])
     paths = [paths] if isinstance(paths, str) else paths
     name = entry.get("SPDX-License-Identifier", "")
-    if name not in KNOWN:
+    foreign = name in FOREIGN and all(glob in FOREIGN[name] for glob in paths)
+    if name not in KNOWN and not foreign:
         print(f"REUSE.toml: annotation {number}: licence {name!r} is not one of Lotse")
     for glob in paths:
         entries.append([glob, pattern(glob), 0])

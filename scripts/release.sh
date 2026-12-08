@@ -181,6 +181,9 @@ for po in po/lotse.pot po/*.po; do
     grep -qx "\"Project-Id-Version: lotse $upstream\\\\n\"" "$po" ||
         die "$po does not say Project-Id-Version: lotse $upstream; run po/update-po.sh"
 done
+# The code map of the website is made from this version (scripts/code-map.sh).
+grep -q "^Made by scripts/code-map.sh .* from lotse $upstream\\.\$" docs/graph/GRAPH_REPORT.md ||
+    die "docs/graph/GRAPH_REPORT.md is not made from lotse $upstream; run scripts/code-map.sh"
 echo "Version $version ($distribution), tag $tag"
 
 if [ -n "$(git status --porcelain)" ]; then
@@ -356,7 +359,7 @@ fi
 ###### Site and repository
 ######
 frame "Site and APT repository"
-python3 scripts/build-site.py "$work/site"
+python3 scripts/build-site.py --graph "$work/site"
 # The new state of gh-pages: the site as built, and apt/ as checked.
 find "$pages" -mindepth 1 -maxdepth 1 ! -name .git ! -name apt -exec rm -rf -- {} +
 cp -a "$work/site/." "$pages/"

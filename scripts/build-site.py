@@ -2,13 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the documentation site of Lotse for GitHub Pages.
 #
-# Usage: scripts/build-site.py OUT_DIR
+# Usage: scripts/build-site.py [--graph] OUT_DIR
 #
 # Reads the pages named in docs/site/pages.txt, turns their Markdown into
 # HTML with python3-markdown (Debian's package), puts each into
 # docs/site/template.html with the navigation, and writes them, the
 # stylesheet, the logo and the pictures they show into OUT_DIR, which must
 # not exist yet or be empty.
+#
+# --graph, for the website only (scripts/release.sh): also the code map of
+# docs/graph (scripts/code-map.sh), as graph.html, with the vis-network it
+# loads from vis-network/ beside it. Not for the pages in the package, and
+# it stops if graph.html would load anything from another server.
 #
 # Raw HTML in the Markdown is not allowed: the build stops. Links to other
 # pages (NAME.md, also for a page whose source is elsewhere) become links to
@@ -28,6 +33,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "docs" / "site"
 REPO = "https://github.com/Der-Felix/lotse"
 LOGO = ROOT / "data/icons/hicolor/scalable/apps/io.github.der_felix.lotse.svg"
+GRAPH = ROOT / "docs" / "graph"
+# What graph.html may load: the copy of vis-network beside it, nothing else.
+GRAPH_SOURCES = {"vis-network/vis-network.min.js"}
+GRAPH_FILES = ["vis-network.min.js", "LICENSE-MIT", "LICENSE-APACHE-2.0"]
 # Python-Markdown keeps raw HTML, and character references, in its stash.
 ENTITY = re.compile(r"&(#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);\Z")
 # The SPDX line at the top of a page, with the blank line after it.
@@ -103,9 +112,29 @@ def inside_repo(path, source):
         raise Stop(f"{source}: {path} is outside the repository") from None
 
 
+def copy_graph(out):
+    """The code map and its vis-network, checked to load nothing else."""
+    page = GRAPH / "graph.html"
+    if not page.is_file():
+        raise Stop(f"{page}: missing; scripts/code-map.sh makes it")
+    text = page.read_text(encoding="utf-8")
+    sources = set(re.findall(r"<script[^>]*\bsrc=[\"']([^\"']*)[\"']", text))
+    if sources != GRAPH_SOURCES:
+        raise Stop(f"{page}: loads {sorted(sources)}, expected {sorted(GRAPH_SOURCES)}")
+    if re.search(r"<(link|img|iframe)[^>]*\b(href|src)=[\"']https?:", text):
+        raise Stop(f"{page}: loads a file from another server")
+    shutil.copyfile(page, out / "graph.html")
+    (out / "vis-network").mkdir()
+    for name in GRAPH_FILES:
+        shutil.copyfile(GRAPH / "vis-network" / name, out / "vis-network" / name)
+
+
 def main(argv):
+    with_graph = "--graph" in argv[1:2]
+    if with_graph:
+        argv = argv[:1] + argv[2:]
     if len(argv) != 2:
-        raise Stop("usage: scripts/build-site.py OUT_DIR")
+        raise Stop("usage: scripts/build-site.py [--graph] OUT_DIR")
     out = Path(argv[1])
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise Stop(f"{out}: exists and is not an empty folder")
@@ -191,9 +220,12 @@ def main(argv):
     shutil.copyfile(LOGO, out / "logo.svg")
     for file_name, target in sorted(pictures.items()):
         shutil.copyfile(target, out / "images" / file_name)
+    if with_graph:
+        copy_graph(out)
     # GitHub Pages serves the files as they are, without Jekyll.
     (out / ".nojekyll").write_text("", encoding="utf-8")
-    print(f"build-site.py: {len(done)} pages, {len(pictures)} pictures in {out}")
+    graph = " and the code map" if with_graph else ""
+    print(f"build-site.py: {len(done)} pages, {len(pictures)} pictures{graph} in {out}")
 
 
 if __name__ == "__main__":
