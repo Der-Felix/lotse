@@ -16,6 +16,6 @@ pub fn process_gone(pid: u32) -> bool {
         return false;
     };
     // SAFETY: signal 0 only asks whether the process exists.
-    unsafe { libc::kill(pid, 0) != 0 }
-    &&std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    let failed = unsafe { libc::kill(pid, 0) } != 0;
+    failed && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
 }
