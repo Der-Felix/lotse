@@ -35,9 +35,21 @@ the same pages from `/usr/share/doc/lotse/html`.
 ## Install
 
 **Supported: Debian 13 (trixie) on amd64**, where Lotse is built and
-tested. The APT repository, single packages and their signatures are
-described in [Installation](https://der-felix.github.io/lotse/installation.html);
-what is not tested is in [Known limits](https://der-felix.github.io/lotse/limits.html).
+tested. From the signed APT repository:
+
+    sudo install -d -m 0755 /etc/apt/keyrings
+    sudo curl -fsSL -o /etc/apt/keyrings/lotse-archive-keyring.asc \
+        https://der-felix.github.io/lotse/apt/lotse-archive-keyring.asc
+    printf '%s\n' 'Types: deb' \
+        'URIs: https://der-felix.github.io/lotse/apt' \
+        'Suites: trixie' 'Components: main' 'Architectures: amd64' \
+        'Signed-By: /etc/apt/keyrings/lotse-archive-keyring.asc' |
+        sudo tee /etc/apt/sources.list.d/lotse.sources
+    sudo apt update && sudo apt install lotse
+
+How to check the key's fingerprint, and single packages with their
+signatures: [Installation](https://der-felix.github.io/lotse/installation.html).
+What is not tested is in [Known limits](https://der-felix.github.io/lotse/limits.html).
 
 From source, with the Rust of Debian 13 (rustc 1.85, no rustup):
 

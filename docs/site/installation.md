@@ -9,9 +9,6 @@ on. The packages are built there, with the Rust, GTK 4, libadwaita, VTE and
 FreeRDP of Debian 13. The package depends on `openssh-client`; installing it
 from the repository has not been tested yet.
 
-The APT repository and the releases on GitHub start with the first public
-release; until it is out, build from source.
-
 Not tested: other Debian releases, Ubuntu and other distributions, arm64
 (the source builds there in principle; see
 [the notes on packaging](https://github.com/Der-Felix/lotse/blob/main/docs/PACKAGING.md)).
