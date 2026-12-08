@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.4.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-08 12:11+0100\n"
+"POT-Creation-Date: 2026-12-08 12:25+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -362,11 +362,11 @@ msgstr ""
 "Lotse hat keine Datei für diese Sitzung: Sie stammt aus ~/.ssh/config, oder "
 "ihre Datei wurde inzwischen entfernt."
 
-#: core/src/manage.rs:95 core/src/manage.rs:787
+#: core/src/manage.rs:95 core/src/manage.rs:827
 msgid "This profile cannot be read; repair its file first."
 msgstr "Dieses Profil kann nicht gelesen werden; repariere zuerst seine Datei."
 
-#: core/src/manage.rs:103 core/src/manage.rs:823
+#: core/src/manage.rs:103 core/src/manage.rs:863
 msgid "This session cannot be read; repair its file first."
 msgstr "Diese Sitzung kann nicht gelesen werden; repariere zuerst ihre Datei."
 
@@ -378,11 +378,11 @@ msgstr ""
 "sessions.toml führt Ordner in einer Form, die Lotse nicht ändern kann; "
 "verwende [[folder]]-Tabellen."
 
-#: core/src/manage.rs:530 core/src/manage.rs:1005 core/src/store.rs:394
+#: core/src/manage.rs:530 core/src/manage.rs:1045 core/src/store.rs:394
 msgid "The input is not valid."
 msgstr "Die Eingabe ist ungültig."
 
-#: core/src/manage.rs:543 src/new_session.rs:1772
+#: core/src/manage.rs:543 core/src/manage.rs:774 src/new_session.rs:1772
 msgid ""
 "A jump host cannot be set next to the ProxyCommand that was set by hand."
 msgstr ""
@@ -396,7 +396,15 @@ msgstr "Das SSH-Gateway ist ungültig."
 msgid "The kind of a session cannot be changed."
 msgstr "Die Art einer Sitzung kann nicht geändert werden."
 
-#: core/src/manage.rs:770
+#: core/src/manage.rs:765
+msgid "It would pass through itself."
+msgstr "Die Sitzung würde über sich selbst laufen."
+
+#: core/src/manage.rs:785
+msgid "This kind of session has no jump hosts."
+msgstr "Diese Art von Sitzung hat keine Sprunghosts."
+
+#: core/src/manage.rs:810
 msgid ""
 "The session cannot be copied: its name is too long, or its file holds values "
 "that Lotse does not accept."
@@ -404,28 +412,28 @@ msgstr ""
 "Die Sitzung kann nicht kopiert werden: Ihr Name ist zu lang, oder ihre Datei "
 "enthält Werte, die Lotse nicht annimmt."
 
-#: core/src/manage.rs:796 core/src/manage.rs:826
+#: core/src/manage.rs:836 core/src/manage.rs:866
 msgid "{name} (copy)"
 msgstr "{name} (Kopie)"
 
-#: core/src/manage.rs:797 core/src/manage.rs:827
+#: core/src/manage.rs:837 core/src/manage.rs:867
 msgid "{name} (copy {number})"
 msgstr "{name} (Kopie {number})"
 
-#: core/src/manage.rs:859 src/new_session.rs:1768
+#: core/src/manage.rs:899 src/new_session.rs:1768
 msgid "The folder cannot be used."
 msgstr "Der Ordner ist nicht verwendbar."
 
-#: core/src/manage.rs:947
+#: core/src/manage.rs:987
 msgid "The file of this session holds further hosts. Delete it by hand."
 msgstr ""
 "Die Datei dieser Sitzung enthält weitere Hosts. Löschen Sie sie von Hand."
 
-#: core/src/manage.rs:1187
+#: core/src/manage.rs:1227
 msgid "A folder of this name exists already."
 msgstr "Einen Ordner mit diesem Namen gibt es schon."
 
-#: core/src/manage.rs:1214 src/helpers.rs:437
+#: core/src/manage.rs:1254 src/helpers.rs:437
 msgid "The folder does not exist."
 msgstr "Den Ordner gibt es nicht."
 
@@ -470,7 +478,9 @@ msgstr "Der Startbefehl wurde weggelassen: ssh würde ihn nicht annehmen."
 msgid ""
 "Its jump hosts cannot be used: {hosts} (users: {users}). Remove or replace "
 "them to import it."
-msgstr "Ihre Sprunghosts sind nicht verwendbar: {hosts} (Benutzer: {users}). Zum Importieren entfernen oder ersetzen."
+msgstr ""
+"Ihre Sprunghosts sind nicht verwendbar: {hosts} (Benutzer: {users}). Zum "
+"Importieren entfernen oder ersetzen."
 
 #: core/src/mobaxterm.rs:288
 msgid "A jump host has no name."
@@ -1063,7 +1073,7 @@ msgstr "Antwort"
 #: src/helpers.rs:544 src/import_dialog.rs:270 src/multi_exec.rs:106
 #: src/new_session.rs:473 src/new_session.rs:1367 src/new_session.rs:2198
 #: src/new_session.rs:2234 src/rdp/dialogs.rs:82 src/rdp/dialogs.rs:174
-#: src/tree_actions.rs:89 src/tree_actions.rs:454 src/tunnel_dialog.rs:391
+#: src/tree_actions.rs:89 src/tree_actions.rs:601 src/tunnel_dialog.rs:391
 #: src/tunnel_editor.rs:292 src/window.rs:1635 src/window.rs:2301
 #: src/window.rs:2568
 msgid "_Cancel"
@@ -1574,7 +1584,7 @@ msgstr "Schnellverbindung: benutzer@host:port oder rdp://host"
 msgid "Connect"
 msgstr "Verbinden"
 
-#: src/home.rs:63 src/sidebar.rs:208 src/toolbar.rs:146
+#: src/home.rs:63 src/sidebar.rs:222 src/toolbar.rs:146
 msgid "New session"
 msgstr "Neue Sitzung"
 
@@ -1590,7 +1600,7 @@ msgstr ""
 "Sitzungen, die Sie öffnen, erscheinen hier. Öffnen Sie eine aus dem "
 "Sitzungsbaum, oder verbinden Sie sich oben."
 
-#: src/home.rs:96 src/rail.rs:223 src/sidebar.rs:212 src/toolbar.rs:331
+#: src/home.rs:96 src/rail.rs:223 src/sidebar.rs:226 src/toolbar.rs:331
 msgid "Import from MobaXterm…"
 msgstr "Aus MobaXterm importieren …"
 
@@ -1792,7 +1802,7 @@ msgstr "Seriell"
 msgid "A serial line of this computer"
 msgstr "Eine serielle Leitung dieses Rechners"
 
-#: src/new_session.rs:94 src/sidebar.rs:1240
+#: src/new_session.rs:94 src/sidebar.rs:1289
 msgid "No symbol"
 msgstr "Kein Symbol"
 
@@ -2150,7 +2160,7 @@ msgstr "Erweitert"
 msgid "Terminal"
 msgstr "Terminal"
 
-#: src/new_session.rs:994 src/sidebar.rs:1264
+#: src/new_session.rs:994 src/sidebar.rs:1313
 msgid "Network"
 msgstr "Netzwerk"
 
@@ -2338,7 +2348,7 @@ msgstr ""
 msgid "Lotse changes these lines of {file}; everything else stays as it is."
 msgstr "Lotse ändert diese Zeilen von {file}; alles andere bleibt, wie es ist."
 
-#: src/new_session.rs:2179 src/tree_actions.rs:418
+#: src/new_session.rs:2179 src/tree_actions.rs:565
 msgid ""
 "A copy of the file is made first, beside it, as .{name}.lotse-backup-DATE. "
 "The last five copies are kept."
@@ -2943,7 +2953,7 @@ msgstr "Umbenennen …"
 msgid "Permissions…"
 msgstr "Rechte …"
 
-#: src/sftp_browser.rs:438 src/sidebar.rs:101 src/sidebar.rs:125
+#: src/sftp_browser.rs:438 src/sidebar.rs:108 src/sidebar.rs:138
 msgid "Delete…"
 msgstr "Löschen …"
 
@@ -2951,7 +2961,7 @@ msgstr "Löschen …"
 msgid "New File…"
 msgstr "Neue Datei …"
 
-#: src/sftp_browser.rs:442 src/sidebar.rs:110
+#: src/sftp_browser.rs:442 src/sidebar.rs:117
 msgid "New Folder…"
 msgstr "Neuer Ordner …"
 
@@ -3116,71 +3126,75 @@ msgstr "{d}.{m}."
 msgid "{Y}-{m}-{d}"
 msgstr "{d}.{m}.{Y}"
 
-#: src/sidebar.rs:97
+#: src/sidebar.rs:104
 msgid "Log In as Another User…"
 msgstr "Als anderer Benutzer anmelden…"
 
-#: src/sidebar.rs:98
+#: src/sidebar.rs:105
 msgid "Edit…"
 msgstr "Bearbeiten …"
 
-#: src/sidebar.rs:99
+#: src/sidebar.rs:106
 msgid "Duplicate"
 msgstr "Duplizieren"
 
-#: src/sidebar.rs:100 src/sidebar.rs:124
+#: src/sidebar.rs:107 src/sidebar.rs:137
 msgid "Move to Folder…"
 msgstr "In Ordner verschieben …"
 
-#: src/sidebar.rs:102
+#: src/sidebar.rs:109
 msgid "Ping"
 msgstr "Ping"
 
-#: src/sidebar.rs:103
+#: src/sidebar.rs:110
 msgid "Check Port"
 msgstr "Port prüfen"
 
-#: src/sidebar.rs:109
+#: src/sidebar.rs:116
 msgid "New Session Here…"
 msgstr "Neue Sitzung hier …"
 
-#: src/sidebar.rs:111
+#: src/sidebar.rs:118
 msgid "Rename Folder…"
 msgstr "Ordner umbenennen …"
 
-#: src/sidebar.rs:112
+#: src/sidebar.rs:119
 msgid "Delete Folder…"
 msgstr "Ordner löschen …"
 
-#: src/sidebar.rs:113
+#: src/sidebar.rs:120
 msgid "Open All Sessions"
 msgstr "Alle Sitzungen öffnen"
 
-#: src/sidebar.rs:122
+#: src/sidebar.rs:127
+msgid "Change Jump Hosts…"
+msgstr "Sprunghosts ändern…"
+
+#: src/sidebar.rs:135
 msgid "Open {count} Sessions"
 msgstr "{count} Sitzungen öffnen"
 
-#: src/sidebar.rs:181
+#: src/sidebar.rs:195
 msgid "Filter …"
 msgstr "Filtern …"
 
-#: src/sidebar.rs:203 src/toolbar.rs:399
+#: src/sidebar.rs:217 src/toolbar.rs:399
 msgid "Show hosts from ~/.ssh/config"
 msgstr "Hosts aus ~/.ssh/config anzeigen"
 
-#: src/sidebar.rs:239
+#: src/sidebar.rs:253
 msgid "Configuration problems (see tooltip)"
 msgstr "Probleme in der Konfiguration (siehe Tooltip)"
 
-#: src/sidebar.rs:253
+#: src/sidebar.rs:267
 msgid "Expand All Folders"
 msgstr "Alle Ordner aufklappen"
 
-#: src/sidebar.rs:254
+#: src/sidebar.rs:268
 msgid "Collapse All Folders"
 msgstr "Alle Ordner zuklappen"
 
-#: src/sidebar.rs:867
+#: src/sidebar.rs:916
 msgid ""
 "No sessions yet, and no hosts in ~/.ssh/config. Create a session, or take "
 "yours over from MobaXterm."
@@ -3188,7 +3202,7 @@ msgstr ""
 "Noch keine Sitzungen, und keine Hosts in ~/.ssh/config. Legen Sie eine "
 "Sitzung an, oder übernehmen Sie Ihre aus MobaXterm."
 
-#: src/sidebar.rs:869
+#: src/sidebar.rs:918
 msgid ""
 "No sessions yet. Create one, take yours over from MobaXterm, or show the "
 "hosts of ~/.ssh/config."
@@ -3196,55 +3210,55 @@ msgstr ""
 "Noch keine Sitzungen. Legen Sie eine an, übernehmen Sie Ihre aus MobaXterm, "
 "oder zeigen Sie die Hosts aus ~/.ssh/config."
 
-#: src/sidebar.rs:878
+#: src/sidebar.rs:927
 msgid "No matches."
 msgstr "Keine Treffer."
 
-#: src/sidebar.rs:904
+#: src/sidebar.rs:953
 msgid "Favorites"
 msgstr "Favoriten"
 
-#: src/sidebar.rs:911
+#: src/sidebar.rs:960
 msgid "User sessions"
 msgstr "Eigene Sitzungen"
 
-#: src/sidebar.rs:919
+#: src/sidebar.rs:968
 msgid "SSH configuration"
 msgstr "SSH-Konfiguration"
 
-#: src/sidebar.rs:1260
+#: src/sidebar.rs:1309
 msgid "Linux"
 msgstr "Linux"
 
-#: src/sidebar.rs:1261
+#: src/sidebar.rs:1310
 msgid "Windows"
 msgstr "Windows"
 
-#: src/sidebar.rs:1262
+#: src/sidebar.rs:1311
 msgid "Database"
 msgstr "Datenbank"
 
-#: src/sidebar.rs:1263
+#: src/sidebar.rs:1312
 msgid "Web"
 msgstr "Web"
 
-#: src/sidebar.rs:1265
+#: src/sidebar.rs:1314
 msgid "Container"
 msgstr "Container"
 
-#: src/sidebar.rs:1266
+#: src/sidebar.rs:1315
 msgid "Star"
 msgstr "Stern"
 
-#: src/sidebar.rs:1298 src/tunnel_dialog.rs:197
+#: src/sidebar.rs:1347 src/tunnel_dialog.rs:197
 msgid "Running"
 msgstr "Läuft"
 
-#: src/sidebar.rs:1393
+#: src/sidebar.rs:1442
 msgid "Configured: {target}"
 msgstr "Konfiguriert: {target}"
 
-#: src/sidebar.rs:1398
+#: src/sidebar.rs:1447
 msgid "Also named: {names}"
 msgstr "Weitere Namen: {names}"
 
@@ -3714,7 +3728,7 @@ msgstr "Die Zwischendatei „{name}“ konnte nicht vom Server entfernt werden."
 msgid "no temporary file could be created"
 msgstr "es konnte keine temporäre Datei angelegt werden"
 
-#: src/tree_actions.rs:69 src/tree_actions.rs:478
+#: src/tree_actions.rs:69 src/tree_actions.rs:625
 msgid "The change could not be made."
 msgstr "Die Änderung konnte nicht ausgeführt werden."
 
@@ -3732,23 +3746,57 @@ msgstr ""
 msgid "For this tab only. The session itself stays as it is."
 msgstr "Nur für diesen Tab. Die Sitzung selbst bleibt, wie sie ist."
 
-#: src/tree_actions.rs:184
+#: src/tree_actions.rs:177
+msgid "Change Jump Hosts of {count} Sessions"
+msgstr "Sprunghosts von {count} Sitzungen ändern"
+
+#: src/tree_actions.rs:180
+msgid ""
+"The jump hosts of SSH sessions and the SSH gateways of RDP and VNC sessions: "
+"{names}."
+msgstr "Die Sprunghosts der SSH-Sitzungen und die SSH-Gateways der RDP- und VNC-Sitzungen: {names}."
+
+#: src/tree_actions.rs:185
+msgid "Left as they are, as hosts of ~/.ssh/config: {names}"
+msgstr "Bleiben unverändert, da Hosts aus ~/.ssh/config: {names}"
+
+#: src/tree_actions.rs:189
+msgid "Replace with these stations"
+msgstr "Durch diese Stationen ersetzen"
+
+#: src/tree_actions.rs:190
+msgid "Remove from all of them"
+msgstr "Bei allen entfernen"
+
+#: src/tree_actions.rs:233
+msgid "Jump hosts changed in {count} sessions."
+msgstr "Sprunghosts in {count} Sitzungen geändert."
+
+#: src/tree_actions.rs:238
+msgid "Not changed: {list}"
+msgstr "Nicht geändert: {list}"
+
+#: src/tree_actions.rs:249
+msgid "C_hange"
+msgstr "_Ändern"
+
+#: src/tree_actions.rs:318
 msgid "Move {count} Sessions"
 msgstr "{count} Sitzungen verschieben"
 
-#: src/tree_actions.rs:185 src/tree_actions.rs:276
+#: src/tree_actions.rs:319 src/tree_actions.rs:423
 msgid "Folder, e.g. Office/Floor 1. Leave it empty for no folder."
 msgstr "Ordner, z. B. Büro/Etage 1. Leer lassen für keinen Ordner."
 
-#: src/tree_actions.rs:200 src/tree_actions.rs:285
+#: src/tree_actions.rs:334 src/tree_actions.rs:432
 msgid "_Move"
 msgstr "_Verschieben"
 
-#: src/tree_actions.rs:206
+#: src/tree_actions.rs:340
 msgid "Delete {count} Sessions?"
 msgstr "{count} Sitzungen löschen?"
 
-#: src/tree_actions.rs:208
+#: src/tree_actions.rs:342
 msgid ""
 "These sessions are deleted: {names}. Saved tunnels of SSH sessions go with "
 "them; stored passwords stay in the password store. Open tabs stay open."
@@ -3757,28 +3805,36 @@ msgstr ""
 "Sitzungen gehen mit; gespeicherte Passwörter bleiben im Passwortspeicher. "
 "Offene Tabs bleiben offen."
 
-#: src/tree_actions.rs:224 src/tree_actions.rs:318 src/tree_actions.rs:377
-#: src/tree_actions.rs:455 src/tunnel_dialog.rs:392
+#: src/tree_actions.rs:358 src/tree_actions.rs:465 src/tree_actions.rs:524
+#: src/tree_actions.rs:602 src/tunnel_dialog.rs:392
 msgid "_Delete"
 msgstr "_Löschen"
 
-#: src/tree_actions.rs:236 src/tree_actions.rs:251 src/tree_actions.rs:401
+#: src/tree_actions.rs:364
+msgid "There is no session here whose jump hosts can be changed."
+msgstr "Hier gibt es keine Sitzung, deren Sprunghosts sich ändern lassen."
+
+#: src/tree_actions.rs:366
+msgid "Hosts of ~/.ssh/config are changed in their own dialog: {names}"
+msgstr "Hosts aus ~/.ssh/config werden in ihrem eigenen Dialog geändert: {names}"
+
+#: src/tree_actions.rs:383 src/tree_actions.rs:398 src/tree_actions.rs:548
 msgid "The session could not be read."
 msgstr "Die Sitzung konnte nicht gelesen werden."
 
-#: src/tree_actions.rs:269
+#: src/tree_actions.rs:416
 msgid "Copied as {name}."
 msgstr "Kopiert als {name}."
 
-#: src/tree_actions.rs:275
+#: src/tree_actions.rs:422
 msgid "Move {name}"
 msgstr "{name} verschieben"
 
-#: src/tree_actions.rs:298 src/tree_actions.rs:439
+#: src/tree_actions.rs:445 src/tree_actions.rs:586
 msgid "Delete {name}?"
 msgstr "{name} löschen?"
 
-#: src/tree_actions.rs:301
+#: src/tree_actions.rs:448
 msgid ""
 "The file of the session and its saved tunnels are deleted. Open tabs stay "
 "open."
@@ -3786,7 +3842,7 @@ msgstr ""
 "Die Datei der Sitzung und ihre gespeicherten Tunnel werden gelöscht. Offene "
 "Tabs bleiben offen."
 
-#: src/tree_actions.rs:304
+#: src/tree_actions.rs:451
 msgid ""
 "The profile is deleted. Open tabs stay open, and a stored password stays in "
 "the password store."
@@ -3794,43 +3850,43 @@ msgstr ""
 "Das Profil wird gelöscht. Offene Tabs bleiben offen, und ein gespeichertes "
 "Passwort bleibt im Passwortspeicher."
 
-#: src/tree_actions.rs:307
+#: src/tree_actions.rs:454
 msgid "The file of the session is deleted. Open tabs stay open."
 msgstr "Die Datei der Sitzung wird gelöscht. Offene Tabs bleiben offen."
 
-#: src/tree_actions.rs:322
+#: src/tree_actions.rs:469
 msgid "New Folder"
 msgstr "Neuer Ordner"
 
-#: src/tree_actions.rs:324
+#: src/tree_actions.rs:471
 msgid "Name of the folder"
 msgstr "Name des Ordners"
 
-#: src/tree_actions.rs:326
+#: src/tree_actions.rs:473
 msgid "Name of the folder in {folder}"
 msgstr "Name des Ordners in {folder}"
 
-#: src/tree_actions.rs:337
+#: src/tree_actions.rs:484
 msgid "_Create"
 msgstr "_Anlegen"
 
-#: src/tree_actions.rs:342
+#: src/tree_actions.rs:489
 msgid "Rename {name}"
 msgstr "{name} umbenennen"
 
-#: src/tree_actions.rs:343
+#: src/tree_actions.rs:490
 msgid "New name of the folder"
 msgstr "Neuer Name des Ordners"
 
-#: src/tree_actions.rs:352
+#: src/tree_actions.rs:499
 msgid "_Rename"
 msgstr "_Umbenennen"
 
-#: src/tree_actions.rs:365
+#: src/tree_actions.rs:512
 msgid "Delete the Folder {name}?"
 msgstr "Ordner {name} löschen?"
 
-#: src/tree_actions.rs:367
+#: src/tree_actions.rs:514
 msgid ""
 "The folder and the folders in it are deleted. No session is deleted: they "
 "move one folder up."
@@ -3838,18 +3894,18 @@ msgstr ""
 "Der Ordner und die Ordner darin werden gelöscht. Es wird keine Sitzung "
 "gelöscht: Die Sitzungen rücken einen Ordner nach oben."
 
-#: src/tree_actions.rs:404
+#: src/tree_actions.rs:551
 msgid "{name} cannot be deleted: {reason}"
 msgstr "{name} kann nicht gelöscht werden: {reason}"
 
-#: src/tree_actions.rs:412
+#: src/tree_actions.rs:559
 msgid ""
 "These lines are removed from {file}. Comments above and below them stay."
 msgstr ""
 "Diese Zeilen werden aus {file} entfernt. Kommentare darüber und darunter "
 "bleiben stehen."
 
-#: src/tree_actions.rs:423
+#: src/tree_actions.rs:570
 msgid ""
 "Its folder, favorite mark, symbol and comment in sessions.toml are removed "
 "as well."
@@ -3857,25 +3913,25 @@ msgstr ""
 "Ordner, Favoritenmarkierung, Symbol und Kommentar in sessions.toml werden "
 "ebenfalls entfernt."
 
-#: src/tree_actions.rs:430
+#: src/tree_actions.rs:577
 msgid ""
 "These sessions go through {name} as a jump host or SSH gateway: {sessions}"
 msgstr ""
 "Diese Sitzungen gehen über {name} als Jumphost oder SSH-Gateway: {sessions}"
 
-#: src/tree_actions.rs:447
+#: src/tree_actions.rs:594
 msgid "Also remove its saved tunnels from tunnels.toml ({count})"
 msgstr "Auch die gespeicherten Tunnel aus tunnels.toml entfernen ({count})"
 
-#: src/tree_actions.rs:480
+#: src/tree_actions.rs:627
 msgid "{name} was deleted from {file}."
 msgstr "{name} wurde aus {file} gelöscht."
 
-#: src/tree_actions.rs:486
+#: src/tree_actions.rs:633
 msgid "A copy is at {file}."
 msgstr "Eine Sicherung liegt unter {file}."
 
-#: src/tree_actions.rs:494
+#: src/tree_actions.rs:641
 msgid ""
 "The file was changed meanwhile. It was read again; nothing was deleted yet."
 msgstr ""

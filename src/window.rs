@@ -10710,10 +10710,14 @@ mod tests {
             enabled(Some("web1")),
             [true, true, false, true, true, true, true]
         );
-        assert_eq!(enabled(Some("Databases 1")), [true; 5]);
+        assert_eq!(enabled(Some("Databases 1")), [true; 6]);
         let labels: Vec<String> = menu(Some("Databases 1")).into_iter().map(|e| e.0).collect();
-        assert_eq!(labels.last().map(String::as_str), Some("Open All Sessions"));
-        assert_eq!(menu(None).len(), 2);
+        assert_eq!(
+            labels[4..],
+            ["Open All Sessions", "Change Jump Hosts\u{2026}"]
+        );
+        // The free area: new session, new folder, and the jump hosts of all.
+        assert_eq!(menu(None).len(), 3);
         assert!(window.sessions.menu_by_key("web1"));
 
         // A new session in a folder, with what only ssh knows.
@@ -10900,7 +10904,8 @@ mod tests {
             [
                 "Open 2 Sessions",
                 "Move to Folder\u{2026}",
-                "Delete\u{2026}"
+                "Delete\u{2026}",
+                "Change Jump Hosts\u{2026}"
             ]
         );
         window.sessions.pick("move-selected");
@@ -10909,6 +10914,29 @@ mod tests {
         for alias in ["fresher", "fresher-copy"] {
             assert!(text(alias).contains("# lotse-folder: Pair\n"), "{alias}");
         }
+
+        // The jump hosts of a folder, replaced and removed together.
+        menu(Some("Pair 2"));
+        window.sessions.pick("change-ways");
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        assert!(question.heading().is_some_and(|h| h.contains('2')));
+        // Nothing to replace with yet.
+        assert!(!question.is_response_enabled("yes"));
+        crate::tree_actions::fill_ways(&question, false, "bastion.example.org");
+        assert!(question.is_response_enabled("yes"));
+        answer(None, "yes");
+        let jumped = |alias: &str| text(alias).contains("ProxyJump bastion.example.org\n");
+        wait_until("replaced", || jumped("fresher") && jumped("fresher-copy"));
+        menu(Some("Pair 2"));
+        window.sessions.pick("change-ways");
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        crate::tree_actions::fill_ways(&question, true, "");
+        answer(None, "yes");
+        wait_until("removed", || {
+            !text("fresher").contains("ProxyJump") && !text("fresher-copy").contains("ProxyJump")
+        });
 
         // Deleting a session asks first.
         menu(Some("fresher"));

@@ -4571,3 +4571,23 @@ of one number.
       notes of the way kept apart in `way_notes`).
     - One choice for all sessions; per folder or per session is the edit
       afterwards (decision 353).
+
+353. **Jump hosts changed afterwards, for a folder, a selection or all.**
+    - Asked by the user together with 352: change the jump hosts later,
+      globally or for one folder.
+    - "Change Jump Hosts…" in the menu of a folder (its sessions and those
+      of its folders), of several selected sessions, and of the free area
+      (all sessions of "User sessions"). A question names the sessions and
+      offers "Replace with these stations" (the station list again; the
+      answer is greyed out until one is there) or "Remove from all of them".
+    - Changed are the jump hosts (ProxyJump) of Lotse's SSH sessions and the
+      SSH gateways of RDP and VNC sessions, through `manage::set_way`, which
+      reads the session and stores it as the dialog would (`update`): what
+      the user wrote into the file by hand stays.
+    - Hosts of ~/.ssh/config are left as they are and named in the
+      question: writing many blocks of the user's file at once goes beyond
+      decision 291, which asks before each one with its lines.
+    - One after the other; a session that cannot take the change (it would
+      pass through itself, a ProxyCommand set by hand) is named in the
+      message at the end, the others are changed. Sessions of other kinds
+      (Telnet, serial, FTP, SFTP) are not counted.

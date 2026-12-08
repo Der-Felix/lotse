@@ -65,6 +65,13 @@ pub enum Request {
     OpenHosts(Vec<Host>),
     MoveHosts(Vec<Host>),
     DeleteHosts(Vec<Host>),
+    /// Jump hosts and SSH gateways of a folder, a selection or all sessions,
+    /// removed or replaced together: the sessions that Lotse may change,
+    /// with the names of those it may not (hosts of ~/.ssh/config).
+    ChangeWays {
+        hosts: Vec<Host>,
+        others: Vec<String>,
+    },
 }
 
 /// What is selected in the tree.
@@ -104,18 +111,24 @@ fn host_menu() -> [(&'static str, String); 7] {
     ]
 }
 
-fn folder_menu() -> [(&'static str, String); 5] {
+fn folder_menu() -> [(&'static str, String); 6] {
     [
         ("new-session", gettext("New Session Here…")),
         ("new-folder", gettext("New Folder…")),
         ("rename-folder", gettext("Rename Folder…")),
         ("delete-folder", gettext("Delete Folder…")),
         ("open-all", gettext("Open All Sessions")),
+        change_ways(),
     ]
 }
 
+/// Jump hosts of a folder, a selection or, on the free area, of all.
+fn change_ways() -> (&'static str, String) {
+    ("change-ways", gettext("Change Jump Hosts…"))
+}
+
 /// The menu of several sessions selected together.
-fn hosts_menu(count: usize) -> [(&'static str, String); 3] {
+fn hosts_menu(count: usize) -> [(&'static str, String); 4] {
     [
         (
             "open-selected",
@@ -123,6 +136,7 @@ fn hosts_menu(count: usize) -> [(&'static str, String); 3] {
         ),
         ("move-selected", gettext("Move to Folder…")),
         ("delete-selected", gettext("Delete…")),
+        change_ways(),
     ]
 }
 
@@ -646,7 +660,7 @@ impl Inner {
     fn entries(&self, clicked: &Clicked) -> Vec<(&'static str, String, bool)> {
         let entry = |(name, text): (&'static str, String), enabled| (name, text, enabled);
         let all =
-            |entries: [(&'static str, String); 5]| entries.into_iter().map(|e| entry(e, true));
+            |entries: [(&'static str, String); 6]| entries.into_iter().map(|e| entry(e, true));
         match clicked {
             Clicked::Host(host, _) => {
                 let own = self.is_own(host);
@@ -680,8 +694,34 @@ impl Inner {
                     })
                     .collect()
             }
-            Clicked::Nothing => all(folder_menu()).take(2).collect(),
+            Clicked::Nothing => all(folder_menu())
+                .take(2)
+                .chain([entry(change_ways(), true)])
+                .collect(),
         }
+    }
+
+    /// The request to change the jump hosts of these sessions: those that
+    /// have them or could have them, the ones that Lotse may not change by
+    /// name.
+    fn change_ways_of(&self, hosts: Vec<Host>) -> Request {
+        let mut own = Vec::new();
+        let mut others = Vec::new();
+        for host in hosts {
+            let way = match &host {
+                Host::Ssh(_) | Host::Rdp(_) => true,
+                Host::Plain(plain) => matches!(plain.link, lotse_core::plain::Link::Vnc { .. }),
+            };
+            if !way {
+                continue;
+            }
+            if self.is_own(&host) {
+                own.push(host);
+            } else {
+                others.push(host.name().to_owned());
+            }
+        }
+        Request::ChangeWays { hosts: own, others }
     }
 
     fn prepare(&self, clicked: Clicked) {
@@ -748,6 +788,15 @@ impl Inner {
             ("open-selected", Clicked::Hosts(hosts)) => Request::OpenHosts(hosts),
             ("move-selected", Clicked::Hosts(hosts)) => Request::MoveHosts(hosts),
             ("delete-selected", Clicked::Hosts(hosts)) => Request::DeleteHosts(hosts),
+            ("change-ways", Clicked::Hosts(hosts)) => self.change_ways_of(hosts),
+            ("change-ways", Clicked::Folder(path)) => {
+                let hosts = self.tree.borrow().hosts_in(&path);
+                self.change_ways_of(hosts)
+            }
+            ("change-ways", Clicked::Nothing) => {
+                let hosts = self.tree.borrow().hosts_in(&[]);
+                self.change_ways_of(hosts)
+            }
             _ => return,
         };
         if let Some(handler) = &*self.on_request.borrow() {
@@ -1550,12 +1599,28 @@ mod tests {
             [
                 "Open 2 Sessions",
                 "Move to Folder\u{2026}",
-                "Delete\u{2026}"
+                "Delete\u{2026}",
+                "Change Jump Hosts\u{2026}"
             ]
         );
         // db1 is a host of ~/.ssh/config: not deleted together with others.
         let enabled: Vec<bool> = menu.iter().map(|e| e.1).collect();
-        assert_eq!(enabled, [true, true, false]);
+        assert_eq!(enabled, [true, true, false, true]);
+        // Its jump hosts are not changed with the others, but named.
+        let requests: Rc<RefCell<Vec<Request>>> = Rc::default();
+        let seen = requests.clone();
+        list.connect_request(move |request| seen.borrow_mut().push(request));
+        list.pick("change-ways");
+        match requests.borrow().as_slice() {
+            [Request::ChangeWays { hosts, others }] => {
+                let names: Vec<&str> = hosts.iter().map(Host::name).collect();
+                assert_eq!(
+                    (names, others.as_slice()),
+                    (vec!["loose"], &["db1".to_owned()][..])
+                );
+            }
+            other => panic!("{other:?}"),
+        }
         // A row that is not selected has its own menu.
         assert_eq!(list.menu_of(Some("web1")).len(), 7);
         // Enter opens each.

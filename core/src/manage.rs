@@ -748,6 +748,46 @@ fn not_this_kind() -> String {
     gettext("The kind of a session cannot be changed.")
 }
 
+/// Puts these stations in place of the jump hosts of an SSH session or the
+/// SSH gateway of an RDP or VNC session; none removes them. Whether the
+/// session changed; an error says why it was left as it is. Blocking.
+pub fn set_way(
+    home: &Path,
+    config_dir: &Path,
+    target: &Target,
+    stations: &[String],
+) -> Result<bool, String> {
+    let mut session = read_own(home, config_dir, target)?;
+    match session.kind {
+        Kind::Ssh => {
+            if let Target::Ssh(alias) = target {
+                if stations.iter().any(|station| station == alias) {
+                    return Err(gettext("It would pass through itself."));
+                }
+            }
+            let jump = crate::chain::join(stations);
+            if session.ssh.jump == jump {
+                return Ok(false);
+            }
+            if !jump.is_empty() && !session.ssh.proxy_command.is_empty() {
+                return Err(gettext(
+                    "A jump host cannot be set next to the ProxyCommand that was set by hand.",
+                ));
+            }
+            session.ssh.jump = jump;
+        }
+        Kind::Rdp | Kind::Vnc => {
+            if session.gateway == stations {
+                return Ok(false);
+            }
+            session.gateway = stations.to_vec();
+        }
+        _ => return Err(gettext("This kind of session has no jump hosts.")),
+    }
+    update(home, config_dir, target, &session)?;
+    Ok(true)
+}
+
 /// Makes a copy under a new name and returns that name. For an SSH session
 /// the whole file is copied, with what the user wrote into it; passwords are
 /// never copied.
@@ -1465,6 +1505,42 @@ mod tests {
     }
 
     const START: &str = "Lab() Prod(Desk(Office PC) Old(legacy Office PC) Web(web1) legacy web1)";
+
+    /// Jump hosts and gateways set, replaced and removed afterwards, as for
+    /// a folder or a selection.
+    #[test]
+    fn jump_hosts_and_gateways_are_set_and_removed() {
+        let home = Home::new("set-way");
+        let (h, c) = (&home.0, &home.config());
+        let web = Target::Ssh("web1".into());
+        let office = Target::Rdp("office".into());
+        let two = path(&["CORP\\me@bastion.example.org:2222", "inner"]);
+        assert_eq!(set_way(h, c, &web, &two), Ok(true));
+        assert_eq!(set_way(h, c, &web, &two), Ok(false));
+        let text = fs::read_to_string(home.ssh("web1")).expect("read");
+        assert!(
+            text.contains("    ProxyJump CORP\\me@bastion.example.org:2222,inner\n"),
+            "{text}"
+        );
+        // What else the file says stays.
+        assert!(text.contains("    Compression yes\n"), "{text}");
+        assert_eq!(set_way(h, c, &office, &two), Ok(true));
+        assert_eq!(read(h, c, &office).expect("read").gateway, two);
+        let rdp = fs::read_to_string(home.rdp("office")).expect("read");
+        assert!(rdp.contains("extra = 1"), "{rdp}");
+        // Removed.
+        assert_eq!(set_way(h, c, &web, &[]), Ok(true));
+        assert_eq!(read(h, c, &web).expect("read").ssh.jump, "");
+        assert_eq!(set_way(h, c, &office, &[]), Ok(true));
+        assert!(read(h, c, &office).expect("read").gateway.is_empty());
+        // Not through itself, not beside a ProxyCommand set by hand.
+        assert!(set_way(h, c, &web, &path(&["web1"])).is_err());
+        let with_proxy = WEB.replace("Compression yes", "ProxyCommand nc %h %p");
+        fs::write(home.ssh("web1"), with_proxy).expect("write");
+        assert!(set_way(h, c, &web, &path(&["j1"])).is_err());
+        assert_eq!(set_way(h, c, &web, &[]), Ok(false));
+        assert_eq!(home.shown(), START);
+    }
 
     #[test]
     fn a_host_of_the_ssh_configuration_is_edited_placed_and_deleted() {

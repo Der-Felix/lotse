@@ -164,6 +164,140 @@ pub fn ask_user(
     dialog
 }
 
+/// Asks how to change the jump hosts and SSH gateways of these sessions:
+/// remove them, or replace them with stations typed here. Then changes
+/// one session after the other; one that cannot be changed is named and the
+/// rest goes on.
+fn ask_ways(
+    parent: &impl IsA<gtk::Widget>,
+    hosts: Vec<Host>,
+    others: &[String],
+    hooks: Rc<Hooks>,
+) -> adw::AlertDialog {
+    let heading = gettext("Change Jump Hosts of {count} Sessions")
+        .replace("{count}", &hosts.len().to_string());
+    let mut body = gettext(
+        "The jump hosts of SSH sessions and the SSH gateways of RDP and VNC sessions: {names}.",
+    )
+    .replace("{names}", &names_of(&hosts));
+    if !others.is_empty() {
+        body += "\n\n";
+        body += &gettext("Left as they are, as hosts of ~/.ssh/config: {names}")
+            .replace("{names}", &printable(&others.join(", ")));
+    }
+    let names = [
+        gettext("Replace with these stations"),
+        gettext("Remove from all of them"),
+    ];
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let choice = gtk::DropDown::from_strings(&names);
+    choice.set_halign(gtk::Align::Start);
+    let stations = crate::stations::StationList::new();
+    let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    extra.append(&choice);
+    extra.append(&stations.root);
+    let targets: Vec<(Target, String)> = hosts
+        .iter()
+        .map(|host| (target_of(host), host.name().to_owned()))
+        .collect();
+    let wanted = {
+        let (choice, stations) = (choice.clone(), stations.clone());
+        move || -> Option<Vec<String>> {
+            if choice.selected() == 1 {
+                return Some(Vec::new());
+            }
+            stations.stations().ok().filter(|s| !s.is_empty())
+        }
+    };
+    let wanted = Rc::new(wanted);
+    let answer = {
+        let wanted = wanted.clone();
+        move |_| {
+            let Some(stations) = wanted() else { return };
+            let targets = targets.clone();
+            change(
+                &hooks,
+                move |home, config| {
+                    let mut changed = 0;
+                    let mut failed = Vec::new();
+                    for (target, name) in &targets {
+                        match manage::set_way(home, config, target, &stations) {
+                            Ok(true) => changed += 1,
+                            Ok(false) => {}
+                            Err(reason) => failed.push(format!("{}: {reason}", printable(name))),
+                        }
+                    }
+                    Ok((changed, failed))
+                },
+                |(changed, failed): (usize, Vec<String>)| {
+                    let mut text = gettext("Jump hosts changed in {count} sessions.")
+                        .replace("{count}", &changed.to_string());
+                    if !failed.is_empty() {
+                        text += "\n";
+                        text +=
+                            &gettext("Not changed: {list}").replace("{list}", &failed.join("; "));
+                    }
+                    Some(text)
+                },
+            );
+        }
+    };
+    let dialog = ask(
+        parent,
+        &heading,
+        &body,
+        &gettext("C_hange"),
+        false,
+        None,
+        answer,
+    );
+    dialog.set_extra_child(Some(&extra));
+    let follow = {
+        let (dialog, choice, stations) = (dialog.downgrade(), choice.clone(), stations.clone());
+        let wanted = wanted.clone();
+        move || {
+            stations.root.set_visible(choice.selected() == 0);
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.set_response_enabled("yes", wanted().is_some());
+            }
+        }
+    };
+    let follow = Rc::new(follow);
+    let again = follow.clone();
+    choice.connect_selected_notify(move |_| again());
+    let again = follow.clone();
+    stations.connect_changed(move || again());
+    follow();
+    // The list keeps itself through its handler while the question is
+    // shown; afterwards that ends.
+    dialog.connect_closed(move |_| stations.connect_changed(|| {}));
+    dialog
+}
+
+/// Fills the question of `ask_ways`: remove, or replace with one station
+/// typed as a host.
+#[cfg(test)]
+pub fn fill_ways(dialog: &adw::AlertDialog, remove: bool, host: &str) {
+    fn first<T: IsA<gtk::Widget>>(widget: &gtk::Widget) -> Option<T> {
+        if let Some(found) = widget.downcast_ref::<T>() {
+            return Some(found.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if let Some(found) = first::<T>(&widget) {
+                return Some(found);
+            }
+            child = widget.next_sibling();
+        }
+        None
+    }
+    let extra = dialog.extra_child().expect("extra");
+    let choice = extra.first_child().and_downcast::<gtk::DropDown>();
+    choice.expect("choice").set_selected(u32::from(remove));
+    let list = extra.last_child().expect("stations");
+    first::<gtk::Entry>(&list).expect("host").set_text(host);
+}
+
 /// Does what was picked. Returns the question, if one is asked first.
 pub fn run(
     parent: &impl IsA<gtk::Widget>,
@@ -223,6 +357,19 @@ pub fn run(
             };
             let yes = gettext("_Delete");
             Some(ask(parent, &heading, &body, &yes, true, None, answer))
+        }
+        Request::ChangeWays { hosts, others } => {
+            if hosts.is_empty() {
+                let text = if others.is_empty() {
+                    gettext("There is no session here whose jump hosts can be changed.")
+                } else {
+                    gettext("Hosts of ~/.ssh/config are changed in their own dialog: {names}")
+                        .replace("{names}", &printable(&others.join(", ")))
+                };
+                (hooks.done)(Ok(Some(text)));
+                return None;
+            }
+            Some(ask_ways(parent, hosts, &others, hooks))
         }
         Request::Edit(host) => {
             let target = target_of(&host);

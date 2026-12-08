@@ -22,6 +22,9 @@ published; none of them was uploaded.
   the file, removed, or replaced by stations entered in the preview. A
   session whose jump hosts cannot be used is shown with the reason and can
   be imported with removed or replaced ones.
+- "Change Jump Hosts…" in the menu of a folder, of several selected
+  sessions and of the free area (all sessions) removes or replaces the jump
+  hosts and SSH gateways of those sessions at once.
 
 ### Changed
 - Import from MobaXterm or a file: sessions whose name is taken are listed

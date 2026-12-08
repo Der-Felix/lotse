@@ -82,8 +82,9 @@ line below the tree, with a tooltip.
 
 Ctrl and a click add a row to the selection, Shift and a click select all
 rows up to it. The menu of a row in a selection of several sessions acts on
-all of them: "Open N Sessions", "Move to Folder…" and "Delete…" (not for
-hosts of `~/.ssh/config`, which are deleted one by one). Enter opens every
+all of them: "Open N Sessions", "Move to Folder…", "Delete…" (not for
+hosts of `~/.ssh/config`, which are deleted one by one) and "Change Jump
+Hosts…". Enter opens every
 selected session, and the key Delete asks to delete what is selected.
 
 A click with the right mouse button on a row, or the menu key, opens its menu:
@@ -98,6 +99,11 @@ A click with the right mouse button on a row, or the menu key, opens its menu:
   "Delete Folder…". Deleting a folder deletes no session: they move one folder
   up.
 - On the free area: a new session or folder at the top.
+- "Change Jump Hosts…" on a folder, a selection or the free area (then for
+  all sessions) removes the jump hosts of the SSH sessions and the SSH
+  gateways of the RDP and VNC sessions there, or replaces them with stations
+  you enter. Hosts of `~/.ssh/config` are left as they are and named; change
+  them in their own dialog.
 
 Deleting asks first. A stored RDP password is not removed with its profile: it
 belongs to host and user, and another profile may use it. Remove it with the
