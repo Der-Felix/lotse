@@ -2,7 +2,7 @@
 
 # Status
 
-## After 1.5.0
+## Release preparation of 1.5.1
 
 GitHub issue 9, second part (DECISIONS 359): SSH sessions without the Include
 line. The question about the line has a third answer, "Only in Lotse": it
@@ -10,18 +10,22 @@ writes `ssh_config_include = false` into settings.toml, leaves
 `~/.ssh/config` alone, and every ssh of Lotse reads
 `~/.config/lotse/ssh_config` through `-F`. On Windows a path with a space is
 given to ssh as its 8.3 short name, because OpenSSH there hands it on to the
-ssh of a jump host without quotes.
+ssh of a jump host without quotes. Two tests that failed now and then were
+looked at: an SFTP tab could lose its connection right after the login,
+in real use as well (DECISIONS 360), and on Windows the RDP channel waited
+a little less than asked for (361).
 
 Tested in Debian 13 under WSL 2, Xvfb, `GSK_RENDERER=cairo`: 83 unit tests
-of the app, 251 of the core, 145 of 145 UI tests (one of them,
-`sshd_sftp_tab_shows_files_without_a_terminal`, ran out of time once in the
-full run and passed alone; it does not use the new path), among them a new
-one for "Only in Lotse" and the four with a chain of three sshd. On Windows
-(MSYS2 UCRT64, Rust 1.85.1): clippy, the build, the unit tests of ssh,
-store and helpers, a test of the short name, and by hand a jump through a
-short name whose second ssh read the file. Not checked: a login through a
-jump host with "Only in Lotse" against a real sshd, on either system, and
-the dialog on a real screen.
+of the app, 251 of the core, 146 of 146 UI tests in the run of
+`scripts/release.sh -B`, among them two for "Only in Lotse" (one logs in
+through two jump hosts of the chain of test servers with Lotse's own
+configuration only), and the SFTP test of 360 20 times in a row. On
+Windows (MSYS2 UCRT64, Rust 1.85.1): clippy, the build, 80 unit tests of
+the app and those of ssh, store and helpers of the core, a test of the
+short name, by hand a jump through a short name whose second ssh read the
+file, and the timeout test of the RDP channel 200 times in a row. Not
+checked: "Only in Lotse" against a real server outside the test servers,
+a jump host on Windows with a real sshd, and the dialog on a real screen.
 
 ## Release preparation of 1.5.0
 

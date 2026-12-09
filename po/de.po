@@ -6,9 +6,9 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: lotse 1.5.0\n"
+"Project-Id-Version: lotse 1.5.1\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-09 09:17+0100\n"
+"POT-Creation-Date: 2026-12-09 09:55+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -909,7 +909,7 @@ msgstr ""
 msgid "~/.ssh/config could not be extended: {reason}"
 msgstr "~/.ssh/config konnte nicht erweitert werden: {reason}"
 
-#: core/src/store.rs:622 src/import_dialog.rs:709 src/window.rs:2381
+#: core/src/store.rs:622 src/import_dialog.rs:709 src/window.rs:2396
 msgid "~/.ssh/config was extended. Backup: {file}"
 msgstr "~/.ssh/config wurde erweitert. Sicherung: {file}"
 
@@ -1096,8 +1096,8 @@ msgstr "Antwort"
 #: src/new_session.rs:480 src/new_session.rs:1374 src/new_session.rs:2220
 #: src/new_session.rs:2279 src/rdp/dialogs.rs:82 src/rdp/dialogs.rs:174
 #: src/tree_actions.rs:89 src/tree_actions.rs:609 src/tunnel_dialog.rs:391
-#: src/tunnel_editor.rs:292 src/window.rs:1678 src/window.rs:2467
-#: src/window.rs:2738
+#: src/tunnel_editor.rs:292 src/window.rs:1693 src/window.rs:2482
+#: src/window.rs:2753
 msgid "_Cancel"
 msgstr "_Abbrechen"
 
@@ -1130,7 +1130,7 @@ msgstr "_Ja, vertrauen"
 msgid "_Yes"
 msgstr "_Ja"
 
-#: src/askpass.rs:856 src/new_session.rs:478 src/window.rs:2468
+#: src/askpass.rs:856 src/new_session.rs:478 src/window.rs:2483
 msgid "_OK"
 msgstr "_OK"
 
@@ -1145,8 +1145,8 @@ msgstr "Gestoppt."
 #: src/carriers.rs:486 src/carriers.rs:572 src/carriers.rs:677
 #: src/export_dialog.rs:453 src/import_dialog.rs:500 src/new_session.rs:2241
 #: src/opened.rs:216 src/opened.rs:222 src/rdp/tab.rs:1138 src/rdp/tab.rs:1196
-#: src/window.rs:1778 src/window.rs:2106 src/window.rs:2491 src/window.rs:2570
-#: src/window.rs:3044 src/window.rs:3932
+#: src/window.rs:1793 src/window.rs:2121 src/window.rs:2506 src/window.rs:2585
+#: src/window.rs:3059 src/window.rs:3950
 msgid "internal error"
 msgstr "interner Fehler"
 
@@ -1179,7 +1179,7 @@ msgstr "Die Verbindung zu {name} kam nicht zustande."
 msgid "Left out: {count}"
 msgstr "Ausgelassen: {count}"
 
-#: src/export_dialog.rs:77 src/window.rs:2609
+#: src/export_dialog.rs:77 src/window.rs:2624
 msgid "Sessions exported: {count}"
 msgstr "Sitzungen exportiert: {count}"
 
@@ -1280,7 +1280,7 @@ msgid "The file could not be written."
 msgstr "Die Datei konnte nicht geschrieben werden."
 
 #: src/forwards.rs:273 src/forwards.rs:311 src/forwards.rs:337
-#: src/gateway_link.rs:257 src/window.rs:2309
+#: src/gateway_link.rs:257 src/window.rs:2324
 msgid "ssh could not be started."
 msgstr "ssh konnte nicht gestartet werden."
 
@@ -1401,7 +1401,7 @@ msgstr "Das System meldet:"
 msgid "The tab was closed."
 msgstr "Der Tab wurde geschlossen."
 
-#: src/gateway_link.rs:221 src/window.rs:2295
+#: src/gateway_link.rs:221 src/window.rs:2310
 msgid "No free port was found on this computer."
 msgstr "Auf diesem Rechner wurde kein freier Port gefunden."
 
@@ -4022,7 +4022,7 @@ msgstr ""
 "SSH-Sitzung zu einem Host dahinter oder umgekehrt. Legen Sie einen mit "
 "„Neuer Tunnel…“ an."
 
-#: src/tunnel_dialog.rs:127 src/window.rs:1185
+#: src/tunnel_dialog.rs:127 src/window.rs:1200
 msgid "Not used: {problem}"
 msgstr "Nicht verwendet: {problem}"
 
@@ -4290,39 +4290,39 @@ msgstr "Unter 1024 darf nur ein Programm mit Administratorrechten lauschen."
 msgid "lotse: there is no session named “{name}”."
 msgstr "lotse: Es gibt keine Sitzung namens „{name}“."
 
-#: src/window.rs:448
+#: src/window.rs:463
 msgid "Quick connect…"
 msgstr "Schnellverbindung …"
 
-#: src/window.rs:449
+#: src/window.rs:464
 msgid "user@host:port or rdp://host, then Enter"
 msgstr "benutzer@host:port oder rdp://host, dann Eingabetaste"
 
-#: src/window.rs:1202
+#: src/window.rs:1217
 msgid "settings.toml is unusable and will not be changed: {reason}"
 msgstr "settings.toml ist unbrauchbar und wird nicht geändert: {reason}"
 
-#: src/window.rs:1295
+#: src/window.rs:1310
 msgid "The settings could not be saved: {reason}"
 msgstr "Die Einstellungen konnten nicht gespeichert werden: {reason}"
 
-#: src/window.rs:1365
+#: src/window.rs:1380
 msgid "There is no tab to show beside this one."
 msgstr "Es gibt keinen Tab, der daneben gezeigt werden könnte."
 
-#: src/window.rs:1574
+#: src/window.rs:1589
 msgid "MultiExec needs at least two terminal tabs."
 msgstr "MultiExec braucht mindestens zwei Terminal-Tabs."
 
-#: src/window.rs:1620
+#: src/window.rs:1635
 msgid "MultiExec was stopped: one of its terminals has ended."
 msgstr "MultiExec wurde beendet: Eines seiner Terminals ist beendet."
 
-#: src/window.rs:1664
+#: src/window.rs:1679
 msgid "Paste text with line breaks?"
 msgstr "Text mit Zeilenumbrüchen einfügen?"
 
-#: src/window.rs:1666
+#: src/window.rs:1681
 msgid ""
 "Lines: {count}. A program in the terminal may run each of them as a command "
 "at once."
@@ -4330,194 +4330,194 @@ msgstr ""
 "Zeilen: {count}. Ein Programm im Terminal kann jede davon sofort als Befehl "
 "ausführen."
 
-#: src/window.rs:1671
+#: src/window.rs:1686
 msgid "MultiExec is on: the text goes to {count} terminals."
 msgstr "MultiExec ist an: Der Text geht an {count} Terminals."
 
-#: src/window.rs:1679
+#: src/window.rs:1694
 msgid "_Paste"
 msgstr "_Einfügen"
 
-#: src/window.rs:1712
+#: src/window.rs:1727
 msgid "Record the Output"
 msgstr "Ausgabe mitschneiden"
 
-#: src/window.rs:1775
+#: src/window.rs:1790
 msgid "The output cannot be recorded: {reason}"
 msgstr "Die Ausgabe kann nicht mitgeschnitten werden: {reason}"
 
-#: src/window.rs:1856 src/window.rs:3569
+#: src/window.rs:1871 src/window.rs:3587
 msgid "Could not start the process:"
 msgstr "Der Prozess konnte nicht gestartet werden:"
 
-#: src/window.rs:1951
+#: src/window.rs:1966
 msgid "The RDP profiles could not be read."
 msgstr "Die RDP-Profile konnten nicht gelesen werden."
 
-#: src/window.rs:1986
+#: src/window.rs:2001
 msgid "The RDP profile {name} has an error and is not used."
 msgstr "Das RDP-Profil {name} ist fehlerhaft und wird nicht benutzt."
 
-#: src/window.rs:2120
+#: src/window.rs:2135
 msgid "The SSH gateway needs a shared connection, which is not possible here."
 msgstr ""
 "Das SSH-Gateway braucht eine gemeinsame Verbindung, die hier nicht möglich "
 "ist."
 
-#: src/window.rs:2153
+#: src/window.rs:2168
 msgid ""
 "The connection to the SSH gateway {gateway} cannot be shared, which it needs."
 msgstr ""
 "Die Verbindung zum SSH-Gateway {gateway} lässt sich nicht gemeinsam nutzen, "
 "das braucht es aber."
 
-#: src/window.rs:2249 src/window.rs:2306
+#: src/window.rs:2264 src/window.rs:2321
 msgid "The SSH gateway {gateway} did not forward to {target}: {reason}"
 msgstr ""
 "Das SSH-Gateway {gateway} hat nicht zu {target} weitergeleitet: {reason}"
 
-#: src/window.rs:2427
+#: src/window.rs:2442
 msgid "There is no session named “{name}”."
 msgstr "Es gibt keine Sitzung namens „{name}“."
 
-#: src/window.rs:2446
+#: src/window.rs:2461
 msgid "Select a folder in the session tree first."
 msgstr "Wählen Sie zuerst einen Ordner im Sitzungsbaum."
 
-#: src/window.rs:2450
+#: src/window.rs:2465
 msgid "Select a session in the session tree first."
 msgstr "Wählen Sie zuerst eine Sitzung im Sitzungsbaum."
 
-#: src/window.rs:2463
+#: src/window.rs:2478
 msgid "Symbol of the Folder"
 msgstr "Symbol des Ordners"
 
-#: src/window.rs:2528
+#: src/window.rs:2543
 msgid "MobaXterm sessions"
 msgstr "MobaXterm-Sitzungen"
 
-#: src/window.rs:2535
+#: src/window.rs:2550
 msgid "Sessions exported by Lotse"
 msgstr "Von Lotse exportierte Sitzungen"
 
-#: src/window.rs:2575
+#: src/window.rs:2590
 msgid "The file cannot be imported: {reason}"
 msgstr "Die Datei lässt sich nicht importieren: {reason}"
 
-#: src/window.rs:2611
+#: src/window.rs:2626
 msgid "Sessions exported: {count}; left out: {names}"
 msgstr "Sitzungen exportiert: {count}; ausgelassen: {names}"
 
-#: src/window.rs:2621
+#: src/window.rs:2636
 msgid "The sessions were not exported: {reason}"
 msgstr "Die Sitzungen wurden nicht exportiert: {reason}"
 
-#: src/window.rs:2630
+#: src/window.rs:2645
 msgid "Exported without what belongs to this computer: {names}"
 msgstr "Exportiert ohne das, was zu diesem Rechner gehört: {names}"
 
-#: src/window.rs:2714
+#: src/window.rs:2729
 msgid "The folder has no sessions."
 msgstr "Der Ordner hat keine Sitzungen."
 
-#: src/window.rs:2719
+#: src/window.rs:2734
 msgid ""
 "The folder {folder} holds {count} sessions. Each opens in a tab of its own."
 msgstr ""
 "Der Ordner {folder} enthält {count} Sitzungen. Jede öffnet sich in einem "
 "eigenen Tab."
 
-#: src/window.rs:2735
+#: src/window.rs:2750
 msgid "Open All Sessions?"
 msgstr "Alle Sitzungen öffnen?"
 
-#: src/window.rs:2739
+#: src/window.rs:2754
 msgid "_Open All"
 msgstr "_Alle öffnen"
 
-#: src/window.rs:2767
+#: src/window.rs:2782
 msgid "{count} sessions are selected. Each opens in a tab of its own."
 msgstr ""
 "{count} Sitzungen sind ausgewählt. Jede öffnet sich in einem eigenen Tab."
 
-#: src/window.rs:2775
+#: src/window.rs:2790
 msgid "A serial line has no host to check."
 msgstr "Eine serielle Leitung hat keinen Host zum Prüfen."
 
-#: src/window.rs:2856
+#: src/window.rs:2871
 msgid "A copy of the file was made first: {file}"
 msgstr "Zuvor wurde eine Sicherung der Datei angelegt: {file}"
 
-#: src/window.rs:3053
+#: src/window.rs:3068
 msgid "The connection will not be shared: {reason}"
 msgstr "Die Verbindung wird nicht geteilt: {reason}"
 
-#: src/window.rs:3198 src/window.rs:3229
+#: src/window.rs:3213 src/window.rs:3244
 msgid "Tunnel not started: {tunnel}: {reason}"
 msgstr "Tunnel nicht gestartet: {tunnel}: {reason}"
 
-#: src/window.rs:3328
+#: src/window.rs:3343
 msgid "Local"
 msgstr "Lokal"
 
-#: src/window.rs:3537
+#: src/window.rs:3552
 msgid "Process ended. Close the tab to dismiss it."
 msgstr "Prozess beendet. Zum Ausblenden den Tab schließen."
 
-#: src/window.rs:3742
+#: src/window.rs:3760
 msgid "Test pattern"
 msgstr "Testbild"
 
-#: src/window.rs:3987
+#: src/window.rs:4005
 msgid "Connected {time}"
 msgstr "Verbindungsdauer {time}"
 
-#: src/window.rs:4061
+#: src/window.rs:4079
 msgid "Server load not available"
 msgstr "Serverlast nicht verfügbar"
 
-#: src/window.rs:4076
+#: src/window.rs:4094
 msgid "The server sent nothing that Lotse understands: it reads /proc and df."
 msgstr ""
 "Der Server hat nichts gesendet, das Lotse versteht: Lotse liest /proc und df."
 
-#: src/window.rs:4154
+#: src/window.rs:4172
 msgid "Through {way}"
 msgstr "Über {way}"
 
-#: src/window.rs:4165
+#: src/window.rs:4183
 msgid "FTP · not encrypted"
 msgstr "FTP · unverschlüsselt"
 
-#: src/window.rs:4177
+#: src/window.rs:4195
 msgid "SSH · shared connection"
 msgstr "SSH · gemeinsame Verbindung"
 
-#: src/window.rs:4178
+#: src/window.rs:4196
 msgid "SSH · ControlMaster gone"
 msgstr "SSH · ControlMaster beendet"
 
-#: src/window.rs:4179
+#: src/window.rs:4197
 msgid "SSH · ControlMaster starting"
 msgstr "SSH · ControlMaster startet"
 
-#: src/window.rs:4180
+#: src/window.rs:4198
 msgid "SSH · not shared"
 msgstr "SSH · nicht geteilt"
 
-#: src/window.rs:4197
+#: src/window.rs:4215
 msgid "Tunnels: {count}"
 msgstr "Tunnel: {count}"
 
-#: src/window.rs:4206
+#: src/window.rs:4224
 msgid "SFTP follows: {path}"
 msgstr "SFTP folgt: {path}"
 
-#: src/window.rs:4228
+#: src/window.rs:4246
 msgid "Open sessions: {count}"
 msgstr "Offene Sitzungen: {count}"
 
-#: src/window.rs:4366
+#: src/window.rs:4384
 msgid "User {user}"
 msgstr "Benutzer {user}"
 
@@ -4615,22 +4615,42 @@ msgid "port forwarding"
 msgstr "Portweiterleitung"
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:60
+#: data/io.github.der_felix.lotse.metainfo.xml.in:81
+msgid "SSH sessions:"
+msgstr "SSH-Sitzungen:"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:62
+msgid ""
+"\"Only in Lotse\": SSH sessions without a change of ~/.ssh/config; Lotse's "
+"own ssh configuration is used instead"
+msgstr ""
+"„Nur in Lotse“: SSH-Sitzungen ohne Änderung an ~/.ssh/config; stattdessen "
+"gilt Lotses eigene ssh-Konfiguration"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:63
+msgid ""
+"SFTP tabs no longer lose their connection now and then right after the login"
+msgstr ""
+"SFTP-Tabs verlieren ihre Verbindung nicht mehr ab und zu direkt nach der "
+"Anmeldung"
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:69
 msgid "Session tree and import:"
 msgstr "Sitzungsbaum und Import:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:62
+#: data/io.github.der_felix.lotse.metainfo.xml.in:71
 msgid "Several sessions selected together, to open, move or delete them"
 msgstr ""
 "Mehrere Sitzungen zusammen auswählen, um sie zu öffnen, zu verschieben oder "
 "zu löschen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:63
+#: data/io.github.der_felix.lotse.metainfo.xml.in:72
 msgid "Buttons to open and close all folders; closed folders stay closed"
 msgstr ""
 "Knöpfe, die alle Ordner öffnen und schließen; geschlossene Ordner bleiben "
 "geschlossen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:64
+#: data/io.github.der_felix.lotse.metainfo.xml.in:73
 msgid ""
 "Jump hosts kept, removed or replaced for all sessions of an import, or "
 "changed afterwards for a folder"
@@ -4638,57 +4658,53 @@ msgstr ""
 "Sprunghosts für alle Sitzungen eines Imports behalten, entfernen oder "
 "ersetzen, oder nachträglich für einen Ordner ändern"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:65
+#: data/io.github.der_felix.lotse.metainfo.xml.in:74
 msgid "Jump hosts with users of a domain; folders in the order of their names"
 msgstr ""
 "Sprunghosts mit Benutzern einer Domäne; Ordner in der Reihenfolge ihrer Namen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:66
+#: data/io.github.der_felix.lotse.metainfo.xml.in:75
 msgid "The middle mouse button closes a tab"
 msgstr "Die mittlere Maustaste schließt einen Tab"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:72
-msgid "SSH sessions:"
-msgstr "SSH-Sitzungen:"
-
-#: data/io.github.der_felix.lotse.metainfo.xml.in:74
+#: data/io.github.der_felix.lotse.metainfo.xml.in:83
 msgid "Log in once as another user from the menu of a session"
 msgstr "Einmal als anderer Benutzer anmelden, aus dem Menü einer Sitzung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:75
+#: data/io.github.der_felix.lotse.metainfo.xml.in:84
 msgid "Connecting again logs in anew and shows the message of the server"
 msgstr ""
 "Erneutes Verbinden meldet sich neu an und zeigt die Meldung des Servers"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:76
+#: data/io.github.der_felix.lotse.metainfo.xml.in:85
 msgid "The names of one Host line are one entry in the session tree"
 msgstr "Die Namen einer Host-Zeile sind ein Eintrag im Sitzungsbaum"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:82
+#: data/io.github.der_felix.lotse.metainfo.xml.in:91
 msgid "Dialogs and the MobaXterm import:"
 msgstr "Dialoge und der Import aus MobaXterm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:84
+#: data/io.github.der_felix.lotse.metainfo.xml.in:93
 msgid "The session dialog is as high as the tab in front needs"
 msgstr "Der Sitzungsdialog ist so hoch, wie der Reiter vorn es braucht"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:85
+#: data/io.github.der_felix.lotse.metainfo.xml.in:94
 msgid "A click beside a dialog closes it, unless something in it was changed"
 msgstr ""
 "Ein Klick neben einen Dialog schließt ihn, außer wenn darin etwas geändert "
 "wurde"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:86
+#: data/io.github.der_felix.lotse.metainfo.xml.in:95
 msgid ""
 "Sessions from MobaXterm with \"logout\" before their settings are imported"
 msgstr ""
 "Sitzungen aus MobaXterm mit „logout“ vor den Einstellungen werden importiert"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:92
+#: data/io.github.der_felix.lotse.metainfo.xml.in:101
 msgid "Tunnels and help in the program:"
 msgstr "Tunnel und Hilfe im Programm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:94
+#: data/io.github.der_felix.lotse.metainfo.xml.in:103
 msgid ""
 "Tunneling lists all saved tunnels with their state, to start, stop, edit and "
 "delete; a new tunnel is made in a dialog that draws its way"
@@ -4697,7 +4713,7 @@ msgstr ""
 "Stoppen, Bearbeiten und Löschen; ein neuer Tunnel entsteht in einem Dialog, "
 "der seinen Weg zeichnet"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:95
+#: data/io.github.der_felix.lotse.metainfo.xml.in:104
 msgid ""
 "Tunnels run without a terminal tab, can start with Lotse, and Lotse asks for "
 "their passwords and host keys in a dialog"
@@ -4705,7 +4721,7 @@ msgstr ""
 "Tunnel laufen ohne Terminal-Tab, können mit Lotse starten, und Lotse fragt "
 "ihre Passwörter und Host-Schlüssel in einem Dialog ab"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:96
+#: data/io.github.der_felix.lotse.metainfo.xml.in:105
 msgid ""
 "Documentation with F1, a \"?\" in every dialog, an \"i\" next to settings, "
 "and first steps in the empty session tree"
@@ -4713,7 +4729,7 @@ msgstr ""
 "Dokumentation mit F1, ein „?“ in jedem Dialog, ein „i“ neben Einstellungen "
 "und erste Schritte im leeren Sitzungsbaum"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:97
+#: data/io.github.der_felix.lotse.metainfo.xml.in:106
 msgid ""
 "The documentation pages are installed with the package, with ten guides, "
 "troubleshooting and security"
@@ -4721,7 +4737,7 @@ msgstr ""
 "Die Seiten der Dokumentation werden mit dem Paket installiert, mit zehn "
 "Anleitungen, Fehlersuche und Sicherheit"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:98
+#: data/io.github.der_felix.lotse.metainfo.xml.in:107
 msgid ""
 "A login to an SSH gateway is no longer reported as failed when the computer "
 "is busy"
@@ -4731,11 +4747,11 @@ msgstr ""
 
 #
 #
-#: data/io.github.der_felix.lotse.metainfo.xml.in:104
+#: data/io.github.der_felix.lotse.metainfo.xml.in:113
 msgid "Jump hosts, ~/.ssh/config and MobaXterm:"
 msgstr "Sprunghosts, ~/.ssh/config und MobaXterm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:106
+#: data/io.github.der_felix.lotse.metainfo.xml.in:115
 msgid ""
 "Several jump hosts as an ordered list, also for the SSH gateway of RDP and "
 "VNC; the way is shown, and an error names the station"
@@ -4743,7 +4759,7 @@ msgstr ""
 "Mehrere Sprunghosts als geordnete Liste, auch für das SSH-Gateway von RDP "
 "und VNC; der Weg wird gezeigt, und ein Fehler nennt die Station"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:107
+#: data/io.github.der_felix.lotse.metainfo.xml.in:116
 msgid ""
 "Hosts of ~/.ssh/config edited and deleted in the session dialog, only the "
 "changed options written, after a question and with a copy"
@@ -4751,7 +4767,7 @@ msgstr ""
 "Hosts aus ~/.ssh/config im Sitzungsdialog bearbeiten und löschen, nur die "
 "geänderten Optionen werden geschrieben, nach Rückfrage und mit Sicherung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:108
+#: data/io.github.der_felix.lotse.metainfo.xml.in:117
 msgid ""
 "Export into a file of MobaXterm and as a page of HTML with links for "
 "MobaXterm; the import also reads MobaXterm's page"
@@ -4760,21 +4776,21 @@ msgstr ""
 "MobaXterm; der Import liest auch die Seite von MobaXterm"
 
 #
-#: data/io.github.der_felix.lotse.metainfo.xml.in:109
+#: data/io.github.der_felix.lotse.metainfo.xml.in:118
 msgid "Hosts of ~/.ssh/config go into the export"
 msgstr "Hosts aus ~/.ssh/config kommen mit in den Export"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:110
+#: data/io.github.der_felix.lotse.metainfo.xml.in:119
 msgid "A shared connection over jump hosts no longer ends with its first tab"
 msgstr ""
 "Eine gemeinsame Verbindung über Sprunghosts endet nicht mehr mit ihrem "
 "ersten Tab"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:116
+#: data/io.github.der_felix.lotse.metainfo.xml.in:125
 msgid "Corrections to the symbols and the file browser:"
 msgstr "Korrekturen an den Symbolen und am Dateibrowser:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:118
+#: data/io.github.der_felix.lotse.metainfo.xml.in:127
 msgid ""
 "Lotse's symbols are its own and no longer depend on the icon theme of the "
 "desktop, so none is missing with the icon theme Breeze"
@@ -4782,25 +4798,25 @@ msgstr ""
 "Die Symbole von Lotse sind eigene und hängen nicht mehr vom Icon-Thema des "
 "Desktops ab, sodass mit dem Icon-Thema Breeze keines mehr fehlt"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:119
+#: data/io.github.der_felix.lotse.metainfo.xml.in:128
 msgid "Colored symbols for folders, file types and links in the file browser"
 msgstr "Farbige Symbole für Ordner, Dateitypen und Links im Dateibrowser"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:120
+#: data/io.github.der_felix.lotse.metainfo.xml.in:129
 msgid "Tools of the file browser evenly spaced, locked ones visibly dimmed"
 msgstr ""
 "Werkzeuge des Dateibrowsers in gleichen Abständen, gesperrte sichtbar "
 "abgeblendet"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:121
+#: data/io.github.der_felix.lotse.metainfo.xml.in:130
 msgid "Sizes shown short, such as \"2.2 K\" or \"35 M\""
 msgstr "Größen kurz angezeigt, etwa „2,2 K“ oder „35 M“"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:127
+#: data/io.github.der_felix.lotse.metainfo.xml.in:136
 msgid "A new layout of the window, after the model of MobaXterm:"
 msgstr "Ein neuer Aufbau des Fensters nach dem Vorbild von MobaXterm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:129
+#: data/io.github.der_felix.lotse.metainfo.xml.in:138
 msgid ""
 "A title bar of its own and a toolbar with large colored symbols, or a "
 "compact one"
@@ -4808,7 +4824,7 @@ msgstr ""
 "Eine eigene Titelleiste und eine Werkzeugleiste mit großen farbigen Symbolen "
 "oder eine kompakte"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:130
+#: data/io.github.der_felix.lotse.metainfo.xml.in:139
 msgid ""
 "Vertical tabs for sessions, tools and files at the window edge, a sidebar "
 "that collapses, and quick connect above the session tree"
@@ -4816,7 +4832,7 @@ msgstr ""
 "Senkrechte Tabs für Sitzungen, Werkzeuge und Dateien am Fensterrand, eine "
 "einklappbare Seitenleiste und die Schnellverbindung über dem Sitzungsbaum"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:131
+#: data/io.github.der_felix.lotse.metainfo.xml.in:140
 msgid ""
 "A file browser in the sidebar, with a path field, that opens files with the "
 "program of the desktop and can follow the terminal folder"
@@ -4824,7 +4840,7 @@ msgstr ""
 "Ein Dateibrowser in der Seitenleiste mit Pfadfeld, der Dateien mit dem "
 "Programm des Desktops öffnet und dem Terminal-Ordner folgen kann"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:132
+#: data/io.github.der_felix.lotse.metainfo.xml.in:141
 msgid ""
 "Delete, new file, rename and permissions on the server, each only after a "
 "question; uploads replace files through a temporary file"
@@ -4833,7 +4849,7 @@ msgstr ""
 "einer Rückfrage; beim Hochladen werden Dateien über eine Zwischendatei "
 "ersetzt"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:133
+#: data/io.github.der_felix.lotse.metainfo.xml.in:142
 msgid ""
 "A start page tab with only a house symbol, a clearly marked active tab and a "
 "notice in the terminal before an SSH connection starts"
@@ -4842,7 +4858,7 @@ msgstr ""
 "hervorgehobener aktiver Tab und ein Hinweis im Terminal, bevor eine SSH-"
 "Verbindung aufgebaut wird"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:134
+#: data/io.github.der_felix.lotse.metainfo.xml.in:143
 msgid ""
 "A status bar with fields for host, user, time and tunnels, and the load of "
 "the server if switched on"
@@ -4850,20 +4866,20 @@ msgstr ""
 "Eine Statusleiste mit Feldern für Host, Benutzer, Zeit und Tunnel und, wenn "
 "eingeschaltet, der Serverlast"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:135
+#: data/io.github.der_felix.lotse.metainfo.xml.in:144
 msgid "The session dialog in two columns at a fixed size"
 msgstr "Der Sitzungsdialog in zwei Spalten mit fester Größe"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:141
+#: data/io.github.der_felix.lotse.metainfo.xml.in:150
 msgid "A new surface, without new protocols:"
 msgstr "Eine neue Oberfläche, ohne neue Protokolle:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:143
+#: data/io.github.der_felix.lotse.metainfo.xml.in:152
 msgid "A start page with quick connect and the sessions opened last"
 msgstr ""
 "Eine Startseite mit Schnellverbindung und den zuletzt geöffneten Sitzungen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:144
+#: data/io.github.der_felix.lotse.metainfo.xml.in:153
 msgid ""
 "A status bar for SSH tabs with the state of the shared connection and the "
 "tunnels"
@@ -4871,13 +4887,13 @@ msgstr ""
 "Eine Statusleiste für SSH-Tabs mit dem Zustand der gemeinsamen Verbindung "
 "und der Tunnel"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:145
+#: data/io.github.der_felix.lotse.metainfo.xml.in:154
 msgid "Own symbols for the kinds of sessions, and one look for all lists"
 msgstr ""
 "Eigene Symbole für die Sitzungsarten und ein einheitliches Aussehen aller "
 "Listen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:146
+#: data/io.github.der_felix.lotse.metainfo.xml.in:155
 msgid ""
 "The file browser of an SSH tab in the sidebar, two columns in SFTP and FTP "
 "tabs"
@@ -4885,20 +4901,20 @@ msgstr ""
 "Der Dateibrowser eines SSH-Tabs in der Seitenleiste, zwei Spalten in SFTP- "
 "und FTP-Tabs"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:147
+#: data/io.github.der_felix.lotse.metainfo.xml.in:156
 msgid "RDP and VNC through an SSH gateway"
 msgstr "RDP und VNC über ein SSH-Gateway"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:148
+#: data/io.github.der_felix.lotse.metainfo.xml.in:157
 msgid "Import of sessions from MobaXterm, export and import of Lotse sessions"
 msgstr ""
 "Import von Sitzungen aus MobaXterm, Export und Import von Lotse-Sitzungen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:149
+#: data/io.github.der_felix.lotse.metainfo.xml.in:158
 msgid "A comment for each session"
 msgstr "Ein Kommentar zu jeder Sitzung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:155
+#: data/io.github.der_felix.lotse.metainfo.xml.in:164
 msgid ""
 "SSH, SFTP, RDP, VNC, telnet, serial lines, FTP and FTPS in one window, with "
 "a session tree, tunnels, MultiExec and helpers such as ping, port check and "

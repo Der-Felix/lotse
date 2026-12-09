@@ -10,6 +10,8 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-09
+
 ### Added
 - A code map of the source: docs/graph/GRAPH_REPORT.md and an interactive
   graph on the website, made with graphify for every release.

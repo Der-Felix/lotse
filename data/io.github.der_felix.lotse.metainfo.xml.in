@@ -55,6 +55,15 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.5.1" date="2026-12-09">
+      <description>
+        <p>SSH sessions:</p>
+        <ul>
+          <li>"Only in Lotse": SSH sessions without a change of ~/.ssh/config; Lotse's own ssh configuration is used instead</li>
+          <li>SFTP tabs no longer lose their connection now and then right after the login</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.5.0" date="2026-12-08">
       <description>
         <p>Session tree and import:</p>
