@@ -5399,3 +5399,30 @@ of one number.
       script stops at the first failure, further tests that fail only in
       the container may still come to light.
 
+
+## Zombies in the CI container, and the tests of the Windows watch (2026-12-09)
+
+377. **On GitHub the container of the Linux job runs with `--init`; the
+    tests of `platform::windows::watch` turn a main context of their own.**
+    The run of 87437a3 came far into the UI tests and failed in two places.
+    - Linux: `sshd_master_ends_with_its_last_tab` timed out waiting for the
+      end of the ssh master. GitHub starts the container with
+      `--entrypoint tail ... -f /dev/null`, and `tail` as PID 1 reaps no
+      orphans: the master, which ssh puts in the background, ended but
+      stayed as a zombie, and the test saw its `/proc/<pid>`. Reproduced in
+      WSL with a PID namespace whose PID 1 reaps nothing (fails with
+      "timeout: end"), and passes when PID 1 reaps. `options: --init` puts
+      docker-init in front as PID 1, as systemd is on a desktop. The code of
+      Lotse is not changed: on a desktop the master is reaped.
+    - Windows: `calls_back_while_the_event_is_set` turned the default main
+      context on its own test thread, and once dispatched a child watch
+      that another test had added there; glib-rs aborts the process when a
+      value is used on another thread. The tests now give the source a
+      context of their own (`attach`, of which `add` is the default case),
+      and one test checks `add` itself without turning the default context.
+      Checked on Windows: clippy, all unit tests, and the tests of the
+      program 20 times in a row without a failure. The failure itself was
+      not caught locally; it is rare.
+    - The workflows of Gitea are not changed: whether their runner starts
+      the container the same way is not known here.
+    - Not checked: the run on GitHub itself, which needs a push.
