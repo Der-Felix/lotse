@@ -10,6 +10,58 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- Ctrl+F goes to the filter of the session tree while the keyboard is not
+  in a tab; in a terminal, RDP or VNC tab the key stays with the program
+  there. Letters typed in the tree go into the filter (issue #16).
+- Deleting a folder can delete the sessions in it as well, with a box in
+  the question that is off at first. Hosts of `~/.ssh/config` still only
+  move one folder up (issue #17).
+- "View" can hide the vertical tabs of the sidebar and the quick-connect
+  field (`show-rail`, `show-quick-connect` in settings.toml); both are shown
+  by default (issues #19, #21).
+- Ctrl+Shift+E and Ctrl+Shift+D split the view side by side and one above
+  the other (issue #24).
+- The keys of the shortcuts can be changed in `[shortcuts]` of
+  settings.toml, for example `new-tab = "<Ctrl>t"`; "Keyboard Shortcuts"
+  shows the keys in use (issue #20).
+- MultiExec shows its terminals side by side, all at once; "All at Once"
+  in its band goes back to one tab at a time (issue #25).
+- The MultiExec dialog has the "?" of the help at the top right, as the
+  other dialogs with a header do (issue #23).
+- "Close Tabs When Their Session Ends" in the settings menu
+  (`close-ended-tabs` in settings.toml, off by default) closes SSH, telnet,
+  serial and RDP tabs after a regular end; after an error, a lost
+  connection or a failed start the tab stays with what it says (issue #29).
+- "Offered as jump host" in the session dialog puts an SSH session first
+  in the lists of jump hosts and SSH gateways (`jump-hosts` in
+  sessions.toml; issue #30).
+
+### Changed
+- MultiExec is marked more quietly: a plain band above the tabs with an
+  orange edge, a thin orange line around each of its terminals and the
+  orange edge of their tabs; the bar inside each terminal is gone
+  (issue #25).
+
+### Fixed
+- The key Delete on several selected folders deleted only the first; it
+  now asks once and deletes all of them, also together with selected
+  sessions (issue #18).
+- Ctrl+A no longer selects the headings of the session tree, and the arrow
+  keys pass over them, also when coming from the filter (issues #21, #22).
+- The title bar showed two icons on Windows (and on KDE Plasma): the window
+  icon of the desktop's button layout is left out, Lotse's own stays
+  (issue #26).
+- The import and export dialogs have room below the header bar and at the
+  end of their content (issue #27).
+- A click in the session tree brings the keyboard there also on a heading,
+  below the rows and for the menu of a row; before, keys such as Delete or
+  F2 could still go to the terminal (issue #28).
+- The second pane of a split view no longer has a line of its own beside
+  the one of the divider.
+- After saving a session the session tree stays where it was scrolled to
+  instead of jumping to the top (issue #31).
+
 ## [1.5.1] - 2026-12-09
 
 ### Added

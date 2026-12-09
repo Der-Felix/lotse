@@ -210,9 +210,6 @@ paned > separator { background: var(--border); min-width: 1px; border: none; box
 .tab.active { background: var(--content); border-top-color: var(--accent); color: var(--text); min-height: 26px; }
 .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tab.split { border-top-color: var(--text-dim); color: var(--text); }
-.split-pane { border: 0 solid var(--border); }
-paned.horizontal > .split-pane { border-left-width: 1px; }
-paned.vertical > .split-pane { border-top-width: 1px; }
 /* The strip is a scrolled window: its box lies in a viewport. */
 .tab button, .tab-strip button.new-tab { min-height: 20px; min-width: 20px; padding: 0; background: none; box-shadow: none; color: inherit; }
 .tab-strip button.new-tab { margin: 0 0 2px 2px; }
@@ -238,12 +235,14 @@ vte-terminal { padding: 6px 10px; }
 .tab.activity { color: var(--accent); font-weight: bold; }
 .terminal-bar { padding: 4px 8px; background: var(--panel); border-top: 1px solid var(--border); }
 .terminal-bar.recording { border-top: none; border-bottom: 1px solid var(--border); }
-.multiexec-band { background: #c2410c; color: #ffffff; font-weight: bold; padding: 6px 10px; }
-.multiexec-band button { color: #ffffff; background: rgba(0, 0, 0, 0.25); }
-.tab.multi { border-top-color: #f97316; color: #f97316; }
-.tab.multi.active { border-top-width: 5px; font-weight: bold; }
-.terminal-bar.multi { background: #c2410c; color: #ffffff; border-top: none; }
-.multiexec { border: 2px solid #c2410c; }
+.multiexec-band { background: var(--panel); color: var(--text); border-left: 4px solid #f97316; border-bottom: 1px solid var(--border); padding: 4px 10px; }
+.multiexec-band > image { color: #f97316; }
+.multiexec-band button { min-height: 24px; padding: 0 10px; font-weight: normal; }
+.tab.multi { border-top-color: #f97316; }
+.multiexec { outline: 1px solid rgba(249, 115, 22, 0.6); outline-offset: -1px; }
+.multiexec-tiles { background: var(--ground); padding: 4px; }
+.multiexec-tile { background: var(--content); border-radius: 4px; }
+.multiexec-tile-title { padding: 2px 8px; font-size: 11.5px; color: var(--text-dim); }
 
 /* Session dialog */
 .kind-tiles > button.kind-tile { padding: 8px 4px; min-height: 64px; border-radius: 8px; }

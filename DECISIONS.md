@@ -5044,3 +5044,294 @@ of one number.
     back before 2 s and looked like room. `Channel::wait` waits for what
     is left again until the deadline has passed (`wait_for`). Checked:
     0 of 200 runs failed afterwards; the other tests of the channel pass.
+
+## The headings and folders of the session tree (2026-12-09)
+
+362. **Several folders deleted together; the headings never selected.**
+    GitHub issues 18, 21 (second part) and 22.
+    - The key Delete took the first selected folder only, and with
+      sessions selected as well it left the folders out without a word.
+      Now several folders, or folders and sessions, are one request
+      (`Request::DeleteFolders`) and one question that names them. A folder
+      inside another selected one is left out: deleting a folder deletes
+      the folders in it, and the sessions of all of them move to the folder
+      above (`manage::delete_folder`), so the result is the same. The
+      folders are deleted first, then the sessions, which are found by
+      their names wherever they moved. Hosts of ~/.ssh/config are still
+      deleted one by one (decision 291): with one among them, Delete does
+      nothing, as for several sessions. The menu of a row stays as it was:
+      a folder's menu acts on that folder.
+    - A click could not select a heading (`set_selectable`), but Ctrl+A and
+      a range with Shift select through the model. A handler of
+      `selection-changed` unselects the headings again.
+    - The arrow keys moved the focus onto the headings, and the focus that
+      comes from the filter starts on the first row, a heading. A key
+      controller before the list (capture phase) moves the focus past a
+      heading with `ListView::scroll_to(FOCUS)` where the next row is one;
+      otherwise the list moves it itself. The focus that enters the list on
+      a heading goes on to the next session or folder, once the list has
+      placed it (idle). With Shift the list goes on by itself; the handler
+      above keeps the headings out of the selection.
+    - Tests: the tree test checks Ctrl+A and the requests of Delete on
+      folders; a new one walks from the filter into the list and over
+      "User sessions" with the arrows; the tree menu test deletes two
+      folders after one question and keeps the session of one of them.
+
+## The title bar and the import dialog (2026-12-09)
+
+363. **No second icon in the title bar; room in the import dialog.**
+    GitHub issues 26 and 27.
+    - The title bar draws Lotse's icon and name itself (`title_bar`). The
+      buttons at its ends follow the desktop's `gtk-decoration-layout`,
+      and on Windows GTK sets that to "menu:minimize,maximize,close"
+      (checked in libgtk-4-1.dll of MSYS2); KDE Plasma says "icon:...".
+      Both show the window icon at the left, so Windows showed two icons.
+      The layout of the desktop is now taken without "icon" and "menu"
+      (`toolbar::without_window_icon`) and set on both controls; a change
+      of the setting is followed (notify). "All three" stays
+      ":minimize,maximize,close". Xvfb has the same default as Windows,
+      so the window test covers that case.
+    - The content of the import and export dialogs began right under the
+      header bar and ended at the lower edge: 12 pixels above and below.
+    - Not seen on a real Windows screen; the reporter's screenshots show
+      both.
+
+## Ctrl+F for the session tree (2026-12-09)
+
+364. **Ctrl+F filters the tree, but only outside the tabs.** GitHub issue 16.
+    - The reporter asked for Ctrl+F to go to the filter. In a terminal, RDP
+      or VNC tab Ctrl+F belongs to the remote side (bash, less, vim, the
+      search of Windows), which is why Lotse's own shortcuts use
+      Ctrl+Shift. Asked, the reporter chose Ctrl+F only while the keyboard
+      is outside a tab, and typing into the tree.
+    - A key controller of the window in the bubble phase, as F1: a tab
+      that takes the key keeps it. It acts only when the focus is not in
+      `views` (tabs and split panes) or the start page is shown
+      (`keyboard_in_tab`), and then shows the sidebar and the tree and
+      puts the keyboard on the filter with its text selected. Ctrl+Shift+F
+      stays the search in the terminal. No application accelerator: GTK
+      would take that before the terminal.
+    - Typing: `SearchEntry::set_key_capture_widget` with the list. The
+      keys of the tree (arrows, Enter, Delete, the menu) stay its own.
+    - Tests: a window test presses Ctrl+F in the terminal (nothing), in the
+      quick-connect field and with the tree behind the tools and the
+      sidebar hidden (the filter). The key capture itself is only checked
+      to be set: GTK gives a test no way to type real letters.
+
+## Deleting a folder with its sessions (2026-12-09)
+
+365. **A box in the question deletes the sessions of a folder as well.**
+    GitHub issue 17; chosen by the user on 2026-12-09.
+    - Until now deleting a folder never deleted a session: they moved one
+      folder up. The question now has a box, off at first, that names
+      Lotse's own sessions in the folder and its folders and deletes them
+      too, with their tunnels; passwords stay in the password store, as
+      for "Delete…" on sessions. The box is there only when the folder
+      holds such sessions, and the Delete key on several folders gets the
+      same box (`Inside` in the request, without the sessions that are
+      selected themselves).
+    - Hosts of ~/.ssh/config are deleted one by one with the question that
+      shows their lines (decision 291): never with a folder. They move one
+      folder up, and the question says how many.
+    - The folder goes first, then the sessions, which are found by their
+      names wherever they moved (as decision 362).
+    - Tests: the tree test checks what the requests carry; the tree menu
+      test deletes a folder with a session of its own and a host of
+      ~/.ssh/config with the box ticked: the session and its file are gone,
+      the host stays and ~/.ssh/config is unchanged.
+
+## Hiding the rail and the quick-connect field (2026-12-09)
+
+366. **The rail and the quick-connect field can be hidden; shown by default.**
+    GitHub issues 19 and 21; chosen by the user on 2026-12-09.
+    - The layout of CLAUDE.md stays the default. Two settings,
+      `show-rail` and `show-quick-connect` (true unless set), with an
+      entry each under "Sidebar" in "View". They are written to
+      settings.toml only once they were false, as other newer keys.
+    - Without the rail the sessions, tools and files of an SSH tab are
+      still reached: Ctrl+Shift+B and "View" show the sidebar, the
+      setting "Sidebar follows the tab" shows the files, Ctrl+Shift+L and
+      Ctrl+F the sessions. The rail is part of what fullscreen of an RDP tab
+      hides; leaving fullscreen shows it again only if it is not hidden.
+    - Without the field Ctrl+Shift+L goes to the quick-connect field of
+      the start page, which the reporter pointed to.
+    - Tests: settings round trip and the message for a value that is not
+      true or false; the window test hides and shows both through the
+      actions, checks the stored settings and Ctrl+Shift+L; the RDP test
+      with fullscreen still passes.
+
+## Shortcuts for splitting, and keys of the user (2026-12-09)
+
+367. **Ctrl+Shift stays the default; [shortcuts] in settings.toml changes
+    any shortcut but F1.** GitHub issues 20 and 24; chosen by the user on
+    2026-12-09.
+    - The reporter of 20 wants Ctrl+T, Ctrl+Tab and no Shift. Shortcuts of
+      the application are taken before the terminal, RDP or VNC sees the
+      key, so Ctrl and a letter would no longer reach bash, vim or a
+      Windows server. The defaults keep Ctrl+Shift; each user can choose
+      otherwise and knows what it costs (shortcuts.md says so).
+    - Splitting (24) gets Ctrl+Shift+E (side by side) and Ctrl+Shift+D
+      (one above the other), on the actions `win.split::horizontal` and
+      `win.split::vertical`. Konsole's Ctrl+( and Ctrl+) can be set in
+      [shortcuts].
+    - The names in [shortcuts] are the actions without "win." and with "-"
+      for "::" (`toolbar::shortcut_name`). The core reads the table as
+      strings and never writes it, so the user's lines and comments stay;
+      the window checks names and keys (`gtk::accelerator_parse`), reports
+      the first that cannot be used as for other settings, and keeps the
+      default for it. "" removes the keys of a shortcut. They are set on
+      the application at the start and whenever the settings are read
+      (`toolbar::apply_shortcuts`); "Keyboard Shortcuts" shows the keys in
+      use, read back from the application.
+    - Ctrl and a number to choose a tab (also asked for in 20) is not done:
+      there is no action for it yet.
+    - Tests: the core reads the table, reports a value that is not text
+      with its line and keeps the user's line when saving; a window test
+      changes new-tab, removes split-vertical, reports an unknown name and
+      keys GTK cannot read, and goes back to the defaults without the table.
+
+## MultiExec: help, quieter marks, tiles; the keyboard after a click in the tree (2026-12-09)
+
+368. **The MultiExec dialog is a dialog with a header; the RDP login stays
+    an alert.** GitHub issue 23 asks for the "?" in the MultiExec dialog
+    and the RDP login.
+    - An AdwAlertDialog has no header of its own (its child is an internal
+      AdwGizmo), so the "?" cannot go to the top right there; the link to
+      the help in the text is what it can have.
+    - The MultiExec chooser becomes an adw::Dialog with an AdwHeaderBar, as
+      the tunnels have: "Cancel" at the start, "Start MultiExec" (red) and
+      the "?" at the end, the terminals in a scrolled box. Enter starts
+      nothing: there is no default button, as there was no default response
+      before.
+    - The RDP login keeps its alert and its link: RdpTab answers its
+      responses ("login", "cancel") and the RDP tests drive it by them; a
+      header there would change both for one button.
+    - Tests: the MultiExec window test checks the "?" of the dialog, besides
+      what it checked before through the same helpers.
+
+369. **MultiExec: one band, a thin line, the tab edge; its terminals in
+    tiles.** GitHub issue 25 finds three loud marks, none of which can be
+    hidden, and asks to see all MultiExec terminals at once.
+    - The band above the tabs stays (it has the names and "Stop"), but
+      plain: the colours of the panels with an orange edge on the left. The
+      terminals get a 1 px orange outline instead of a 2 px red border, the
+      tabs keep the orange top edge but no orange text, and the bar inside
+      each terminal is gone. An outline, not a border, so the size of a
+      terminal does not change.
+    - "All at Once" in the band (on at each start): the terminals that take
+      part go into a grid of tiles, as many columns as rows or one more,
+      each with the name of its tab. As with the split view nothing is
+      detached: the content leaves its tab for the tile and comes back; the
+      tab shows a note meanwhile. The tiles are shown while one of their
+      tabs is selected, the panes for any other tab. Splitting, stopping
+      MultiExec or the end of one of its terminals ends the tiles.
+    - The tile that has the keyboard is the tab that is worked in
+      (active_page), for the status bar and the actions.
+    - The grid is not homogeneous; the tiles expand. A homogeneous grid with
+      spacing rounded a tile 2 px below its minimum.
+    - Found on the way: the second pane of the split view had a 1 px border
+      on its left or top side, after the orientation. Turning from one
+      above the other to side by side, GTK measured the pane with the old
+      style and gave the terminal 1 px less than its minimum (a GTK
+      warning, so a failed UI test). The border only doubled the line of
+      the divider, so it is gone. The hidden bar of MultiExec in each
+      terminal had made terminals wider than they needed and hid this.
+    - Tests: the MultiExec window test checks the tiles, that another tab
+      shows alone and one of theirs brings the tiles back, that "All at
+      Once" puts the contents back into their tabs, and finds the terminals
+      in the tiles for the rest; the split test passes without warnings.
+    - Not seen on a real screen: how the tiles look with many terminals
+      and how narrow a tile can become before the window grows.
+
+370. **A click in the session tree takes the keyboard there.** GitHub issue
+    28: after a click in the session list or its menu, shortcuts still went
+    to the terminal.
+    - GTK moves the keyboard to a row on a click only if the row can be
+      selected: a click on a heading, below the rows, or with the right
+      button for the menu left it where it was. Delete, F2 or Ctrl+F then
+      went to the terminal.
+    - A click gesture of the tree, in the capture phase and claiming
+      nothing, gives the keyboard to the clicked row, or to the last row
+      for a click below them, unless the tree has it already. A heading
+      passes it on to the next session as the arrows do (decision 362). It
+      happens before the row answers, so the menu of a row gives the
+      keyboard back to the row when it closes.
+    - The menus of the header bar keep GTK's way: closed, they give the
+      keyboard back to where it was, so that a menu does not take it from a
+      terminal.
+    - Tests: the headings test clicks from a field outside the tree on a
+      heading, on a session with the right button and below the rows, and
+      once inside the tree. A real mouse was not used: the test starts the
+      gesture of the tree directly. A probe showed that a click on a
+      session row already took the keyboard before.
+
+371. **The session tree keeps its place when it is shown again.** GitHub
+    issue 31: after OK in "Edit Session" the list jumped to the top.
+    - Each change of the sessions builds a new model for the list, and GTK
+      starts a list with a new model at the top.
+    - With the same filter as before, the list goes back to where it was
+      scrolled to. GTK sets it to the top again as it lays the new rows
+      out and learns their height only then, so for 500 ms each change of
+      the size goes back to that place; scrolling by the user changes the
+      value, not the size, and is left alone. A shorter list ends at its
+      end. A new filter starts at the top, as before.
+    - Not kept: the selection and the row with the keyboard; the list is
+      new. Asked for was the place.
+    - Tests: the headings test scrolls a short window to the end, shows the
+      tree again and finds it there, and a filter at the top. Without the
+      repeated setting the list was at 0 in that test.
+
+## Tabs that close at the end (2026-12-09)
+
+372. **A switch closes tabs after a regular end; off by default.** GitHub
+    issue 29 (SSH stays with a banner, RDP shows "Session ended"; the
+    reporter wants an option to close the tab). Chosen by the user on
+    2026-12-09: a switch, off by default; the views of the end stay as
+    they are.
+    - `close-ended-tabs` in settings.toml and "Close Tabs When Their Session
+      Ends" in the settings menu, beside the other switches of the tabs;
+      written once it was turned on, like the other switches.
+    - Only a regular end closes, so that no error is hidden: ssh exits with
+      255 for its own errors and a lost connection, else with the shell's
+      status of the last command, so every other code is a logout. Telnet
+      and serial close with 0 only. Without an exit code (a signal, a tab
+      that was ended) nothing closes. RDP closes when the desktop was
+      reached and the worker ended without an error or a fault ("The
+      connection has ended."). Not SFTP: its ssh ends by plan once the
+      connection stands. Not VNC: its end is not told apart yet.
+    - For that `Terminal::connect_ended` passes the exit code: VTE's wait
+      status through `ExitStatus::from_raw`, on Windows `GetExitCodeProcess`
+      on the handle that the terminal holds.
+    - Tests: settings round trip and the message for a value that is not
+      true or false; the rule by kind and code; the terminal window test
+      turns the switch on, ends SSH tabs with 0 and 1 (closed) and 255
+      (stays), and off again (stays).
+    - Not tested: the RDP end, which needs the RDP test server, and the
+      Windows exit code, which only the CI builds.
+
+## Sessions offered as jump hosts (2026-12-09)
+
+373. **Marked SSH sessions come first in the lists of jump hosts.** GitHub
+    issue 30 (the list of the jump hosts holds every SSH session; the
+    reporter wants to mark the ones that are jump hosts). Chosen by the
+    user on 2026-12-09: a box in the session dialog, the marked sessions
+    first, the others below.
+    - The mark lives in `sessions.toml` as `jump-hosts = [...]`, like the
+      favorites, so that it is the same for sessions of Lotse and hosts of
+      `~/.ssh/config`, and no file of ssh gets a line that is not ssh's.
+      Only SSH sessions count; another name or a value that is no list is
+      reported with its line, as for the favorites.
+    - "Offered as jump host" sits in the tab Bookmark beside "Favorite" and
+      is shown for SSH only. Saving a new session or one that exists adds
+      the alias or takes it out; a rename moves it, a delete removes it,
+      also for hosts of `~/.ssh/config` (`place_config_host`,
+      `delete_config_host`). `document::update` writes only on a change,
+      and the comments of the file stay.
+    - The lists of jump hosts and SSH gateways show the marked sessions in
+      the order of `jump-hosts`, then all others by name, as before.
+    - Tests: in the core the mark through dialog, rename, delete and a host
+      of `~/.ssh/config`, which keeps its file; the messages for a value
+      that is no list and for names that are no SSH session. The order as a
+      unit test; the dialog shows the box for SSH only and gives back what
+      it shows.
+    - Not tested: the list on a real screen.

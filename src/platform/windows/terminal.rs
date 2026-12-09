@@ -215,10 +215,25 @@ struct Inner {
     typed: Callbacks<BytesFn>,
     paste_wanted: Callbacks<dyn Fn(Source)>,
     titles: Callbacks<TitleFn>,
-    ended: Callbacks<dyn Fn()>,
+    ended: Callbacks<dyn Fn(Option<i32>)>,
 }
 
 /// Calls each of the callbacks; they may add more meanwhile.
+/// The exit code of a process that has ended; none while it runs.
+fn exit_code(process: &OwnedHandle) -> Option<i32> {
+    use windows_sys::Win32::Foundation::STILL_ACTIVE;
+    let mut code = 0_u32;
+    // SAFETY: a handle of a process that this terminal owns, still open.
+    let read = unsafe {
+        windows_sys::Win32::System::Threading::GetExitCodeProcess(
+            process.as_raw_handle(),
+            &mut code,
+        )
+    };
+    let running = code == STILL_ACTIVE as u32;
+    (read != 0 && !running).then(|| i32::from_ne_bytes(code.to_ne_bytes()))
+}
+
 fn call<F: ?Sized>(list: &Callbacks<F>, f: impl Fn(&F)) {
     let list: Vec<Rc<F>> = list.borrow().clone();
     for callback in &list {
@@ -399,8 +414,12 @@ impl Inner {
             Note::Ended(start) => {
                 let current = self.child.borrow().as_ref().map(|c| c.start);
                 if current == Some(start) {
-                    self.child.take();
-                    call(&self.ended, |f| f());
+                    let child = self.child.take();
+                    let code = child
+                        .as_ref()
+                        .and_then(|c| c.process.as_ref())
+                        .and_then(exit_code);
+                    call(&self.ended, |f| f(code));
                 }
                 false
             }
@@ -1258,7 +1277,7 @@ impl Terminal for WinTerminal {
     /// Never called: see `directory`.
     fn connect_directory_changed(&self, _f: Box<dyn Fn(Option<Directory>)>) {}
 
-    fn connect_ended(&self, f: Box<dyn Fn()>) {
+    fn connect_ended(&self, f: Box<dyn Fn(Option<i32>)>) {
         if let Some(inner) = self.inner() {
             inner.ended.borrow_mut().push(f.into());
         }

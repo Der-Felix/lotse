@@ -30,7 +30,9 @@ text: **Session** (the dialog for a new session), **Tools**, **View**,
 **Help** (this documentation with F1, keyboard shortcuts, about Lotse).
 Split and MultiExec stay pressed while two tabs are shown or while input
 goes to several terminals; pressed again, they end it. "View" sets the
-sidebar, the size of the toolbar (large symbols above the text, or compact
+sidebar, whether its vertical tabs and the quick-connect field are shown
+(`show-rail` and `show-quick-connect` in settings.toml), the size of the
+toolbar (large symbols above the text, or compact
 beside it; `toolbar` in settings.toml), how the view is split and the color
 scheme.
 
@@ -75,6 +77,8 @@ in the colors of the icon theme and can get one of these symbols too
 ("Tools", "Symbol of the Selected Folder…"). The symbols are Lotse's own
 drawings; an overview is in [the overview of the symbols](https://github.com/Der-Felix/lotse/blob/main/docs/design/icons-sheet.png). A double click or
 Enter opens the host in a new tab. The filter matches names and host names.
+Ctrl+F goes to it while the keyboard is not in a tab, and letters typed in
+the tree go into it.
 
 The tree is read when the window opens. "Refresh" in Settings or
 Ctrl+Shift+R reads the files again. Problems in the files are shown as one
@@ -85,7 +89,10 @@ rows up to it. The menu of a row in a selection of several sessions acts on
 all of them: "Open N Sessions", "Move to Folder…", "Delete…" (not for
 hosts of `~/.ssh/config`, which are deleted one by one) and "Change Jump
 Hosts…". Enter opens every
-selected session, and the key Delete asks to delete what is selected.
+selected session, and the key Delete asks to delete what is selected,
+several folders as well, or folders and sessions together, with one
+question. Ctrl+A selects every session and folder, and the arrow keys pass
+over the headings.
 
 A click with the right mouse button on a row, or the menu key, opens its menu:
 
@@ -96,7 +103,9 @@ A click with the right mouse button on a row, or the menu key, opens its menu:
   [editing hosts of ~/.ssh/config](session-types.md#editing-hosts-of-sshconfig));
   moving lists them in `sessions.toml`.
 - On a folder: "New Session Here…", "New Folder…", "Rename Folder…" and
-  "Delete Folder…". Deleting a folder deletes no session: they move one folder
+  "Delete Folder…". Deleting a folder moves its sessions one folder up. A
+  box in the question, off at first, deletes Lotse's own sessions in it as
+  well; hosts of `~/.ssh/config` are never deleted with a folder, they move
   up.
 - On the free area: a new session or folder at the top.
 - "Change Jump Hosts…" on a folder, a selection or the free area (then for
@@ -128,7 +137,8 @@ by its `name`). `rdp:NAME` always means the profile.
 ### Quick connect
 
 The entry above the session tree (Ctrl+Shift+L, which opens the sidebar and
-its view Sessions if needed) accepts:
+its view Sessions if needed; while "Quick Connect Field" in "View" is off,
+the field of the start page) accepts:
 
 - `host`, `user@host`, `user@host:port`, also with `ssh://` in front. An IPv6
   address with a port needs brackets: `[2001:db8::1]:2222`. `host` may be an
@@ -200,6 +210,9 @@ for a local shell; a title set by the shell appears only as a tooltip.
 A local tab closes when its shell ends. SSH and RDP tabs stay open after the
 end and show why, so that the last output or the error can be read. Both then
 offer "Connect again", which starts the session again in the same tab.
+"Close Tabs When Their Session Ends" in the settings menu closes them instead
+after a regular end, such as `exit` or logging off; after an error, a lost
+connection or a failed start they stay.
 
 A terminal tab whose output changes while another tab is shown has its title
 in bold and in the accent color until it is selected.

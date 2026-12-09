@@ -72,6 +72,9 @@ pub struct NewSession {
     pub domain: String,
     pub folder: String,
     pub favorite: bool,
+    /// SSH only: offered first as a jump host and SSH gateway of other
+    /// sessions; kept in sessions.toml (GitHub issue 30).
+    pub jump_host: bool,
     /// RDP only.
     pub clipboard: ClipMode,
     /// RDP only.
@@ -399,7 +402,13 @@ pub fn save(
         Kind::Rdp => {
             save_rdp(config_dir, session, port.unwrap_or(DEFAULT_PORT)).map(Outcome::Saved)
         }
-        Kind::Ssh => save_ssh(home, config_dir, session, port, confirmed),
+        Kind::Ssh => {
+            let outcome = save_ssh(home, config_dir, session, port, confirmed)?;
+            if session.jump_host && matches!(outcome, Outcome::Saved(_)) {
+                crate::manage::mark_jump_host(config_dir, session.name.trim(), true)?;
+            }
+            Ok(outcome)
+        }
         Kind::Telnet | Kind::Serial | Kind::Sftp | Kind::Ftp | Kind::Ftps | Kind::Vnc => {
             save_plain(config_dir, session).map(Outcome::Saved)
         }

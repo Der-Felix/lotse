@@ -27,7 +27,6 @@ pub struct TerminalView {
     missing: gtk::Label,
     recording: gtk::Revealer,
     recording_text: gtk::Label,
-    multi: gtk::Revealer,
     log: RefCell<Option<Log>>,
     /// A write of the collected output is on its way.
     flush_planned: Cell<bool>,
@@ -92,14 +91,6 @@ impl TerminalView {
         note.append(&stop);
         let recording = gtk::Revealer::builder().child(&note).build();
 
-        let multi_note = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        multi_note.add_css_class("terminal-bar");
-        multi_note.add_css_class("multi");
-        multi_note.append(&gtk::Image::from_icon_name(crate::icons::WARNING));
-        let text = gettext("MultiExec: this terminal gets what is typed or pasted in the others");
-        multi_note.append(&gtk::Label::builder().label(text).xalign(0.0).build());
-        let multi = gtk::Revealer::builder().child(&multi_note).build();
-
         let banner = adw::Banner::builder()
             .title(gettext("The session has ended."))
             .button_label(gettext("Connect again"))
@@ -114,7 +105,6 @@ impl TerminalView {
                 term.grab_focus();
             }
         });
-        root.append(&multi);
         root.append(&banner);
         root.append(&recording);
         root.append(widget);
@@ -129,7 +119,6 @@ impl TerminalView {
             missing,
             recording,
             recording_text,
-            multi,
             log: RefCell::default(),
             flush_planned: Cell::new(false),
             on_reconnect: RefCell::default(),
@@ -192,8 +181,9 @@ impl TerminalView {
     }
 
     /// Marks the terminal as one that gets the input of MultiExec.
+    /// Marks the terminal as one of MultiExec with a thin border; the band
+    /// above the tabs says the rest (GitHub issue 25).
     pub fn set_multi(&self, multi: bool) {
-        self.multi.set_reveal_child(multi);
         if multi {
             self.root.add_css_class("multiexec");
         } else {
@@ -203,7 +193,7 @@ impl TerminalView {
 
     #[cfg(test)]
     pub fn is_multi(&self) -> bool {
-        self.multi.reveals_child() && self.root.has_css_class("multiexec")
+        self.root.has_css_class("multiexec")
     }
 
     /// Offers to start the session again, or takes the offer back.

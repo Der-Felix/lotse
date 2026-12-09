@@ -4,6 +4,8 @@
 //! above the text) or compact (beside it). See DESIGN.md, "Layout".
 
 use adw::prelude::*;
+use std::collections::BTreeMap;
+
 use gtk::gio;
 
 use crate::i18n::gettext;
@@ -69,7 +71,73 @@ pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
             "<Ctrl><Shift>r",
             gettext("Read sessions and settings again"),
         ),
+        // GitHub issue 24.
+        (
+            "win.split::horizontal",
+            "<Ctrl><Shift>e",
+            gettext("Split side by side"),
+        ),
+        (
+            "win.split::vertical",
+            "<Ctrl><Shift>d",
+            gettext("Split one above the other"),
+        ),
     ]
+}
+
+/// The name of a shortcut in [shortcuts] of settings.toml: its action
+/// without "win.", and "split-horizontal" for "win.split::horizontal".
+pub fn shortcut_name(action: &str) -> String {
+    action.trim_start_matches("win.").replace("::", "-")
+}
+
+/// Whether the keys of [shortcuts] can be used: "" or a combination that
+/// GTK reads, such as "<Ctrl>t".
+fn usable_keys(keys: &str) -> bool {
+    keys.is_empty() || gtk::accelerator_parse(keys).is_some()
+}
+
+/// What in [shortcuts] of settings.toml cannot be used: a name that is no
+/// shortcut, or keys GTK cannot read. F1 is no shortcut of the application
+/// and cannot be changed.
+pub fn shortcut_problems(own: &BTreeMap<String, String>) -> Vec<String> {
+    let names: Vec<String> = shortcuts()
+        .iter()
+        .filter(|(_, keys, _)| *keys != HELP_KEY)
+        .map(|(action, _, _)| shortcut_name(action))
+        .collect();
+    let mut problems = Vec::new();
+    for (name, keys) in own {
+        if !names.contains(name) {
+            let text = gettext("\"{name}\" in [shortcuts] is no shortcut of Lotse");
+            problems.push(text.replace("{name}", name));
+        } else if !usable_keys(keys) {
+            let text = gettext(
+                "\"{keys}\" for \"{name}\" in [shortcuts] are no keys, such as \"<Ctrl>t\"",
+            );
+            problems.push(text.replace("{keys}", keys).replace("{name}", name));
+        }
+    }
+    problems
+}
+
+/// Sets the keys of the shortcuts of the application: those of [shortcuts]
+/// in settings.toml where they can be used, else the defaults (GitHub issue
+/// 20). Keys without Shift are taken before a terminal or RDP sees them.
+pub fn apply_shortcuts(app: &impl IsA<gtk::Application>, own: &BTreeMap<String, String>) {
+    for (action, default, _) in shortcuts() {
+        // F1 is a shortcut of each window, see `MainWindow::setup_actions`.
+        if default == HELP_KEY {
+            continue;
+        }
+        let keys = own
+            .get(&shortcut_name(action))
+            .map(String::as_str)
+            .filter(|keys| usable_keys(keys))
+            .unwrap_or(default);
+        let keys: &[&str] = if keys.is_empty() { &[] } else { &[keys] };
+        app.set_accels_for_action(action, keys);
+    }
 }
 
 /// One button: its content, which turns with the size.
@@ -347,6 +415,11 @@ fn view_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let sidebar = gio::Menu::new();
     sidebar.append(Some(&gettext("Sidebar")), Some("win.sidebar-shown"));
+    sidebar.append(Some(&gettext("Sidebar Tabs")), Some("win.show-rail"));
+    sidebar.append(
+        Some(&gettext("Quick Connect Field")),
+        Some("win.show-quick-connect"),
+    );
     menu.append_section(None, &sidebar);
     let toolbar = gio::Menu::new();
     for (size, text) in [
@@ -420,6 +493,10 @@ fn settings_menu() -> gio::Menu {
         Some(&gettext("Server Load in the Status Bar")),
         Some("win.server-load"),
     );
+    terminal.append(
+        Some(&gettext("Close Tabs When Their Session Ends")),
+        Some("win.close-ended-tabs"),
+    );
     let reload = gio::Menu::new();
     reload.append(Some(&gettext("Refresh")), Some("win.reload-sessions"));
     let menu = gio::Menu::new();
@@ -465,16 +542,41 @@ pub fn title_bar() -> (gtk::WindowHandle, [gtk::WindowControls; 2]) {
     (gtk::WindowHandle::builder().child(&row).build(), controls)
 }
 
+/// A button layout of the desktop ("menu:minimize,maximize,close") without
+/// the window icon, "icon" or "menu": the title bar shows the icon of Lotse
+/// itself beside its name.
+pub fn without_window_icon(layout: &str) -> String {
+    layout
+        .split(':')
+        .map(|side| {
+            side.split(',')
+                .filter(|name| !matches!(name.trim(), "icon" | "menu"))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 /// The keyboard shortcuts in a dialog, two columns: keys and what they do.
 pub fn shortcuts_dialog() -> adw::Dialog {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .build();
-    for (_, keys, text) in shortcuts() {
-        let shown = gtk::accelerator_parse(keys)
-            .map(|(key, mods)| gtk::accelerator_get_label(key, mods).to_string())
-            .unwrap_or_else(|| keys.to_owned());
+    // The keys in use, which settings.toml may have changed.
+    let app = gio::Application::default().and_downcast::<gtk::Application>();
+    for (action, keys, text) in shortcuts() {
+        let keys = match &app {
+            Some(app) if keys != HELP_KEY => app.accels_for_action(action).first().cloned(),
+            _ => Some(keys.into()),
+        };
+        let shown = match keys {
+            Some(keys) => gtk::accelerator_parse(&keys)
+                .map(|(key, mods)| gtk::accelerator_get_label(key, mods).to_string())
+                .unwrap_or_else(|| keys.to_string()),
+            None => gettext("None"),
+        };
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         line.set_margin_start(12);
         line.set_margin_end(12);
@@ -506,7 +608,7 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     content.set_margin_start(18);
     content.set_margin_end(18);
     let intro = crate::help::intro(&gettext(
-        "The keys of the window, all with Ctrl+Shift but F1. In a terminal, RDP or VNC tab, F1 goes to the program there.",
+        "The keys of the window, all with Ctrl+Shift but F1, so that Ctrl and a key stay with the program in a tab; [shortcuts] in settings.toml can change them. In a terminal, RDP or VNC tab, F1 goes to the program there.",
     ));
     intro.set_margin_bottom(12);
     content.append(&intro);
@@ -558,4 +660,24 @@ pub fn outer_size(widget: &gtk::Widget, parent: &impl IsA<gtk::Widget>) -> (i32,
         .compute_bounds(parent)
         .map(|b| (b.width().round() as i32, b.height().round() as i32))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_window_icon;
+
+    /// Windows says "menu", KDE Plasma "icon": either is the window icon,
+    /// which the title bar has already (GitHub issue 26).
+    #[test]
+    fn the_window_icon_is_left_out_of_the_buttons() {
+        for (desktop, ours) in [
+            ("menu:minimize,maximize,close", ":minimize,maximize,close"),
+            ("icon:minimize,maximize,close", ":minimize,maximize,close"),
+            ("appmenu:close", "appmenu:close"),
+            ("close,maximize,minimize:menu", "close,maximize,minimize:"),
+            (":close", ":close"),
+        ] {
+            assert_eq!(without_window_icon(desktop), ours, "{desktop}");
+        }
+    }
 }

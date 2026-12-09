@@ -105,6 +105,25 @@ purpose, because they could make it log secrets.
                                # is, and every ssh of Lotse reads
                                # ~/.config/lotse/ssh_config (ssh -F).
                                # Named like edit_ssh_config
+    show-rail = true           # true (default): the vertical tabs
+                               # Sessions, Tools and Sftp at the left;
+                               # false: hidden, the sidebar follows the
+                               # tab ("Sidebar follows the tab")
+    show-quick-connect = true  # true (default): the quick-connect field
+                               # above the session tree; false: hidden,
+                               # Ctrl+Shift+L goes to that of the start
+                               # page
+    close-ended-tabs = false   # false (default): SSH, telnet, serial and
+                               # RDP tabs stay after their session ends;
+                               # true: they close after a regular end
+                               # (ssh: any exit but 255; telnet, serial:
+                               # 0; RDP: ended without an error). Written
+                               # once it was turned on
+
+    [shortcuts]                # other keys for shortcuts of the window,
+    new-tab = "<Ctrl>t"        # by name (see the page on keyboard
+    split-vertical = ""        # shortcuts); "" for none. Read only,
+                               # never written by Lotse
 
 A value that is not understood counts as its default and is reported with its
 line.
@@ -119,6 +138,10 @@ session in the tree, shown by the first name; any of them
 means it here, and it is listed once in a folder.
 
     favorites = ["web1", "rdp:Office PC"]
+
+    # SSH sessions shown first in the lists of jump hosts and SSH gateways
+    # (since 1.5.2).
+    jump-hosts = ["bastion", "inner"]
 
     [[folder]]
     name = "Production"
@@ -135,7 +158,10 @@ means it here, and it is listed once in a folder.
     hosts = ["lab-router"]
 
 A name that matches no host, a folder without a name, or a list that is not a
-list is reported with its line; the rest of the file is used. Sessions made in
+list is reported with its line; the rest of the file is used. `jump-hosts`
+takes only SSH sessions; "Offered as jump host" in the "New session" dialog
+adds a session there or takes it out, and the entry follows a renamed
+session and goes with a deleted one. Sessions made in
 the "New session" dialog carry their folder themselves (see below) and need no
 entry here.
 

@@ -53,6 +53,9 @@ pub struct RdpTab {
     connected: Cell<bool>,
     /// The last attempt reached the desktop, whatever happened after.
     reached: Cell<bool>,
+    /// The session ended as it should, by the server or the user, without
+    /// an error (GitHub issue 29).
+    ended_well: Cell<bool>,
     clipboard: Cell<bool>,
     /// Changes of the local clipboard so far, and the one the server knows.
     changes: Cell<u64>,
@@ -255,6 +258,7 @@ impl RdpTab {
             wheel: Cell::default(),
             connected: Cell::new(false),
             reached: Cell::new(false),
+            ended_well: Cell::new(false),
             clipboard: Cell::new(false),
             changes: Cell::new(0),
             offered: Cell::new(None),
@@ -997,6 +1001,11 @@ impl RdpTab {
         self.reached.get()
     }
 
+    /// The desktop was reached and the session then ended without an error.
+    pub fn ended_well(&self) -> bool {
+        self.reached.get() && self.ended_well.get()
+    }
+
     /// Gives the end of the session a better reason than the worker had.
     pub fn explain_end(&self, text: &str) {
         if self.stack.visible_child_name().as_deref() == Some("message") {
@@ -1032,6 +1041,7 @@ impl RdpTab {
         *self.profile.borrow_mut() = Some(profile.clone());
         self.attempt.set(self.attempt.get() + 1);
         self.reached.set(false);
+        self.ended_well.set(false);
         self.verified.take();
         self.to_store.take();
         self.error.take();
@@ -1488,7 +1498,10 @@ impl RdpTab {
                 self.session.take();
                 self.to_store.take();
                 self.close_dialog();
-                let text = match (ending, self.error.take()) {
+                let error = self.error.take();
+                let well = fault.is_none() && error.is_none() && matches!(ending, Ending::Exited);
+                self.ended_well.set(well);
+                let text = match (ending, error) {
                     _ if fault.is_some() => match fault {
                         Some(Fault::Resources) => gettext("Not enough memory or descriptors."),
                         Some(Fault::Stuck) => gettext("The RDP worker stopped responding."),

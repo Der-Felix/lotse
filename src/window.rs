@@ -125,12 +125,8 @@ pub fn startup(app: &adw::Application) {
             this.window.destroy();
         }
     });
-    for (action, keys, _) in toolbar::shortcuts() {
-        // F1 is a shortcut of each window, see `setup_actions`.
-        if keys != toolbar::HELP_KEY {
-            app.set_accels_for_action(action, &[keys]);
-        }
-    }
+    // The defaults; settings.toml may change them (apply_settings).
+    toolbar::apply_shortcuts(app, &BTreeMap::new());
 }
 
 /// The tools for what is selected in the tree.
@@ -342,6 +338,8 @@ pub struct MainWindow {
     /// The orientation that the Split button turns on.
     split_orientation: Cell<gtk::Orientation>,
     quick_entry: gtk::Entry,
+    /// The row of the quick-connect field, which can be hidden.
+    quick_bar: gtk::Box,
     suggestions: Suggestions,
     sessions: SessionList,
     toasts: adw::ToastOverlay,
@@ -443,7 +441,7 @@ impl MainWindow {
         );
         let views = gtk::Stack::new();
         views.set_vexpand(true);
-        views.add_named(split.widget(), Some("tabs"));
+        views.add_named(split.root(), Some("tabs"));
         views.add_named(home.widget(), Some("home"));
         content.append(&views);
 
@@ -595,6 +593,7 @@ impl MainWindow {
             toolbar,
             split_orientation: Cell::new(gtk::Orientation::Horizontal),
             quick_entry,
+            quick_bar: quick.clone(),
             suggestions,
             sessions,
             toasts,
@@ -675,6 +674,7 @@ impl MainWindow {
                 call(&|this| {
                     this.set_fullscreen(false);
                     this.follow_split();
+                    this.follow_tiles();
                     this.follow_tab();
                     this.update_status();
                     if let Some(page) = this.tabs.selected_page() {
@@ -748,6 +748,16 @@ impl MainWindow {
         this.start_tunnels_on_launch();
         // Tunnels start and end without a tab as well: the status bar counts
         // them as they change.
+        // The window buttons follow the desktop as it changes.
+        if let Some(gtk_settings) = gtk::Settings::default() {
+            let weak = Rc::downgrade(&this);
+            gtk_settings.connect_gtk_decoration_layout_notify(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    let buttons = this.settings.borrow().window_buttons;
+                    this.apply_window_buttons(buttons);
+                }
+            });
+        }
         let weak = Rc::downgrade(&this);
         let seen = Cell::new(forwards::version());
         glib::timeout_add_local(Duration::from_millis(250), move || {
@@ -906,6 +916,14 @@ impl MainWindow {
             this.choose_multi();
         });
         let weak = Rc::downgrade(self);
+        self.multi_band.connect_tiles(move |on| {
+            if let Some(this) = weak.upgrade() {
+                if on != this.split.is_tiled() {
+                    this.set_tiles(on);
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
         self.multi_band.connect_stop(move || {
             if let Some(this) = weak.upgrade() {
                 this.stop_multi();
@@ -917,8 +935,14 @@ impl MainWindow {
         self.add_action("new-session", |this| {
             this.new_session();
         });
-        // The field is in the view Sessions, which may be hidden.
+        // The field is in the view Sessions, which may be hidden. Without
+        // it, the field of the start page.
         self.add_action("quick-connect", |this| {
+            if !this.settings.borrow().show_quick_connect {
+                this.strip.show_home(true);
+                this.home.focus();
+                return;
+            }
             this.side.other.set("sessions");
             this.choose_sftp(false);
             this.quick_entry.grab_focus();
@@ -1049,6 +1073,27 @@ impl MainWindow {
             Some(gtk::NamedAction::new("win.documentation")),
         ));
         self.window.add_controller(help);
+        // Ctrl+F filters the session tree while the keyboard is not in a
+        // tab: there it belongs to the server, to bash, less, vim or the
+        // search of Windows (GitHub issue 16). After the tab has had the
+        // key, as F1.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
+        keys.set_name(Some("filter-sessions"));
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, state| {
+            let mods = state & gtk::accelerator_get_default_mod_mask();
+            let find = mods == gtk::gdk::ModifierType::CONTROL_MASK
+                && matches!(key, gtk::gdk::Key::f | gtk::gdk::Key::F);
+            match weak.upgrade() {
+                Some(this) if find && !this.keyboard_in_tab() => {
+                    this.filter_sessions();
+                    glib::Propagation::Stop
+                }
+                _ => glib::Propagation::Proceed,
+            }
+        });
+        self.window.add_controller(keys);
         self.add_action("shortcuts", |this| {
             toolbar::shortcuts_dialog().present(Some(&this.window));
         });
@@ -1112,6 +1157,37 @@ impl MainWindow {
             }
         });
         self.window.add_action(&auto);
+        // The rail and the quick-connect field can be hidden (GitHub issues
+        // 19 and 21).
+        for name in ["show-rail", "show-quick-connect"] {
+            let action = gio::SimpleAction::new_stateful(name, None, &true.to_variant());
+            let this = Rc::downgrade(self);
+            action.connect_activate(move |action, _| {
+                let on = action.state().and_then(|s| s.get::<bool>()).unwrap_or(true);
+                if let Some(this) = this.upgrade() {
+                    this.change_settings(move |settings| {
+                        if name == "show-rail" {
+                            settings.show_rail = !on;
+                        } else {
+                            settings.show_quick_connect = !on;
+                        }
+                    });
+                }
+            });
+            self.window.add_action(&action);
+        }
+        let close = gio::SimpleAction::new_stateful("close-ended-tabs", None, &false.to_variant());
+        let this = Rc::downgrade(self);
+        close.connect_activate(move |action, _| {
+            let on = action
+                .state()
+                .and_then(|s| s.get::<bool>())
+                .unwrap_or(false);
+            if let Some(this) = this.upgrade() {
+                this.change_settings(move |settings| settings.close_ended_tabs = !on);
+            }
+        });
+        self.window.add_action(&close);
         let notice = gio::SimpleAction::new_stateful("connection-notice", None, &true.to_variant());
         let this = Rc::downgrade(self);
         notice.connect_activate(move |action, _| {
@@ -1224,6 +1300,10 @@ impl MainWindow {
                     Settings::default()
                 }
             };
+            if let Some(problem) = toolbar::shortcut_problems(&settings.shortcuts).first() {
+                let text = gettext("Not used: {problem}");
+                this.show_message(&text.replace("{problem}", &printable(problem)));
+            }
             // What the user changed meanwhile takes precedence over the file.
             let early = this.early_changes.take().unwrap_or_default();
             for change in &early {
@@ -1237,15 +1317,30 @@ impl MainWindow {
         });
     }
 
+    /// The buttons at both ends of the title bar: those of the desktop, or
+    /// all three. Never the window icon, which Windows ("menu") and KDE
+    /// ("icon") put at the left: the title bar shows Lotse's own already
+    /// (GitHub issue 26).
+    fn apply_window_buttons(&self, buttons: WindowButtons) {
+        let layout = buttons.layout().map(str::to_owned).or_else(|| {
+            gtk::Settings::default()
+                .and_then(|s| s.gtk_decoration_layout())
+                .map(|layout| toolbar::without_window_icon(&layout))
+        });
+        for controls in &self.controls {
+            if controls.decoration_layout().as_deref() != layout.as_deref() {
+                controls.set_decoration_layout(layout.as_deref());
+            }
+        }
+    }
+
     fn apply_settings(&self, settings: &Settings) {
         theme::apply_scheme(settings.scheme);
         self.toolbar.set_size(settings.toolbar);
         self.window
             .change_action_state("toolbar", &settings.toolbar.name().to_variant());
         self.sessions.set_show_ssh_hosts(settings.show_ssh_hosts);
-        for controls in &self.controls {
-            controls.set_decoration_layout(settings.window_buttons.layout());
-        }
+        self.apply_window_buttons(settings.window_buttons);
         let buttons = settings.window_buttons.name().to_variant();
         self.window.change_action_state("window-buttons", &buttons);
         for session in self.open.borrow().iter() {
@@ -1264,8 +1359,24 @@ impl MainWindow {
             .change_action_state("connection-notice", &notice);
         let load = settings.server_load.to_variant();
         self.window.change_action_state("server-load", &load);
+        let close = settings.close_ended_tabs.to_variant();
+        self.window.change_action_state("close-ended-tabs", &close);
         let editing = settings.edit_ssh_config.to_variant();
         self.window.change_action_state("edit-ssh-config", &editing);
+        // Not while an RDP tab has the whole screen: it comes back after.
+        self.side
+            .rail
+            .root
+            .set_visible(settings.show_rail && !self.rdp_fullscreen.get());
+        self.quick_bar.set_visible(settings.show_quick_connect);
+        if let Some(app) = self.window.application() {
+            toolbar::apply_shortcuts(&app, &settings.shortcuts);
+        }
+        self.window
+            .change_action_state("show-rail", &settings.show_rail.to_variant());
+        let quick = settings.show_quick_connect.to_variant();
+        self.window
+            .change_action_state("show-quick-connect", &quick);
     }
 
     /// Applies a change at once and stores it on a worker thread.
@@ -1319,6 +1430,26 @@ impl MainWindow {
     }
 
     /// Collapses or expands the sidebar.
+    /// Whether the keyboard is in what a tab shows (terminal, RDP, VNC,
+    /// the file browser of a tab), not on the start page or around the tabs.
+    fn keyboard_in_tab(&self) -> bool {
+        if self.strip.home_shown() {
+            return false;
+        }
+        let Some(focus) = gtk::prelude::GtkWindowExt::focus(&self.window) else {
+            return false;
+        };
+        focus.is_ancestor(&self.views) || focus == *self.views.upcast_ref::<gtk::Widget>()
+    }
+
+    /// The session tree is shown and its filter takes the keyboard.
+    fn filter_sessions(&self) {
+        self.sidebar.set_visible(true);
+        self.side.other.set("sessions");
+        self.choose_sftp(false);
+        self.sessions.focus_filter();
+    }
+
     fn set_sidebar_shown(&self, shown: bool) {
         self.sidebar.set_visible(shown);
     }
@@ -1332,6 +1463,11 @@ impl MainWindow {
         }
         if self.split.is_active() {
             return self.split.page();
+        }
+        // In the tiles of MultiExec: the tile with the keyboard.
+        let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
+        if let Some(page) = focus.and_then(|focus| self.split.tiled_page_of(&focus)) {
+            return Some(page);
         }
         self.tabs.selected_page()
     }
@@ -1350,6 +1486,10 @@ impl MainWindow {
 
     /// Splits the view, changes how it is split, or ends the split.
     fn set_split(self: &Rc<Self>, orientation: Option<gtk::Orientation>) {
+        // A split ends the tiles of MultiExec, which goes on in tabs.
+        if orientation.is_some() && self.split.is_tiled() {
+            self.set_tiles(false);
+        }
         let Some(orientation) = orientation else {
             self.split.clear();
             return self.split_changed();
@@ -1401,6 +1541,20 @@ impl MainWindow {
             self.split.show(&page, orientation);
         }
         self.split_changed();
+    }
+
+    /// The selected tab changed: the tiles of MultiExec show for one of their
+    /// tabs, with the keyboard in its tile, and the panes for any other.
+    fn follow_tiles(&self) {
+        if !self.split.is_tiled() {
+            return;
+        }
+        let selected = self.tabs.selected_page();
+        if self.split.follow_selection(selected.as_ref()) {
+            if let Some(content) = selected.and_then(|page| self.split.content(&page)) {
+                self.focus_content(&content);
+            }
+        }
     }
 
     /// A tab is gone. If it was in the second pane, another one takes its place.
@@ -1625,6 +1779,40 @@ impl MainWindow {
             multi.iter().map(|page| page.title().to_string()).collect()
         };
         self.multi_band.show(&names);
+        // All at once, unless the band was set otherwise (GitHub issue 25).
+        self.multi_band.set_tiles(true);
+        self.set_tiles(true);
+    }
+
+    /// The terminals of MultiExec in tiles, or back in their tabs.
+    fn set_tiles(&self, on: bool) {
+        let pages = self.multi.borrow().clone();
+        if on && pages.len() >= 2 {
+            if self.split.page().is_some() {
+                self.split.clear();
+                self.split_changed();
+            }
+            self.strip.show_home(false);
+            // The selected tab is one of them, so that the tiles show.
+            let selected = self.tabs.selected_page();
+            if !selected.is_some_and(|page| pages.contains(&page)) {
+                self.tabs.set_selected_page(&pages[0]);
+            }
+            self.split.tile(&pages);
+            self.split
+                .follow_selection(self.tabs.selected_page().as_ref());
+        } else {
+            self.split.untile();
+        }
+        self.multi_band.set_tiles(on && self.split.is_tiled());
+        // The keyboard to the selected tab, in its tile or alone.
+        if let Some(content) = self
+            .tabs
+            .selected_page()
+            .and_then(|page| self.split.content(&page))
+        {
+            self.focus_content(&content);
+        }
     }
 
     /// A terminal was closed or its session has ended. If it took part, the
@@ -1638,9 +1826,13 @@ impl MainWindow {
     }
 
     fn stop_multi(&self) {
+        let tiled = self.split.is_tiled();
         self.mark_multi(false);
         self.multi.borrow_mut().clear();
         self.multi_band.show(&[]);
+        if tiled {
+            self.set_tiles(false);
+        }
     }
 
     fn mark_multi(&self, on: bool) {
@@ -2188,7 +2380,7 @@ impl MainWindow {
                         return;
                     }
                     let ended = login.ended.clone();
-                    term.connect_ended(Box::new(move || ended.set(true)));
+                    term.connect_ended(Box::new(move |_| ended.set(true)));
                     let ended = login.ended.clone();
                     let command = gateway_link::login_command(&target, &link.gateway, &dir);
                     term.spawn(
@@ -2334,7 +2526,7 @@ impl MainWindow {
                     return;
                 }
                 let ended = login.ended.clone();
-                term.connect_ended(Box::new(move || ended.set(true)));
+                term.connect_ended(Box::new(move |_| ended.set(true)));
                 let ended = login.ended.clone();
                 term.spawn(
                     &command,
@@ -2403,10 +2595,12 @@ impl MainWindow {
     }
 
     /// The aliases of the SSH sessions, sorted, for a list of stations.
+    /// The SSH sessions that can be a station, for the lists of jump hosts
+    /// and gateways: those marked as jump hosts first, in their order
+    /// (GitHub issue 30), then the others by name.
     fn session_aliases(&self) -> Vec<String> {
-        let mut aliases: Vec<String> = self
-            .sessions
-            .tree()
+        let tree = self.sessions.tree();
+        let mut aliases: Vec<String> = tree
             .ssh_hosts
             .iter()
             .flat_map(|h| h.names().cloned())
@@ -2414,7 +2608,7 @@ impl MainWindow {
             .collect();
         aliases.sort();
         aliases.dedup();
-        aliases
+        marked_first(aliases, &tree.jump_hosts)
     }
 
     /// Everything that names sessions is read again after a change of the tree.
@@ -3537,6 +3731,7 @@ impl MainWindow {
             }
         };
         let offer = Rc::downgrade(&view);
+        let closing = Rc::downgrade(self);
         term.connect_ended(Box::new(glib::clone!(
             #[weak(rename_to = tabs)]
             self.tabs,
@@ -3546,9 +3741,14 @@ impl MainWindow {
             end,
             #[strong]
             term,
-            move || {
+            move |code| {
                 end();
-                if stays {
+                // Closed after a good end, if the user wants that (GitHub
+                // issue 29); after an error the tab stays with what it says.
+                let close = closing
+                    .upgrade()
+                    .is_some_and(|this| this.settings.borrow().close_ended_tabs);
+                if stays && !(close && ended_well(kind, code)) {
                     let text = gettext("Process ended. Close the tab to dismiss it.");
                     term.feed(format!("\r\n{text}\r\n").as_bytes());
                     if let Some(view) = offer.upgrade() {
@@ -3665,6 +3865,21 @@ impl MainWindow {
             if let (Some(this), Some(session)) = (this.upgrade(), session.upgrade()) {
                 session.running.set(false);
                 this.update_status();
+                // A good end closes the tab, if the user wants that (GitHub
+                // issue 29); after the handler, not inside the tab's call.
+                let well = ended.upgrade().is_some_and(|tab| tab.ended_well());
+                if well && this.settings.borrow().close_ended_tabs {
+                    let page = session.page.clone();
+                    let tabs = this.tabs.downgrade();
+                    glib::idle_add_local_once(move || {
+                        if let Some(tabs) = tabs.upgrade() {
+                            if (0..tabs.n_pages()).any(|i| tabs.nth_page(i) == page) {
+                                tabs.close_page(&page);
+                            }
+                        }
+                    });
+                    return;
+                }
                 // Through a gateway: whether it was the gateway that could not
                 // reach the desktop.
                 let link = session.gateway.clone().filter(|link| !link.is_closed());
@@ -3742,6 +3957,9 @@ impl MainWindow {
         for widget in &self.chrome {
             widget.set_visible(!on);
         }
+        // The rail only if it is not hidden by the user.
+        let rail = self.settings.borrow().show_rail;
+        self.side.rail.root.set_visible(!on && rail);
         self.sidebar.set_visible(!on && self.sidebar_before.get());
         let selected = self.tabs.selected_page();
         let tabs: Vec<_> = self
@@ -4339,6 +4557,31 @@ impl LoadState {
 /// earlier attempt in the same tab), where that tells it. Not for a
 /// connection that is not shared: there it is not known whether it stood,
 /// and what a remote program wrote could be taken for ssh.
+/// The aliases with those that are marked as jump hosts first, in the order
+/// of the marks; a mark of an alias that is not there counts for nothing.
+fn marked_first(mut aliases: Vec<String>, marked: &[String]) -> Vec<String> {
+    let first: Vec<String> = marked
+        .iter()
+        .filter(|alias| aliases.contains(alias))
+        .cloned()
+        .collect();
+    aliases.retain(|alias| !first.contains(alias));
+    first.into_iter().chain(aliases).collect()
+}
+
+/// Whether the session of a terminal tab ended well, by its exit code: ssh
+/// itself exits with 255 for its errors and a lost connection, else with
+/// the shell's status of the last command. Telnet and serial say so only
+/// with 0. Without a code (a signal) it did not. Only these terminals: the
+/// ssh of an SFTP tab ends by plan once the connection stands.
+fn ended_well(kind: Kind, code: Option<i32>) -> bool {
+    match (kind, code) {
+        (Kind::Ssh, Some(code)) => code != 255,
+        (Kind::Telnet | Kind::Serial, Some(code)) => code == 0,
+        _ => false,
+    }
+}
+
 fn explain_way(session: &Rc<Session>) {
     let jumps = session.jumps.borrow().clone();
     let Some(term) = session.terminal.clone() else {
@@ -5098,7 +5341,10 @@ mod tests {
             let layout = |c: &gtk::WindowControls| c.decoration_layout().map(Into::into);
             window.controls.iter().map(layout).collect()
         };
-        assert_eq!(layouts(), [None, None]);
+        let system = gtk::Settings::default()
+            .and_then(|s| s.gtk_decoration_layout())
+            .map(|layout| toolbar::without_window_icon(&layout));
+        assert_eq!(layouts(), [system.clone(), system.clone()]);
         assert_eq!(stored.window_buttons, WindowButtons::System);
         activate("window-buttons", Some("all".to_variant()));
         settle(400);
@@ -5119,7 +5365,7 @@ mod tests {
         assert_eq!(stored.window_buttons, WindowButtons::All);
         activate("window-buttons", Some("system".to_variant()));
         settle(400);
-        assert_eq!(layouts(), [None, None]);
+        assert_eq!(layouts(), [system.clone(), system]);
 
         // Every button says what it does: with a text, or, where there is no
         // room for one, with a tooltip.
@@ -5199,8 +5445,8 @@ mod tests {
         assert!(row.last_child().as_ref() == Some(window.controls[1].upcast_ref()));
         assert!(title.next_sibling().as_ref() == Some(window.toolbar.widget().upcast_ref()));
         // GNOME puts close alone at the right, KDE Plasma with Breeze
-        // minimize, maximize and close at the right (and the window icon at
-        // the left, which the test program has none of).
+        // minimize, maximize and close at the right, and the window icon at
+        // the left, which Lotse leaves out: its title bar has its own.
         let settings = gtk::Settings::default().expect("settings");
         let before = settings.gtk_decoration_layout();
         let none: &[&str] = &[];
@@ -5208,6 +5454,12 @@ mod tests {
             ("appmenu:close", none, &["close"][..]),
             (
                 "icon:minimize,maximize,close",
+                none,
+                &["minimize", "maximize", "close"][..],
+            ),
+            // Windows: "menu" is the window icon as well (GitHub issue 26).
+            (
+                "menu:minimize,maximize,close",
                 none,
                 &["minimize", "maximize", "close"][..],
             ),
@@ -5363,6 +5615,38 @@ mod tests {
         assert_eq!(state(), Some(false));
         window.sidebar.set_visible(true);
         assert_eq!(state(), Some(true));
+
+        // The rail and the quick-connect field can be hidden, and are stored
+        // so (GitHub issues 19 and 21); Ctrl+Shift+L then goes to the field
+        // of the start page.
+        let shown = |name: &str| {
+            window
+                .window
+                .action_state(name)
+                .and_then(|v| v.get::<bool>())
+        };
+        assert!(window.side.rail.root.is_visible() && window.quick_bar.is_visible());
+        assert_eq!(shown("show-rail"), Some(true));
+        activate("show-rail", None);
+        activate("show-quick-connect", None);
+        settle(400);
+        assert!(!window.side.rail.root.is_visible() && !window.quick_bar.is_visible());
+        assert_eq!(shown("show-rail"), Some(false));
+        assert_eq!(shown("show-quick-connect"), Some(false));
+        let stored = settings::load(&glib::user_config_dir()).expect("settings");
+        assert!(!stored.show_rail && !stored.show_quick_connect);
+        activate("quick-connect", None);
+        settle(100);
+        assert!(window.strip.home_shown());
+        let field: gtk::Widget = window.home.entry().upcast();
+        let focus = gtk::prelude::GtkWindowExt::focus(&window.window).expect("focus");
+        assert!(focus == field || focus.is_ancestor(&field));
+        activate("show-rail", None);
+        activate("show-quick-connect", None);
+        settle(400);
+        assert!(window.side.rail.root.is_visible() && window.quick_bar.is_visible());
+        let stored = settings::load(&glib::user_config_dir()).expect("settings");
+        assert!(stored.show_rail && stored.show_quick_connect);
 
         // Help: the documentation first, with F1; no browser in the tests.
         let help = toolbar::menus().pop().expect("help menu");
@@ -5669,6 +5953,30 @@ mod tests {
         assert_eq!(window.tabs.n_pages(), count + 1);
         settle(1000);
         assert_eq!(window.tabs.n_pages(), count);
+
+        // With "close-ended-tabs" (GitHub issue 29) an SSH tab that ends
+        // well closes; one that ends as ssh does after an error stays.
+        activate("win.close-ended-tabs");
+        assert!(window.settings.borrow().close_ended_tabs);
+        let exits = |code: i32, alias: &str| {
+            let command = Command {
+                env: Vec::new(),
+                argv: ["sh", "-c", &format!("sleep 0.3; exit {code}")]
+                    .map(str::to_owned)
+                    .to_vec(),
+                title: alias.into(),
+            };
+            window.open_terminal(&command, Some(alias.into()));
+            let count = window.tabs.n_pages();
+            settle(1000);
+            count - window.tabs.n_pages()
+        };
+        assert_eq!(exits(0, "good"), 1);
+        assert_eq!(exits(1, "last-command"), 1);
+        assert_eq!(exits(255, "failed"), 0);
+        activate("win.close-ended-tabs");
+        assert!(!window.settings.borrow().close_ended_tabs);
+        assert_eq!(exits(0, "kept"), 0);
     }
 
     /// Answers the question before a paste of several lines.
@@ -5950,6 +6258,8 @@ mod tests {
             page
         };
         let (a, b, c) = (open("a"), open("b"), open("c"));
+        // The content of a tab, in its tab or in the tiles of MultiExec.
+        let shown = |page: &adw::TabPage| window.split.content(page).expect("content");
         let text = |page: &adw::TabPage| platform::text(&shown(page));
         let view = |page: &adw::TabPage| {
             let open = window.open.borrow();
@@ -5978,6 +6288,8 @@ mod tests {
         activate("win.multi-exec");
         let chooser = window.multi_chooser.borrow().upgrade().expect("chooser");
         assert_eq!(chooser.names(), ["Local", "a", "b", "c"]);
+        // The "?" at the top right, as in the tunnels (GitHub issue 23).
+        assert!(chooser.has_help_button());
         assert!(!chooser.can_start());
         assert_eq!(chooser.default_response().as_deref(), Some("cancel"));
         chooser.tick(1, true);
@@ -5997,6 +6309,32 @@ mod tests {
             "{band}"
         );
         assert!(marked(&a) && marked(&b) && !marked(&c));
+        // Both at once in tiles (GitHub issue 25); another tab shows alone,
+        // and one of the two brings the tiles back.
+        settle(200);
+        assert!(window.split.is_tiled() && window.multi_band.tiles_wanted());
+        let showing = || window.split.root().visible_child_name().map(String::from);
+        assert_eq!(showing().as_deref(), Some("tiles"));
+        let tiles = window.split.root().child_by_name("tiles").expect("tiles");
+        for page in [&a, &b] {
+            let content = window.split.content(page).expect("content");
+            assert!(content.is_ancestor(&tiles));
+        }
+        window.tabs.set_selected_page(&c);
+        settle(100);
+        assert_eq!(showing().as_deref(), Some("panes"));
+        window.tabs.set_selected_page(&b);
+        settle(100);
+        assert_eq!(showing().as_deref(), Some("tiles"));
+        // One tab at a time again, from the band; the rest of this test
+        // types into the tabs themselves.
+        window.multi_band.set_tiles(false);
+        settle(200);
+        assert!(!window.split.is_tiled());
+        assert_eq!(showing().as_deref(), Some("panes"));
+        // Each content is back in its own tab.
+        assert!(platform::text(&self::shown(&a)).contains("ready"));
+        assert!(marked(&a) && marked(&b));
         // The dialog shows what is on.
         let chooser = window.choose_multi().expect("chooser");
         assert!(chooser.can_start());
@@ -9987,6 +10325,182 @@ mod tests {
         }
     }
 
+    /// Run with: scripts/ui-test.sh. Ctrl+F filters the session tree, but
+    /// only while the keyboard is not in a tab (GitHub issue 16).
+    #[test]
+    #[ignore = "needs a display"]
+    fn ctrl_f_filters_the_tree_only_outside_the_tabs() {
+        let window = rdp_window();
+        settle(300);
+        let controllers = window.window.observe_controllers();
+        let keys = (0..controllers.n_items())
+            .filter_map(|i| {
+                controllers
+                    .item(i)
+                    .and_downcast::<gtk::EventControllerKey>()
+            })
+            .find(|k| k.name().as_deref() == Some("filter-sessions"))
+            .expect("controller");
+        let press = |key: gtk::gdk::Key| -> bool {
+            let ctrl = gtk::gdk::ModifierType::CONTROL_MASK;
+            keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &ctrl])
+        };
+        let in_filter = || {
+            let entry: gtk::Widget = window.sessions.filter_entry().clone().upcast();
+            gtk::prelude::GtkWindowExt::focus(&window.window)
+                .is_some_and(|focus| focus == entry || focus.is_ancestor(&entry))
+        };
+        // In the terminal of the start: the key is the shell's.
+        wait_until("terminal", || window.selected_terminal().is_some());
+        window.selected_terminal().expect("terminal").grab_focus();
+        settle(200);
+        assert!(window.keyboard_in_tab());
+        assert!(!press(gtk::gdk::Key::f));
+        assert!(!in_filter());
+        // In the quick-connect field beside the tree: the filter.
+        window.quick_entry.grab_focus();
+        settle(100);
+        assert!(!window.keyboard_in_tab());
+        assert!(press(gtk::gdk::Key::f));
+        settle(100);
+        assert!(in_filter());
+        // The tree hidden behind the tools and the sidebar closed: both
+        // come back.
+        window.side.tools.emit_clicked();
+        window.set_sidebar_shown(false);
+        settle(100);
+        assert!(press(gtk::gdk::Key::F));
+        settle(100);
+        assert!(window.sidebar.is_visible() && window.side.sessions.is_active());
+        assert!(in_filter());
+        // Ctrl+Shift+F stays the search in the terminal.
+        let shift = gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK;
+        let found = keys.emit_by_name::<bool>("key-pressed", &[&gtk::gdk::Key::F, &0_u32, &shift]);
+        assert!(!found);
+        window.window.close();
+    }
+
+    /// Run with: scripts/ui-test.sh. The keys of the shortcuts come from
+    /// [shortcuts] in settings.toml where they can be used (GitHub issues
+    /// 20 and 24); the rest are reported.
+    #[test]
+    #[ignore = "needs a display"]
+    fn shortcuts_can_be_changed_in_the_settings() {
+        let window = rdp_window();
+        settle(300);
+        let app = window.window.application().expect("app");
+        // GTK writes the modifiers in an order of its own: compared parsed.
+        let parsed = |keys: &str| gtk::accelerator_parse(keys).expect("keys");
+        let keys = |action: &str| -> Vec<(gtk::gdk::Key, gtk::gdk::ModifierType)> {
+            app.accels_for_action(action)
+                .iter()
+                .map(|keys| parsed(keys))
+                .collect()
+        };
+        let is = |action: &str, expected: &str| keys(action) == [parsed(expected)];
+        assert!(is("win.new-tab", "<Ctrl><Shift>t"));
+        assert!(is("win.split::horizontal", "<Ctrl><Shift>e"));
+        assert!(is("win.split::vertical", "<Ctrl><Shift>d"));
+        let dir = glib::user_config_dir().join("lotse");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("settings.toml"),
+            "[shortcuts]\nnew-tab = \"<Ctrl>t\"\nsplit-vertical = \"\"\nfind = \"<Ctrl>nonsense\"\nnope = \"<Ctrl>x\"\n",
+        )
+        .expect("settings");
+        window.load_settings();
+        wait_until("keys", || is("win.new-tab", "<Ctrl>t"));
+        assert!(keys("win.split::vertical").is_empty());
+        assert!(is("win.find", "<Ctrl><Shift>f"));
+        assert!(is("win.split::horizontal", "<Ctrl><Shift>e"));
+        wait_until("message", || {
+            window
+                .messages
+                .borrow()
+                .iter()
+                .any(|t| t.contains("nonsense") || t.contains("nope"))
+        });
+        // Back to the defaults once the table is gone.
+        std::fs::write(dir.join("settings.toml"), "").expect("settings");
+        window.load_settings();
+        wait_until("defaults", || is("win.new-tab", "<Ctrl><Shift>t"));
+        assert!(is("win.split::vertical", "<Ctrl><Shift>d"));
+        window.window.close();
+    }
+
+    /// The lists of jump hosts and gateways show marked sessions first
+    /// (GitHub issue 30).
+    #[test]
+    fn marked_jump_hosts_come_first() {
+        let names = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let aliases = names(&["a", "b", "bastion", "c", "inner"]);
+        let marked = names(&["inner", "gone", "bastion"]);
+        assert_eq!(
+            marked_first(aliases.clone(), &marked),
+            names(&["inner", "bastion", "a", "b", "c"])
+        );
+        assert_eq!(marked_first(aliases.clone(), &[]), aliases);
+    }
+
+    /// "Offered as jump host" (GitHub issue 30) is a row of SSH sessions,
+    /// and the dialog gives back what it shows.
+    #[test]
+    #[ignore = "needs a display"]
+    fn the_dialog_offers_a_session_as_jump_host() {
+        let window = rdp_window();
+        settle(300);
+        let dialog = window.new_session();
+        dialog.click_tile(0);
+        settle(100);
+        let ssh = NewSession {
+            kind: crate::store::Kind::Ssh,
+            name: "bastion".into(),
+            host: "bastion.example.org".into(),
+            jump_host: true,
+            ..NewSession::default()
+        };
+        dialog.fill(&ssh);
+        settle(100);
+        assert!(dialog.jump_host_shown());
+        assert!(dialog.shown().jump_host);
+        dialog.fill(&NewSession {
+            jump_host: false,
+            ..ssh.clone()
+        });
+        assert!(!dialog.shown().jump_host);
+        dialog.close();
+        settle(200);
+        let dialog = window.new_session();
+        dialog.click_tile(3);
+        settle(100);
+        dialog.fill(&NewSession {
+            kind: crate::store::Kind::Rdp,
+            name: "desk".into(),
+            host: "desk.example.org".into(),
+            jump_host: true,
+            ..NewSession::default()
+        });
+        settle(100);
+        assert!(!dialog.jump_host_shown());
+        assert!(!dialog.shown().jump_host);
+        dialog.close();
+        window.window.close();
+    }
+
+    /// Which ends close a tab with "close-ended-tabs" (GitHub issue 29).
+    #[test]
+    fn a_session_ends_well_by_its_exit_code() {
+        assert!(ended_well(Kind::Ssh, Some(0)));
+        assert!(ended_well(Kind::Ssh, Some(130)));
+        assert!(!ended_well(Kind::Ssh, Some(255)));
+        assert!(!ended_well(Kind::Ssh, None));
+        assert!(ended_well(Kind::Telnet, Some(0)));
+        assert!(!ended_well(Kind::Telnet, Some(1)));
+        assert!(!ended_well(Kind::Serial, None));
+        assert!(!ended_well(Kind::Sftp, Some(0)));
+        assert!(!ended_well(Kind::Local, Some(0)));
+    }
+
     fn rdp_window() -> Rc<MainWindow> {
         glib::set_prgname(Some("lotse"));
         adw::init().expect("display");
@@ -11232,6 +11746,23 @@ mod tests {
         let expected = [b"Include lotse_config.d/*.conf\n".to_vec(), config].concat();
         assert_eq!(now, expected);
 
+        // Two folders at once by the key Delete, after one question (GitHub
+        // issue 18); the session in one of them stays and moves up.
+        menu(None);
+        window.sessions.pick("new-folder");
+        answer(Some("Empty"), "yes");
+        wait_until("folder", || has("Empty 0") && has("Pair 1"));
+        window.sessions.select("Pair 1");
+        window.sessions.select_also("Empty 0");
+        assert!(window.sessions.press_key(gtk::gdk::Key::Delete));
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        assert_eq!(question.heading().as_deref(), Some("Delete 2 Folders?"));
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        answer(None, "yes");
+        wait_until("folders gone", || !has("Pair 1") && !has("Empty 0"));
+        assert!(has("fresher-copy") && !text("fresher-copy").contains("lotse-folder"));
+
         // Two deleted at once by the key Delete, after one question.
         menu(Some("fresher-copy"));
         window.sessions.pick("duplicate");
@@ -11250,6 +11781,46 @@ mod tests {
         answer(None, "yes");
         wait_until("both deleted", || !has("fresher-copy") && !has(&copy));
         assert!(!file("fresher-copy").exists() && !file(&copy).exists());
+
+        // A folder deleted with its sessions, ticked in the question (GitHub
+        // issue 17); a host of ~/.ssh/config in it only moves up.
+        let dialog = window.new_session();
+        settle(100);
+        dialog.fill(&NewSession {
+            name: "doomed".into(),
+            host: "192.0.2.62".into(),
+            folder: "Gone".into(),
+            ..NewSession::default()
+        });
+        dialog.press_save();
+        wait_until("saved", || has("doomed") && has("Gone 1"));
+        menu(Some("web1"));
+        window.sessions.pick("move");
+        answer(Some("Gone"), "yes");
+        wait_until("moved", || has("Gone 2"));
+        menu(Some("Gone 2"));
+        window.sessions.pick("delete-folder");
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        assert!(
+            question.body().contains("~/.ssh/config"),
+            "{}",
+            question.body()
+        );
+        let check = question.extra_child().and_downcast::<gtk::CheckButton>();
+        let check = check.expect("check box");
+        assert!(!check.is_active());
+        check.set_active(true);
+        answer(None, "yes");
+        wait_until("folder and session gone", || {
+            !has("Gone 2") && !has("doomed")
+        });
+        assert!(!file("doomed").exists());
+        assert!(has("web1"));
+        assert_eq!(
+            std::fs::read(home.join(".ssh/config")).expect("config"),
+            expected
+        );
         window.window.close();
     }
 
@@ -12455,6 +13026,7 @@ mod tests {
                 at("Comment", 1, 1),
                 at("Symbol", 3, 1),
                 at("Favorite", 1, 2),
+                at("Offered as jump host", 3, 2),
             ]
         );
         // Something set under Advanced brings it to the front.

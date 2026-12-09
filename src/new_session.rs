@@ -338,6 +338,8 @@ pub struct NewSessionDialog {
     stop_bits: gtk::DropDown,
     flow: gtk::DropDown,
     favorite: gtk::Switch,
+    /// SSH: offered first as a jump host of other sessions.
+    jump_host: gtk::Switch,
     /// Only to look at it; it belongs to the window that shows it.
     confirm: glib::WeakRef<adw::AlertDialog>,
     error: gtk::Label,
@@ -669,6 +671,7 @@ impl NewSessionDialog {
             ]),
             confirm: glib::WeakRef::new(),
             favorite: switch(),
+            jump_host: switch(),
             error: gtk::Label::builder()
                 .wrap(true)
                 .xalign(0.0)
@@ -981,6 +984,14 @@ impl NewSessionDialog {
         add(&bookmark, gettext("Comment"), this.comment.upcast_ref());
         add(&bookmark, gettext("Symbol"), this.icon.upcast_ref());
         add(&bookmark, gettext("Favorite"), this.favorite.upcast_ref());
+        add(
+            &bookmark,
+            gettext("Offered as jump host"),
+            this.jump_host.upcast_ref(),
+        );
+        this.jump_host.set_tooltip_text(Some(&gettext(
+            "Shown first where jump hosts and SSH gateways are chosen",
+        )));
 
         let mut tabs = Vec::new();
         for (name, title, icon, content) in [
@@ -1485,6 +1496,7 @@ impl NewSessionDialog {
         self.decode
             .set_selected(decode.and_then(|d| u32::try_from(d).ok()).unwrap_or(0));
         self.favorite.set_active(session.favorite);
+        self.jump_host.set_active(session.jump_host);
         let ssh = &session.ssh;
         self.key_file.set_text(&ssh.key_file);
         self.jumps.set(&chain::split(&ssh.jump));
@@ -1596,6 +1608,7 @@ impl NewSessionDialog {
             },
             folder: text(&self.folder),
             favorite: self.favorite.is_active(),
+            jump_host: ssh && self.jump_host.is_active(),
             clipboard: CLIP_MODES
                 .get(self.clipboard.selected() as usize)
                 .copied()
@@ -1705,6 +1718,7 @@ impl NewSessionDialog {
         let desktop = matches!(kind, Kind::Rdp | Kind::Vnc);
         self.gateway.root.set_visible(desktop);
         self.jumps.root.set_visible(ssh);
+        self.jump_host.set_visible(ssh);
         self.tunnels.widget().set_visible(ssh);
         self.count_forwards();
         // RDP and VNC show their gateway there (decision 290).
@@ -1870,6 +1884,7 @@ impl NewSessionDialog {
         }
         for row in [
             &self.favorite,
+            &self.jump_host,
             &self.x11,
             &self.agent,
             &self.compression,
@@ -2056,6 +2071,7 @@ impl NewSessionDialog {
         let mut shown = ssh_config_edit::apply(&now.session, &changes);
         shown.folder = input.folder.clone();
         shown.favorite = input.favorite;
+        shown.jump_host = input.jump_host;
         shown.extras = input.extras.clone();
         self.config_host.replace(Some(now.clone()));
         // While saving, rows of forwardings cannot be removed: here they
@@ -2365,6 +2381,11 @@ impl NewSessionDialog {
 
     pub fn shown(&self) -> NewSession {
         self.input()
+    }
+
+    /// Whether the row "Offered as jump host" is shown.
+    pub fn jump_host_shown(&self) -> bool {
+        self.jump_host.is_visible()
     }
 
     pub fn title(&self) -> String {

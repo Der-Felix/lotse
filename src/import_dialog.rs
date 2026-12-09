@@ -165,6 +165,10 @@ impl ImportDialog {
         }
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.add_css_class("import");
+        // Room below the header bar and at the end of the list, as the
+        // other dialogs have (GitHub issue 27).
+        content.set_margin_top(12);
+        content.set_margin_bottom(12);
         content.append(&crate::help::intro(&gettext(
             "Choose the sessions to take over into the session tree. The file is only read, never changed.",
         )));

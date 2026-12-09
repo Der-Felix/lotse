@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! User settings in ~/.config/lotse/settings.toml, which Lotse manages itself.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::document::{self, Lines, Problem, Step};
@@ -155,6 +156,17 @@ pub struct Settings {
     /// top of ~/.ssh/config, asked for once. False: ~/.ssh/config stays as it
     /// is, and every ssh of Lotse reads Lotse's own configuration (`-F`).
     pub ssh_config_include: bool,
+    /// The vertical tabs at the left (Sessions, Tools, Sftp) are shown.
+    pub show_rail: bool,
+    /// The quick-connect field above the session tree is shown.
+    pub show_quick_connect: bool,
+    /// A tab closes when its session ends well: not after an error, and
+    /// never a tab whose session could not start (GitHub issue 29).
+    pub close_ended_tabs: bool,
+    /// Keys of the user for shortcuts of the window, by the name of the
+    /// shortcut: "<Ctrl>t", or "" for none (GitHub issue 20). Written only
+    /// by the user; the program checks names and keys.
+    pub shortcuts: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -172,6 +184,10 @@ impl Default for Settings {
             server_load: false,
             edit_ssh_config: true,
             ssh_config_include: true,
+            show_rail: true,
+            show_quick_connect: true,
+            close_ended_tabs: false,
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -192,6 +208,12 @@ const SERVER_LOAD: &str = "server-load";
 const EDIT_SSH_CONFIG: &str = "edit_ssh_config";
 /// Named like edit_ssh_config.
 const SSH_CONFIG_INCLUDE: &str = "ssh_config_include";
+/// Both can be hidden (GitHub issues 19 and 21).
+const SHOW_RAIL: &str = "show-rail";
+const SHOW_QUICK_CONNECT: &str = "show-quick-connect";
+const CLOSE_ENDED_TABS: &str = "close-ended-tabs";
+/// A table: [shortcuts].
+const SHORTCUTS: &str = "shortcuts";
 
 /// More than any screen is wide.
 const MAX_DIVIDER: i32 = 100_000;
@@ -261,6 +283,27 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .get(SSH_CONFIG_INCLUDE)
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
+        show_rail: table
+            .get(SHOW_RAIL)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        show_quick_connect: table
+            .get(SHOW_QUICK_CONNECT)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        close_ended_tabs: table
+            .get(CLOSE_ENDED_TABS)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        shortcuts: table
+            .get(SHORTCUTS)
+            .and_then(|v| v.as_table())
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(|(name, keys)| Some((name.clone(), keys.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -352,6 +395,38 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
         let text = gettext("\"sftp_sidebar_auto\" must be true or false");
         note(SFTP_SIDEBAR_AUTO, &text);
     }
+    if table.get(SHOW_RAIL).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"show-rail\" must be true or false");
+        note(SHOW_RAIL, &text);
+    }
+    if table.get(SHOW_QUICK_CONNECT).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"show-quick-connect\" must be true or false");
+        note(SHOW_QUICK_CONNECT, &text);
+    }
+    if table.get(CLOSE_ENDED_TABS).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"close-ended-tabs\" must be true or false");
+        note(CLOSE_ENDED_TABS, &text);
+    }
+    match table.get(SHORTCUTS) {
+        Some(toml::Value::Table(keys)) => {
+            for (name, keys) in keys {
+                if !keys.is_str() {
+                    let text = gettext(
+                        "\"{name}\" in [shortcuts] must be keys in quotes, such as \"<Ctrl>t\", or \"\" for none",
+                    )
+                    .replace("{name}", name);
+                    let line = lines.line(&[Step::Key(SHORTCUTS), Step::Key(name)]);
+                    problems.push(Problem::new(&path, line, &text).to_string());
+                }
+            }
+        }
+        Some(_) => {
+            let text = gettext("\"shortcuts\" must be a table: [shortcuts]");
+            let line = lines.line(&[Step::Key(SHORTCUTS)]);
+            problems.push(Problem::new(&path, line, &text).to_string());
+        }
+        None => {}
+    }
     problems
 }
 
@@ -401,6 +476,18 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         let include = settings.ssh_config_include;
         if !include || table.contains_key(SSH_CONFIG_INCLUDE) {
             document::set(table, SSH_CONFIG_INCLUDE, include);
+        }
+        for (key, shown) in [
+            (SHOW_RAIL, settings.show_rail),
+            (SHOW_QUICK_CONNECT, settings.show_quick_connect),
+        ] {
+            if !shown || table.contains_key(key) {
+                document::set(table, key, shown);
+            }
+        }
+        let close = settings.close_ended_tabs;
+        if close || table.contains_key(CLOSE_ENDED_TABS) {
+            document::set(table, CLOSE_ENDED_TABS, close);
         }
         Ok(())
     };
@@ -515,6 +602,87 @@ mod tests {
             problems.len() == 1 && problems[0].contains("connection-notice"),
             "{problems:?}"
         );
+    }
+
+    /// Keys for shortcuts are read from [shortcuts], never written, and stay
+    /// as the user wrote them (GitHub issue 20).
+    #[test]
+    fn shortcuts_are_read_from_their_table() {
+        let dir = crate::testdir::TestDir::new("set-keys");
+        fs::create_dir_all(dir.join("lotse")).expect("dir");
+        let text = "[shortcuts]\nnew-tab = '<Ctrl>t' # mine\nsplit-vertical = ''\nfind = 3\n";
+        fs::write(file(&dir), text).expect("write");
+        let loaded = load(&dir).expect("load");
+        let keys: Vec<(&str, &str)> = loaded
+            .shortcuts
+            .iter()
+            .map(|(name, keys)| (name.as_str(), keys.as_str()))
+            .collect();
+        assert_eq!(keys, [("new-tab", "<Ctrl>t"), ("split-vertical", "")]);
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("\"find\"") && problems[0].contains(":4"),
+            "{problems:?}"
+        );
+        save(&dir, &loaded).expect("save");
+        let saved = fs::read_to_string(file(&dir)).expect("read");
+        assert!(saved.contains("new-tab = '<Ctrl>t' # mine\n"), "{saved}");
+        fs::write(file(&dir), "shortcuts = 1\n").expect("write");
+        assert_eq!(super::problems(&dir).len(), 1);
+        assert!(load(&dir).expect("load").shortcuts.is_empty());
+    }
+
+    /// Rail and quick-connect field are shown until they are hidden, and
+    /// written only then (GitHub issues 19 and 21).
+    #[test]
+    fn rail_and_quick_connect_can_be_hidden() {
+        let dir = crate::testdir::TestDir::new("set-hide");
+        let shown = load(&dir).expect("load");
+        assert!(shown.show_rail && shown.show_quick_connect);
+        save(&dir, &shown).expect("save");
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text().contains("show-rail") && !text().contains("show-quick"));
+        let hidden = Settings {
+            show_rail: false,
+            show_quick_connect: false,
+            ..Settings::default()
+        };
+        save(&dir, &hidden).expect("save");
+        assert_eq!(load(&dir), Ok(hidden));
+        assert!(text().contains("show-rail = false\nshow-quick-connect = false\n"));
+        fs::write(file(&dir), "show-rail = 'no'\n").expect("write");
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("show-rail"),
+            "{problems:?}"
+        );
+        assert!(load(&dir).expect("load").show_rail);
+    }
+
+    /// Ended tabs stay until the user says otherwise, which is written only
+    /// then (GitHub issue 29).
+    #[test]
+    fn ended_tabs_can_be_closed() {
+        let dir = crate::testdir::TestDir::new("set-close-ended");
+        let kept = load(&dir).expect("load");
+        assert!(!kept.close_ended_tabs);
+        save(&dir, &kept).expect("save");
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text().contains("close-ended"));
+        let closing = Settings {
+            close_ended_tabs: true,
+            ..Settings::default()
+        };
+        save(&dir, &closing).expect("save");
+        assert_eq!(load(&dir), Ok(closing));
+        assert!(text().contains("close-ended-tabs = true\n"));
+        fs::write(file(&dir), "close-ended-tabs = 1\n").expect("write");
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("close-ended-tabs"),
+            "{problems:?}"
+        );
+        assert!(!load(&dir).expect("load").close_ended_tabs);
     }
 
     #[test]

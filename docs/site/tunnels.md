@@ -93,6 +93,10 @@ SSH sessions reach hosts behind a jump host the way OpenSSH does it, with
   stored as `ProxyJump` with commas in the session's file (see [the
   configuration files](configuration.md)); a chain written by hand is read
   into the list the same way.
+- An SSH session with **Offered as jump host** (tab **Bookmark** of its
+  dialog) comes first in the lists of jump hosts and SSH gateways, before
+  the other sessions. The mark is kept in `sessions.toml`, also for hosts of
+  `~/.ssh/config`, whose file stays as it is.
 - The import from MobaXterm takes the jump hosts of a session over, in the
   same order (see [Import from MobaXterm](import.md)).
 - Before ssh starts, the notice in the terminal names the jump hosts in

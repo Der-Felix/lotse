@@ -37,6 +37,16 @@ enum Row {
     Node(Node),
 }
 
+/// What lies in folders that are to be deleted (GitHub issue 17): Lotse's
+/// own sessions, which the question offers to delete with them, and how many
+/// hosts of ~/.ssh/config, which move one folder up in any case
+/// (decision 291).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Inside {
+    pub own: Vec<Host>,
+    pub others: usize,
+}
+
 /// What the user asks for in the menu of a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
@@ -53,7 +63,10 @@ pub enum Request {
     /// With the folder that it is made in.
     NewFolder(Vec<String>),
     RenameFolder(Vec<String>),
-    DeleteFolder(Vec<String>),
+    DeleteFolder {
+        path: Vec<String>,
+        inside: Inside,
+    },
     /// Opens every session in the folder and its folders.
     OpenAll(Vec<String>),
     Ping(Host),
@@ -67,6 +80,15 @@ pub enum Request {
     /// different folders.
     MoveHosts(Vec<Host>, String),
     DeleteHosts(Vec<Host>),
+    /// The key Delete on several folders, or on folders and sessions
+    /// (GitHub issue 18): the folders without those inside another of them,
+    /// and the sessions, all of them Lotse's own.
+    DeleteFolders {
+        folders: Vec<Vec<String>>,
+        hosts: Vec<Host>,
+        /// Without the selected sessions.
+        inside: Inside,
+    },
     /// Jump hosts and SSH gateways of a folder, a selection or all sessions,
     /// removed or replaced together: the sessions that Lotse may change,
     /// with the names of those it may not (hosts of ~/.ssh/config).
@@ -146,6 +168,9 @@ fn hosts_menu(count: usize) -> [(&'static str, String); 4] {
 #[derive(Clone)]
 pub struct SessionList(Rc<Inner>);
 
+/// The name of the clicks that bring the keyboard into the tree.
+const KEYBOARD_TO_TREE: &str = "keyboard-to-tree";
+
 struct Inner {
     root: gtk::Box,
     stack: gtk::Stack,
@@ -156,6 +181,8 @@ struct Inner {
     /// "New session" and the import, in the empty state of an empty tree.
     first_steps: gtk::Box,
     tree: RefCell<Tree>,
+    /// The field of the filter above the tree.
+    filter_entry: gtk::SearchEntry,
     filter: RefCell<String>,
     show_ssh_hosts: Cell<bool>,
     /// Aliases with a running process in some tab.
@@ -174,6 +201,9 @@ struct Inner {
     save_again: Cell<bool>,
     /// While folders are closed again that a folder opened with it.
     restoring: Cell<bool>,
+    /// The filter of the rows shown last: with the same one, a new model
+    /// keeps the place the list was scrolled to (GitHub issue 31).
+    shown_filter: RefCell<Option<String>>,
     expand_all: gtk::Button,
     collapse_all: gtk::Button,
     on_loaded: RefCell<Option<LoadedHandler>>,
@@ -259,6 +289,9 @@ impl SessionList {
             .build();
         // Beside the filter: open and close all folders (GitHub issue 11).
         filter.set_hexpand(true);
+        // Typed in the tree, letters go into the filter (GitHub issue 16);
+        // the keys of the tree (arrows, Enter, Delete, menu) stay its own.
+        filter.set_key_capture_widget(Some(&list));
         let fold_button = |icon: &str, tip: String| {
             gtk::Button::builder()
                 .icon_name(icon)
@@ -287,6 +320,7 @@ impl SessionList {
             empty_button,
             first_steps,
             tree: RefCell::default(),
+            filter_entry: filter.clone(),
             filter: RefCell::default(),
             show_ssh_hosts: Cell::new(false),
             running: RefCell::default(),
@@ -297,6 +331,7 @@ impl SessionList {
             saving: Cell::new(false),
             save_again: Cell::new(false),
             restoring: Cell::new(false),
+            shown_filter: RefCell::default(),
             expand_all,
             collapse_all,
             on_loaded: RefCell::default(),
@@ -403,6 +438,19 @@ impl SessionList {
 
     pub fn widget(&self) -> &gtk::Box {
         &self.0.root
+    }
+
+    #[cfg(test)]
+    pub fn filter_entry(&self) -> &gtk::SearchEntry {
+        &self.0.filter_entry
+    }
+
+    /// Ctrl+F outside the tabs: the filter takes the keyboard, with what it
+    /// holds selected (GitHub issue 16).
+    pub fn focus_filter(&self) {
+        let entry = &self.0.filter_entry;
+        entry.grab_focus();
+        entry.select_region(0, -1);
     }
 
     /// Runs when the user picks something from the menu of a row.
@@ -559,13 +607,51 @@ impl Inner {
             }
         });
         self.stack.add_controller(click);
-        let keys = gtk::EventControllerKey::new();
+        // A click anywhere in the tree brings the keyboard into it: GTK
+        // leaves it where it was, in a terminal say, for a heading, below the
+        // rows and for the menu of a row (GitHub issue 28). Before the rows,
+        // which claim the click; nothing is claimed here.
+        for button in [gtk::gdk::BUTTON_PRIMARY, gtk::gdk::BUTTON_SECONDARY] {
+            let click = gtk::GestureClick::builder()
+                .button(button)
+                .propagation_phase(gtk::PropagationPhase::Capture)
+                .name(KEYBOARD_TO_TREE)
+                .build();
+            let weak = Rc::downgrade(self);
+            click.connect_pressed(move |click, _, x, y| {
+                let (Some(inner), Some(widget)) = (weak.upgrade(), click.widget()) else {
+                    return;
+                };
+                let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
+                // Now, before the row answers: its menu gives the keyboard
+                // back to where it was when it closes.
+                inner.keyboard_to_tree(picked.as_ref());
+            });
+            self.stack.add_controller(click);
+        }
+        // Before the list itself, which moves the focus with the arrows.
+        let keys = gtk::EventControllerKey::builder()
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
         let weak = Rc::downgrade(self);
         keys.connect_key_pressed(move |_, key, _, state| {
             let Some(inner) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
             let plain = (state & gtk::accelerator_get_default_mod_mask()).is_empty();
+            // The arrows pass over the headings (GitHub issue 21).
+            let step = match key {
+                gtk::gdk::Key::Down | gtk::gdk::Key::KP_Down => Some(true),
+                gtk::gdk::Key::Up | gtk::gdk::Key::KP_Up => Some(false),
+                _ => None,
+            };
+            if let Some(down) = step.filter(|_| plain) {
+                return if inner.step_over_headings(down) {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                };
+            }
             if plain && matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::KP_Delete) {
                 return if inner.delete_selected() {
                     glib::Propagation::Stop
@@ -585,6 +671,132 @@ impl Inner {
             glib::Propagation::Stop
         });
         self.list.add_controller(keys);
+        // The focus that comes into the list, from the filter with an arrow
+        // or Tab, starts on the first row, a heading: it goes on to a session
+        // or folder (GitHub issue 21). Once the list has placed it.
+        let focus = gtk::EventControllerFocus::new();
+        let weak = Rc::downgrade(self);
+        focus.connect_enter(move |_| {
+            let weak = weak.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(inner) = weak.upgrade() {
+                    inner.leave_heading();
+                }
+            });
+        });
+        self.list.add_controller(focus);
+    }
+
+    /// The row that has the keyboard focus, if it is one of this list.
+    fn focused_row(&self) -> Option<gtk::TreeListRow> {
+        let list: &gtk::Widget = self.list.upcast_ref();
+        let mut widget = self.list.root()?.focus()?;
+        while widget != *list {
+            // The row of the list holds the expander that bind_row fills.
+            let expander = widget
+                .downcast_ref::<gtk::TreeExpander>()
+                .cloned()
+                .or_else(|| widget.first_child().and_downcast::<gtk::TreeExpander>());
+            if let Some(row) = expander.and_then(|e| e.list_row()) {
+                return Some(row);
+            }
+            widget = widget.parent()?;
+        }
+        None
+    }
+
+    /// The first row from `start` on in this direction that is no heading.
+    fn row_after(&self, start: u32, down: bool) -> Option<u32> {
+        let model = self.list.model()?;
+        let mut position = start;
+        loop {
+            if position >= model.n_items() {
+                return None;
+            }
+            if !is_heading(&model, position) {
+                return Some(position);
+            }
+            position = if down {
+                position.checked_add(1)?
+            } else {
+                position.checked_sub(1)?
+            };
+        }
+    }
+
+    /// An arrow key: where the next row in its direction is a heading, the
+    /// focus goes past it to the next session or folder. Returns whether it
+    /// did; otherwise the list moves the focus itself.
+    fn step_over_headings(&self, down: bool) -> bool {
+        let Some(row) = self.focused_row() else {
+            return false;
+        };
+        let next = if down {
+            row.position().checked_add(1)
+        } else {
+            row.position().checked_sub(1)
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        let Some(model) = self.list.model() else {
+            return false;
+        };
+        if next >= model.n_items() || !is_heading(&model, next) {
+            return false;
+        }
+        // Nothing beyond the heading: the focus stays where it is.
+        if let Some(target) = self.row_after(next, down) {
+            self.list
+                .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+        }
+        true
+    }
+
+    /// The focus on a heading goes on to the next session or folder below
+    /// it, or above it at the end of the list.
+    /// The keyboard to the row of a click in the list, or to the last row
+    /// for one below the rows, unless it is in the list already. A heading
+    /// passes it on, as for the arrows.
+    fn keyboard_to_tree(&self, picked: Option<&gtk::Widget>) {
+        let list: &gtk::Widget = self.list.upcast_ref();
+        let Some(picked) = picked.filter(|w| *w == list || w.is_ancestor(list)) else {
+            return;
+        };
+        let focus = self.list.root().and_then(|root| root.focus());
+        if focus.is_some_and(|focus| focus == *list || focus.is_ancestor(list)) {
+            return;
+        }
+        // The rows are the children of the list.
+        let row = std::iter::successors(Some(picked.clone()), gtk::Widget::parent)
+            .find(|widget| widget.parent().as_ref() == Some(list))
+            .or_else(|| {
+                std::iter::successors(self.list.last_child(), gtk::Widget::prev_sibling)
+                    .find(|row| row.is_mapped())
+            });
+        if let Some(row) = row {
+            row.grab_focus();
+        }
+    }
+
+    fn leave_heading(&self) {
+        let Some(row) = self.focused_row() else {
+            return;
+        };
+        let position = row.position();
+        let Some(model) = self.list.model() else {
+            return;
+        };
+        if !is_heading(&model, position) {
+            return;
+        }
+        let target = self
+            .row_after(position, true)
+            .or_else(|| self.row_after(position, false));
+        if let Some(target) = target {
+            self.list
+                .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+        }
     }
 
     /// The first selected row that is no heading: Ctrl+A and a range with
@@ -635,17 +847,72 @@ impl Inner {
         }
     }
 
+    /// The selected folders in the order of the tree, without those that lie
+    /// in another selected folder: deleting that one deletes them too.
+    fn selected_folders(&self) -> Vec<Vec<String>> {
+        let Some(model) = self.list.model() else {
+            return Vec::new();
+        };
+        let all: Vec<Vec<String>> = (0..model.n_items())
+            .filter(|p| model.is_selected(*p))
+            .filter_map(|p| model.item(p).and_downcast::<gtk::TreeListRow>())
+            .filter_map(|row| match clicked_of(&row) {
+                Clicked::Folder(path) => Some(path),
+                _ => None,
+            })
+            .collect();
+        let inside = |path: &Vec<String>| {
+            all.iter()
+                .any(|other| other.len() < path.len() && path.starts_with(other))
+        };
+        all.iter().filter(|path| !inside(path)).cloned().collect()
+    }
+
+    /// The sessions in these folders and the folders in them, but those in
+    /// `skip`: Lotse's own, and how many others.
+    fn inside(&self, folders: &[Vec<String>], skip: &[Host]) -> Inside {
+        let tree = self.tree.borrow();
+        let mut inside = Inside::default();
+        let mut seen: HashSet<String> = skip.iter().map(Host::key).collect();
+        for host in folders.iter().flat_map(|path| tree.hosts_in(path)) {
+            if !seen.insert(host.key()) {
+                continue;
+            }
+            if self.is_own(&host) {
+                inside.own.push(host);
+            } else {
+                inside.others += 1;
+            }
+        }
+        inside
+    }
+
     /// The key Delete: asks to delete what is selected, as its menu would.
     /// Returns whether there was something to delete.
     fn delete_selected(&self) -> bool {
         let hosts = self.selected_hosts();
-        let (clicked, action) = match hosts.as_slice() {
-            [] => match self.first_selected().map(|row| clicked_of(&row)) {
-                Some(folder @ Clicked::Folder(_)) => (folder, "delete-folder"),
-                _ => return false,
-            },
-            [host] => (Clicked::Host(Box::new(host.clone()), Vec::new()), "delete"),
-            _ => (Clicked::Hosts(hosts), "delete-selected"),
+        let folders = self.selected_folders();
+        let (clicked, action) = match (folders.as_slice(), hosts.as_slice()) {
+            ([], []) => return false,
+            ([], [host]) => (Clicked::Host(Box::new(host.clone()), Vec::new()), "delete"),
+            ([], _) => (Clicked::Hosts(hosts), "delete-selected"),
+            ([folder], []) => (Clicked::Folder(folder.clone()), "delete-folder"),
+            _ => {
+                // One question for all of them. Hosts of ~/.ssh/config are
+                // deleted one by one, with their lines (decision 291).
+                if !hosts.iter().all(|host| self.is_own(host)) {
+                    return false;
+                }
+                let inside = self.inside(&folders, &hosts);
+                if let Some(handler) = &*self.on_request.borrow() {
+                    handler(Request::DeleteFolders {
+                        folders,
+                        hosts,
+                        inside,
+                    });
+                }
+                return true;
+            }
         };
         self.prepare(clicked);
         if !self.actions.is_action_enabled(action) {
@@ -785,7 +1052,10 @@ impl Inner {
             ("new-folder", Clicked::Folder(path)) => Request::NewFolder(path),
             ("new-folder", Clicked::Nothing) => Request::NewFolder(Vec::new()),
             ("rename-folder", Clicked::Folder(path)) => Request::RenameFolder(path),
-            ("delete-folder", Clicked::Folder(path)) => Request::DeleteFolder(path),
+            ("delete-folder", Clicked::Folder(path)) => {
+                let inside = self.inside(std::slice::from_ref(&path), &[]);
+                Request::DeleteFolder { path, inside }
+            }
             ("ping", Clicked::Host(host, _)) => Request::Ping(*host),
             ("check-port", Clicked::Host(host, _)) => Request::CheckPort(*host),
             ("log-in-as", Clicked::Host(host, _)) => {
@@ -1020,8 +1290,25 @@ impl Inner {
         }
         // Several rows with Ctrl and Shift (GitHub issue 7).
         let selection = gtk::MultiSelection::new(Some(model.clone()));
+        // A click cannot select a heading (bind_row), Ctrl+A and a range
+        // with Shift can: they are unselected again (GitHub issue 22).
+        selection.connect_selection_changed(|selection, position, count| {
+            let headings: Vec<u32> = (position..position.saturating_add(count))
+                .filter(|p| selection.is_selected(*p) && is_heading(selection, *p))
+                .collect();
+            for position in headings {
+                selection.unselect_item(position);
+            }
+        });
+        // A new model starts at the top: after saving a session the list
+        // stays where it was (GitHub issue 31), with another filter not.
+        let same = self.shown_filter.replace(Some(filter.clone())).as_ref() == Some(&*filter);
+        let scrolled = self.list.vadjustment().map(|a| a.value());
         self.list.set_model(Some(&selection));
         self.stack.set_visible_child_name("list");
+        if let Some(value) = scrolled.filter(|value| same && *value > 0.0) {
+            self.keep_scrolled(value);
+        }
         // From now on each folder that the user opens or closes is kept.
         let weak = Rc::downgrade(self);
         model.connect_items_changed(move |model, position, _, added| {
@@ -1032,6 +1319,34 @@ impl Inner {
             inner.restore_folds(model, position, added);
             if inner.remember_collapsed() {
                 inner.save_folds();
+            }
+        });
+    }
+
+    /// Scrolls the list back to `value`. GTK puts a list with a new model
+    /// back to the top as it lays it out, and learns the height of the rows
+    /// only as they are shown: for a moment each change goes back there.
+    /// The user's own scrolling changes the value, not the size, and stays.
+    fn keep_scrolled(&self, value: f64) {
+        let Some(adjustment) = self.list.vadjustment() else {
+            return;
+        };
+        let reach = move |adjustment: &gtk::Adjustment| {
+            let most = (adjustment.upper() - adjustment.page_size()).max(0.0);
+            adjustment.set_value(value.min(most));
+        };
+        reach(&adjustment);
+        let changed = adjustment.connect_changed(reach);
+        let weak = adjustment.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(adjustment) = weak.upgrade() {
+                reach(&adjustment);
+            }
+        });
+        let weak = adjustment.downgrade();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            if let Some(adjustment) = weak.upgrade() {
+                adjustment.disconnect(changed);
             }
         });
     }
@@ -1278,6 +1593,14 @@ fn names_to(row: &gtk::TreeListRow) -> Vec<String> {
         names.push(name);
     }
     names
+}
+
+/// Whether the row at this position of the list is a heading.
+fn is_heading(model: &impl IsA<gio::ListModel>, position: u32) -> bool {
+    model
+        .item(position)
+        .and_downcast::<gtk::TreeListRow>()
+        .is_some_and(|row| matches!(row_of(&row), Some(Row::Heading { .. })))
 }
 
 fn clicked_of(row: &gtk::TreeListRow) -> Clicked {
@@ -1563,6 +1886,147 @@ mod tests {
         }
     }
 
+    /// Run with: scripts/ui-test.sh. The keyboard passes over the headings
+    /// (GitHub issue 21): the focus that comes into the list and the arrows.
+    #[test]
+    #[ignore = "needs a display"]
+    fn the_keyboard_passes_over_the_headings() {
+        gtk::init().expect("display");
+        let list = SessionList::new(|_| (), || ());
+        let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/basic");
+        list.0.show(sessions::load(&home, &home.join(".config")));
+        let entry = gtk::Entry::new();
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&entry);
+        content.append(list.widget());
+        let window = gtk::Window::builder()
+            .child(&content)
+            .default_width(300)
+            .default_height(600)
+            .build();
+        window.present();
+        let settle = || {
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(300);
+            while std::time::Instant::now() < end {
+                while glib::MainContext::default().iteration(false) {}
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        let focused = || {
+            let texts = list.texts();
+            let row = list.0.focused_row().expect("a row has the focus");
+            texts[usize::try_from(row.position()).expect("position")].clone()
+        };
+        settle();
+        entry.grab_focus();
+        settle();
+        // Down into the filter of the tree, and on into the list, as the
+        // arrow goes, onto its first row, the heading "Favorites": the focus
+        // goes on to the session.
+        assert!(window.child_focus(gtk::DirectionType::Down));
+        settle();
+        assert!(window.child_focus(gtk::DirectionType::Down));
+        settle();
+        assert_eq!(focused(), "web1");
+        // Up: only a heading above, the focus stays.
+        assert!(list.press_key(gtk::gdk::Key::Up));
+        settle();
+        assert_eq!(focused(), "web1");
+        // Down from the last favorite: over "User sessions" to the folder.
+        list.0.list.scroll_to(3, gtk::ListScrollFlags::FOCUS, None);
+        settle();
+        assert_eq!(focused(), "Desk PC");
+        assert!(list.press_key(gtk::gdk::Key::Down));
+        settle();
+        assert_eq!(focused(), "Databases 1");
+        // And back up over it.
+        assert!(list.press_key(gtk::gdk::Key::Up));
+        settle();
+        assert_eq!(focused(), "Desk PC");
+        // Between two sessions the list moves the focus itself.
+        list.0.list.scroll_to(1, gtk::ListScrollFlags::FOCUS, None);
+        settle();
+        assert!(!list.press_key(gtk::gdk::Key::Down));
+
+        // A click in the list brings the keyboard from the field (GitHub
+        // issue 28): on a heading to the session after it, for the menu of a
+        // row to that row, below the rows to the last one.
+        let stack: gtk::Widget = list.0.stack.clone().upcast();
+        let click = |button: u32, x: f64, y: f64| {
+            let controllers = stack.observe_controllers();
+            let click = (0..controllers.n_items())
+                .filter_map(|i| controllers.item(i).and_downcast::<gtk::GestureClick>())
+                .find(|c| c.name().as_deref() == Some(KEYBOARD_TO_TREE) && c.button() == button)
+                .expect("gesture");
+            click.emit_by_name::<()>("pressed", &[&1i32, &x, &y]);
+            settle();
+        };
+        let row_at = |text: &str| -> (f64, f64) {
+            let texts = list.texts();
+            let index = texts.iter().position(|t| t == text).expect("row");
+            let position = u32::try_from(index).expect("position");
+            let row = std::iter::successors(list.0.list.first_child(), |w| w.next_sibling())
+                .filter(gtk::Widget::is_mapped)
+                .find(|row| {
+                    let expander = row.first_child().and_downcast::<gtk::TreeExpander>();
+                    expander
+                        .and_then(|e| e.list_row())
+                        .is_some_and(|r| r.position() == position)
+                })
+                .expect("row widget");
+            let point = row
+                .compute_point(&stack, &gtk::graphene::Point::new(4.0, 4.0))
+                .expect("point");
+            (f64::from(point.x()), f64::from(point.y()))
+        };
+        let from_field = || {
+            entry.grab_focus();
+            settle();
+            assert!(list.0.focused_row().is_none());
+        };
+        from_field();
+        let (x, y) = row_at("[Favorites]");
+        click(gtk::gdk::BUTTON_PRIMARY, x, y);
+        assert_eq!(focused(), "web1");
+        from_field();
+        let (x, y) = row_at("Desk PC");
+        click(gtk::gdk::BUTTON_SECONDARY, x, y);
+        assert_eq!(focused(), "Desk PC");
+        from_field();
+        let below = f64::from(stack.height() - 4);
+        click(gtk::gdk::BUTTON_PRIMARY, 20.0, below);
+        let last = list.texts().last().cloned().expect("rows");
+        assert_eq!(focused(), last);
+        // Where the list has the keyboard, a click leaves it to the row.
+        list.0.list.scroll_to(1, gtk::ListScrollFlags::FOCUS, None);
+        settle();
+        let (x, y) = row_at("[Favorites]");
+        click(gtk::gdk::BUTTON_PRIMARY, x, y);
+        assert_eq!(focused(), "web1");
+
+        // Shown again, as after saving a session, the list stays where it
+        // was scrolled to (GitHub issue 31); a new filter starts at the top.
+        window.set_default_size(300, 160);
+        settle();
+        let adjustment = list.0.list.vadjustment().expect("adjustment");
+        assert!(adjustment.upper() > adjustment.page_size() + 40.0);
+        let end = adjustment.upper() - adjustment.page_size();
+        adjustment.set_value(end);
+        settle();
+        list.0.show(sessions::load(&home, &home.join(".config")));
+        settle();
+        assert!(
+            (adjustment.value() - end).abs() < 1.0,
+            "{} of {end}",
+            adjustment.value()
+        );
+        list.0.filter.replace("d".to_owned());
+        list.0.refresh();
+        settle();
+        assert!(adjustment.value() < 1.0);
+        window.close();
+    }
+
     /// Run with: scripts/ui-test.sh
     #[test]
     #[ignore = "needs a display"]
@@ -1650,7 +2114,20 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        // Ctrl+A selects the headings as well; they never count.
+        // Letters typed in the tree go into its filter (GitHub issue 16).
+        let capture = list.0.filter_entry.key_capture_widget();
+        assert!(capture.as_ref() == Some(list.0.list.upcast_ref()));
+        // Ctrl+A and a range with Shift leave the headings out (GitHub
+        // issue 22); they never count.
+        let model = list.0.list.model().expect("selection");
+        model.select_all();
+        let texts = list.texts();
+        let selected: Vec<&str> = (0..texts.len())
+            .filter(|p| model.is_selected(u32::try_from(*p).expect("position")))
+            .map(|p| texts[p].as_str())
+            .collect();
+        assert!(selected.contains(&"db1"), "{selected:?}");
+        assert!(!selected.iter().any(|t| t.starts_with('[')), "{selected:?}");
         list.select("[User sessions]");
         list.select_also("Office 1");
         assert_eq!(list.selected(), Selected::Folder(vec!["Office".to_owned()]));
@@ -1688,11 +2165,53 @@ mod tests {
             [
                 Request::DeleteHosts(two),
                 Request::Delete(one),
-                Request::DeleteFolder(path),
+                Request::DeleteFolder { path, inside },
             ] => {
                 assert_eq!(keys(two), ["rdp:desk", "rdp:loose"]);
                 assert_eq!(one.key(), "rdp:loose");
                 assert_eq!(path, &["Office".to_owned()]);
+                // What the question offers to delete with it (issue 17).
+                assert_eq!(keys(&inside.own), ["rdp:desk"]);
+                assert_eq!(inside.others, 0);
+            }
+            other => panic!("{other:?}"),
+        }
+        // Several folders, also with sessions: one question for all, without
+        // a folder inside another selected one (GitHub issue 18).
+        requests.borrow_mut().clear();
+        list.select("Databases 1");
+        list.select_also("Office 1");
+        list.select_also("Floor 1 1");
+        assert!(list.press_key(gtk::gdk::Key::Delete));
+        list.select("Office 1");
+        list.select_also("loose");
+        assert!(list.press_key(gtk::gdk::Key::Delete));
+        // db1 is a host of ~/.ssh/config, deleted only on its own.
+        list.select("Databases 1");
+        list.select_also("db1");
+        assert!(!list.press_key(gtk::gdk::Key::Delete));
+        let path = |name: &str| vec![name.to_owned()];
+        match &requests.borrow()[..] {
+            [
+                Request::DeleteFolders {
+                    folders: first,
+                    hosts: none,
+                    inside: in_first,
+                },
+                Request::DeleteFolders {
+                    folders: second,
+                    hosts: some,
+                    inside: in_second,
+                },
+            ] => {
+                assert_eq!(first, &[path("Databases"), path("Office")]);
+                assert!(none.is_empty());
+                // db1 is a host of ~/.ssh/config: it only moves up.
+                assert_eq!(keys(&in_first.own), ["rdp:desk"]);
+                assert_eq!(in_first.others, 1);
+                assert_eq!(second, &[path("Office")]);
+                assert_eq!(keys(some), ["rdp:loose"]);
+                assert_eq!(keys(&in_second.own), ["rdp:desk"]);
             }
             other => panic!("{other:?}"),
         }

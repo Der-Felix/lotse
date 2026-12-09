@@ -15,6 +15,8 @@ pub struct Band {
     root: gtk::Revealer,
     text: gtk::Label,
     stop: gtk::Button,
+    /// All its terminals at once, or one tab at a time (GitHub issue 25).
+    tiles: gtk::ToggleButton,
 }
 
 impl Band {
@@ -25,13 +27,46 @@ impl Band {
             .wrap(true)
             .build();
         let stop = widgets::button(crate::icons::CANCEL, &gettext("Stop MultiExec"));
+        let tiles = gtk::ToggleButton::builder()
+            .label(gettext("_All at Once"))
+            .use_underline(true)
+            .active(true)
+            .tooltip_text(gettext(
+                "Show the terminals of MultiExec side by side, or one tab at a time",
+            ))
+            .build();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         row.add_css_class("multiexec-band");
         row.append(&gtk::Image::from_icon_name(crate::icons::WARNING));
         row.append(&text);
+        row.append(&tiles);
         row.append(&stop);
         let root = gtk::Revealer::builder().child(&row).build();
-        Self { root, text, stop }
+        Self {
+            root,
+            text,
+            stop,
+            tiles,
+        }
+    }
+
+    /// `f` gets whether the terminals are to be shown all at once.
+    pub fn connect_tiles(&self, f: impl Fn(bool) + 'static) {
+        self.tiles
+            .connect_toggled(move |button| f(button.is_active()));
+    }
+
+    /// Whether the band asks for all terminals at once.
+    #[cfg(test)]
+    pub fn tiles_wanted(&self) -> bool {
+        self.tiles.is_active()
+    }
+
+    /// Follows a change made elsewhere (a split, the end of the tiles).
+    pub fn set_tiles(&self, on: bool) {
+        if self.tiles.is_active() != on {
+            self.tiles.set_active(on);
+        }
     }
 
     pub fn widget(&self) -> &gtk::Revealer {
@@ -70,10 +105,13 @@ impl Band {
     }
 }
 
-/// The dialog that asks which terminals take part.
+/// The dialog that asks which terminals take part. A dialog with a header,
+/// as the tunnels have, for the "?" at the top right (GitHub issue 23).
 pub struct Chooser {
-    dialog: adw::AlertDialog,
+    dialog: adw::Dialog,
     checks: Vec<gtk::CheckButton>,
+    start: gtk::Button,
+    cancel: gtk::Button,
 }
 
 impl Chooser {
@@ -84,14 +122,11 @@ impl Chooser {
         chosen: &[bool],
         on_start: impl Fn(Vec<usize>) + 'static,
     ) -> Rc<Self> {
-        let body = gettext(
+        let intro = crate::help::intro(&gettext(
             "What you type or paste in one of the chosen terminals goes to all of them, at once and without another question. It stays on until you stop it or close one of them.",
-        );
-        let dialog = adw::AlertDialog::builder()
-            .heading(gettext("MultiExec"))
-            .body(body)
-            .build();
+        ));
         let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        list.append(&intro);
         let mut checks = Vec::new();
         for (index, name) in names.iter().enumerate() {
             let check = gtk::CheckButton::builder()
@@ -101,20 +136,48 @@ impl Chooser {
             list.append(&check);
             checks.push(check);
         }
-        list.append(&crate::help::link(crate::help::MULTIEXEC));
-        dialog.set_extra_child(Some(&list));
-        dialog.add_response("cancel", &gettext("_Cancel"));
-        dialog.add_response("start", &gettext("_Start MultiExec"));
-        dialog.set_response_appearance("start", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
-        let this = Rc::new(Self { dialog, checks });
+        intro.set_margin_bottom(8);
+        list.set_margin_top(12);
+        list.set_margin_bottom(18);
+        list.set_margin_start(18);
+        list.set_margin_end(18);
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&list)
+            .build();
+        let cancel = gtk::Button::with_mnemonic(&gettext("_Cancel"));
+        let start = gtk::Button::with_mnemonic(&gettext("_Start MultiExec"));
+        // What is typed goes everywhere: never by Enter alone.
+        start.add_css_class("destructive-action");
+        let header = adw::HeaderBar::builder()
+            .show_start_title_buttons(false)
+            .show_end_title_buttons(false)
+            .build();
+        header.pack_start(&cancel);
+        header.pack_end(&start);
+        header.pack_end(&crate::help::button(crate::help::MULTIEXEC));
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&header);
+        view.set_content(Some(&scroller));
+        let dialog = adw::Dialog::builder()
+            .title(gettext("MultiExec"))
+            .content_width(460)
+            .child(&view)
+            .build();
+        widgets::close_beside(&dialog);
+        let this = Rc::new(Self {
+            dialog,
+            checks,
+            start,
+            cancel,
+        });
         let weak = Rc::downgrade(&this);
         let update = move || {
             if let Some(this) = weak.upgrade() {
                 // One terminal alone is no MultiExec.
                 let enough = this.ticked().len() >= 2;
-                this.dialog.set_response_enabled("start", enough);
+                this.start.set_sensitive(enough);
             }
         };
         for check in &this.checks {
@@ -125,12 +188,18 @@ impl Chooser {
         // The dialog keeps its state alive until it is answered or closed.
         let keep = Rc::new(std::cell::RefCell::new(Some(this.clone())));
         let kept = keep.clone();
-        this.dialog.connect_response(None, move |_, response| {
-            if let Some(this) = kept.take().filter(|_| response == "start") {
+        this.start.connect_clicked(move |_| {
+            if let Some(this) = kept.take() {
                 on_start(this.ticked());
+                this.dialog.close();
             }
         });
-        // Not before the answer: libadwaita 1.10 closes the dialog first.
+        let weak = Rc::downgrade(&this);
+        this.cancel.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.dialog.close();
+            }
+        });
         this.dialog.connect_closed(move |_| {
             let keep = keep.clone();
             gtk::glib::idle_add_local_once(move || {
@@ -165,17 +234,39 @@ impl Chooser {
 
     #[cfg(test)]
     pub fn can_start(&self) -> bool {
-        self.dialog.is_response_enabled("start")
+        self.start.is_sensitive()
     }
 
+    /// "start" or "cancel", as the buttons of the header.
     #[cfg(test)]
     pub fn respond(&self, response: &str) {
-        self.dialog.emit_by_name::<()>("response", &[&response]);
+        let button = if response == "start" {
+            &self.start
+        } else {
+            &self.cancel
+        };
+        button.emit_clicked();
         self.dialog.force_close();
     }
 
+    /// What Enter does: nothing, the dialog has no default button.
     #[cfg(test)]
     pub fn default_response(&self) -> Option<String> {
-        self.dialog.default_response().map(Into::into)
+        let start: &gtk::Widget = self.start.upcast_ref();
+        let default = self.dialog.default_widget();
+        Some(
+            if default.as_ref() == Some(start) {
+                "start"
+            } else {
+                "cancel"
+            }
+            .to_owned(),
+        )
+    }
+
+    /// The "?" at the top right (GitHub issue 23).
+    #[cfg(test)]
+    pub fn has_help_button(&self) -> bool {
+        crate::help::tests::button_in(&self.dialog).is_some_and(|b| b.icon_name().is_some())
     }
 }

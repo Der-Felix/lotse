@@ -203,6 +203,10 @@ impl ExportDialog {
         options.append(&links_row);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.add_css_class("export");
+        // Room below the header bar and at the end of the list, as the
+        // other dialogs have (GitHub issue 27).
+        content.set_margin_top(12);
+        content.set_margin_bottom(12);
         content.append(&note);
         content.append(&options);
         if session_checks.is_empty() && folder_checks.is_empty() {

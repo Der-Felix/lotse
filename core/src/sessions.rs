@@ -101,12 +101,19 @@ pub enum Node {
 /// The table of sessions.toml for hosts of ~/.ssh/config.
 pub const SSH_HOSTS: &str = "ssh-host";
 
+/// The list of sessions.toml with the SSH sessions offered first as jump
+/// hosts (GitHub issue 30).
+pub const JUMP_HOSTS: &str = "jump-hosts";
+
 /// Folders in a path of a profile beyond this are ignored.
 pub(crate) const MAX_DEPTH: usize = 16;
 
 #[derive(Debug, Clone, Default)]
 pub struct Tree {
     pub favorites: Vec<Host>,
+    /// Aliases of the SSH sessions offered first as jump hosts and SSH
+    /// gateways, in the order of sessions.toml.
+    pub jump_hosts: Vec<String>,
     pub folders: Vec<Node>,
     /// All hosts from the SSH configuration, whether or not in a folder.
     pub ssh_hosts: Vec<SshHost>,
@@ -151,6 +158,7 @@ impl Tree {
         let hit = |host: &Host| host.matches(&filter);
         Tree {
             favorites: self.favorites.iter().filter(|h| hit(h)).cloned().collect(),
+            jump_hosts: self.jump_hosts.clone(),
             folders: filter_nodes(&self.folders, &hit),
             ssh_hosts: self
                 .ssh_hosts
@@ -384,6 +392,33 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
             )),
         }
     }
+    // SSH sessions offered first as jump hosts (GitHub issue 30).
+    let mut jump_hosts = Vec::new();
+    if let Some(value) = folders_table.get(JUMP_HOSTS) {
+        let key = Step::Key(JUMP_HOSTS);
+        let wrong = || gettext("jump-hosts must be a list of names of SSH sessions");
+        match value.as_array() {
+            Some(list) => {
+                for (index, entry) in list.iter().enumerate() {
+                    let place = at(&[key, Step::At(index)]);
+                    match entry.as_str().map(|alias| (alias, find(&hosts, alias))) {
+                        Some((_, Some(Host::Ssh(host)))) => {
+                            if !jump_hosts.contains(&host.alias) {
+                                jump_hosts.push(host.alias.clone());
+                            }
+                        }
+                        Some((alias, _)) => {
+                            let text = gettext("unknown SSH session {host}")
+                                .replace("{host}", &printable(alias));
+                            problems.push(format!("{place}: {text}"));
+                        }
+                        None => problems.push(format!("{place}: {}", wrong())),
+                    }
+                }
+            }
+            None => problems.push(format!("{}: {}", at(&[key]), wrong())),
+        }
+    }
     let folder_icons = icons_of_folders(&folders_table, &mut Vec::new());
     let mut folders = folders_at(
         &folders_table,
@@ -487,6 +522,7 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
     limit_problems(&mut problems);
     Tree {
         favorites,
+        jump_hosts,
         folders,
         own_ssh: own.into_keys().collect(),
         extras,
