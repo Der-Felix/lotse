@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.0</span>
+  <span class="version">1.5.2</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -51,7 +51,9 @@ broke, as far as the messages of ssh tell it.</p>
 <li>A session of Lotse is a host of ssh in <code>~/.ssh/lotse_config.d/</code>. If ssh
   in a terminal does not know it, the line
   <code>Include lotse_config.d/*.conf</code> is missing at the top of <code>~/.ssh/config</code>
-  (see <a href="session-types.html#the-one-change-to-sshconfig">the one change to ~/.ssh/config</a>).</li>
+  (see <a href="session-types.html#the-one-change-to-sshconfig">the one change to ~/.ssh/config</a>).
+  After "Only in Lotse" that is so on purpose:
+  <code>ssh -F ~/.config/lotse/ssh_config NAME</code> reaches it as Lotse does.</li>
 <li>A changed host key is refused by ssh, not by Lotse. Check the new key
   with the administrator of the server before you remove the old one with
   the command that ssh names in its warning. ssh keeps the key under the

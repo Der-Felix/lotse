@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.0</span>
+  <span class="version">1.5.2</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -110,6 +110,13 @@ does not touch a file that is read-only, hard-linked, not yours, or that
 changed after the question was shown; it then asks again or reports the reason.
 An existing Include of that directory is left alone. If <code>~/.ssh/config</code> does
 not exist, it is created with this line and there is no backup.</p>
+<p>"Only in Lotse" leaves <code>~/.ssh/config</code> as it is. Lotse then keeps a
+configuration of its own, <code>~/.config/lotse/ssh_config</code>, which includes its
+sessions, your <code>~/.ssh/config</code> and the configuration of the system, and starts
+every ssh with it (<code>ssh -F</code>). The sessions work in Lotse as before; ssh outside
+of Lotse does not know them, nor do scp, rsync or other programs. The choice
+is kept in settings.toml (<code>ssh_config_include = false</code>); set it to <code>true</code> to
+be asked again.</p>
 <h3 id="editing-hosts-of-sshconfig">Editing hosts of ~/.ssh/config</h3>
 <p>"Edit…" on a host of <code>~/.ssh/config</code> opens the session dialog with what its
 block says. A simple block (<code>Host NAME</code>: one name, no pattern, not inside

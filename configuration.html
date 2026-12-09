@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.0</span>
+  <span class="version">1.5.2</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -81,7 +81,7 @@ database.</p>
 <td><code>~/.ssh/config</code> and its includes</td>
 <td>yes</td>
 <td>once</td>
-<td>SSH hosts for the tree. One Include line is added after your consent.</td>
+<td>SSH hosts for the tree. One Include line is added after your consent, unless you answer "Only in Lotse".</td>
 </tr>
 <tr>
 <td><code>~/.ssh/.config.lotse-backup-N</code></td>
@@ -91,7 +91,7 @@ database.</p>
 </tr>
 <tr>
 <td><code>~/.ssh/lotse_config.d/*.conf</code></td>
-<td>through the Include</td>
+<td>through the Include or <code>ssh_config</code></td>
 <td>yes</td>
 <td>SSH sessions created in Lotse. Editing changes the lines of the dialog's options only.</td>
 </tr>
@@ -106,6 +106,12 @@ database.</p>
 <td>yes</td>
 <td>yes</td>
 <td>Settings of the window and of the terminals.</td>
+</tr>
+<tr>
+<td><code>~/.config/lotse/ssh_config</code></td>
+<td>by ssh</td>
+<td>yes</td>
+<td>Only with <code>ssh_config_include = false</code>: what every ssh of Lotse reads (<code>ssh -F</code>). Changes are overwritten.</td>
 </tr>
 <tr>
 <td><code>~/.config/lotse/rdp.d/*.toml</code></td>
@@ -210,6 +216,32 @@ edit_ssh_config = true     # true (default): simple hosts of
                            # in the dialog; false: they are shown
                            # read-only. With underscores, as the user
                            # named it
+ssh_config_include = true  # true (default): Lotse asks once to add
+                           # its Include line to ~/.ssh/config;
+                           # false ("Only in Lotse" in that
+                           # question): ~/.ssh/config stays as it
+                           # is, and every ssh of Lotse reads
+                           # ~/.config/lotse/ssh_config (ssh -F).
+                           # Named like edit_ssh_config
+show-rail = true           # true (default): the vertical tabs
+                           # Sessions, Tools and Sftp at the left;
+                           # false: hidden, the sidebar follows the
+                           # tab ("Sidebar follows the tab")
+show-quick-connect = true  # true (default): the quick-connect field
+                           # above the session tree; false: hidden,
+                           # Ctrl+Shift+L goes to that of the start
+                           # page
+close-ended-tabs = false   # false (default): SSH, telnet, serial and
+                           # RDP tabs stay after their session ends;
+                           # true: they close after a regular end
+                           # (ssh: any exit but 255; telnet, serial:
+                           # 0; RDP: ended without an error). Written
+                           # once it was turned on
+
+[shortcuts]                # other keys for shortcuts of the window,
+new-tab = "&lt;Ctrl&gt;t"        # by name (see the page on keyboard
+split-vertical = ""        # shortcuts); "" for none. Read only,
+                           # never written by Lotse
 </code></pre>
 <p>A value that is not understood counts as its default and is reported with its
 line.</p>
@@ -221,6 +253,10 @@ The names of one <code>Host</code> line, as in <code>Host db.example.org db</cod
 session in the tree, shown by the first name; any of them
 means it here, and it is listed once in a folder.</p>
 <pre><code>favorites = ["web1", "rdp:Office PC"]
+
+# SSH sessions shown first in the lists of jump hosts and SSH gateways
+# (since 1.5.2).
+jump-hosts = ["bastion", "inner"]
 
 [[folder]]
 name = "Production"
@@ -237,7 +273,10 @@ name = "Lab"
 hosts = ["lab-router"]
 </code></pre>
 <p>A name that matches no host, a folder without a name, or a list that is not a
-list is reported with its line; the rest of the file is used. Sessions made in
+list is reported with its line; the rest of the file is used. <code>jump-hosts</code>
+takes only SSH sessions; "Offered as jump host" in the "New session" dialog
+adds a session there or takes it out, and the entry follows a renamed
+session and goes with a deleted one. Sessions made in
 the "New session" dialog carry their folder themselves (see below) and need no
 entry here.</p>
 <p><code>icon</code> is one of the symbols below; one that is not understood counts as none,
@@ -499,10 +538,31 @@ shown read-only, with the reason.</p>
   box for that in the question. If no copy can be made, nothing is written.</li>
 <li><code>edit_ssh_config = false</code> in settings.toml switches all of this off.</li>
 </ul>
+<h2 id="configlotsessh_config">~/.config/lotse/ssh_config</h2>
+<p>Only with <code>ssh_config_include = false</code> in settings.toml, that is after "Only
+in Lotse" in the question about the Include line. <code>~/.ssh/config</code> then stays
+as it is, and Lotse starts every ssh with <code>-F ~/.config/lotse/ssh_config</code>:
+tabs, file browser, tunnels, <code>ssh -G</code> and the stations of jump hosts. Lotse
+writes the file, and writes it anew if it was changed:</p>
+<pre><code>Include ~/.ssh/lotse_config.d/*.conf
+Include ~/.ssh/config
+Include "/etc/ssh/ssh_config"
+</code></pre>
+<p>The order is that of the Include line at the top of <code>~/.ssh/config</code>: the
+sessions of Lotse, your own configuration, then the one of the system, which
+ssh does not read by itself once it is given a file. On Windows the last line
+names <code>%PROGRAMDATA%\ssh\ssh_config</code>. If the path of the file has a space, Lotse
+gives ssh its short name there (such as <code>PROGRA~1</code> for <code>Program Files</code>), because
+OpenSSH for Windows hands the path on to the ssh of a jump host without
+quotes. ssh outside of Lotse, also in a local
+terminal of Lotse, does not know the sessions of Lotse then. With
+<code>ssh_config_include = true</code>, or without the line, Lotse asks for the Include
+line again.</p>
 <h2 id="sshlotse_configdaliasconf">~/.ssh/lotse_config.d/ALIAS.conf</h2>
 <p>SSH sessions made in the "New session" dialog: ordinary ssh configuration, one
 file per session, read by ssh itself through the one <code>Include</code> line that Lotse
-adds to the top of <code>~/.ssh/config</code> after asking. Two comment lines tell Lotse
+adds to the top of <code>~/.ssh/config</code> after asking, or without that line through
+<code>~/.config/lotse/ssh_config</code> (below). Two comment lines tell Lotse
 where the session belongs in the tree:</p>
 <pre><code># Managed by Lotse.
 # lotse-folder: Office/Floor 1
@@ -745,7 +805,8 @@ the report says that the desktop uses it. A folder that has a symbol keeps
 it. Sessions
 are written into the same files as from the "New session" dialog; for SSH
 sessions ~/.ssh/config gets the Include line after the usual question, and
-nothing else; if you refuse the line, nothing is imported. The report names
+nothing else, or stays as it is after "Only in Lotse"; if you cancel the
+question, nothing is imported. The report names
 what was imported, renamed, replaced and left out, the notes of each
 session, and the lines of the file that were left out or changed.</p>
 <h2 id="files-that-are-not-configuration">Files that are not configuration</h2>

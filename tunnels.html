@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.0</span>
+  <span class="version">1.5.2</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -134,6 +134,10 @@ saved already is refused, and so is a port that is not a number from 1 to
   stored as <code>ProxyJump</code> with commas in the session's file (see <a href="configuration.html">the
   configuration files</a>); a chain written by hand is read
   into the list the same way.</li>
+<li>An SSH session with <strong>Offered as jump host</strong> (tab <strong>Bookmark</strong> of its
+  dialog) comes first in the lists of jump hosts and SSH gateways, before
+  the other sessions. The mark is kept in <code>sessions.toml</code>, also for hosts of
+  <code>~/.ssh/config</code>, whose file stays as it is.</li>
 <li>The import from MobaXterm takes the jump hosts of a session over, in the
   same order (see <a href="import.html">Import from MobaXterm</a>).</li>
 <li>Before ssh starts, the notice in the terminal names the jump hosts in

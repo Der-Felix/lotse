@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.0</span>
+  <span class="version">1.5.2</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -58,7 +58,9 @@ text: <strong>Session</strong> (the dialog for a new session), <strong>Tools</st
 <strong>Help</strong> (this documentation with F1, keyboard shortcuts, about Lotse).
 Split and MultiExec stay pressed while two tabs are shown or while input
 goes to several terminals; pressed again, they end it. "View" sets the
-sidebar, the size of the toolbar (large symbols above the text, or compact
+sidebar, whether its vertical tabs and the quick-connect field are shown
+(<code>show-rail</code> and <code>show-quick-connect</code> in settings.toml), the size of the
+toolbar (large symbols above the text, or compact
 beside it; <code>toolbar</code> in settings.toml), how the view is split and the color
 scheme.</p>
 <p>Every dialog begins with a sentence about what it is for and has a <strong>?</strong> in
@@ -98,7 +100,9 @@ web, network, container, star: "Bookmark" in its dialog); folders are shown
 in the colors of the icon theme and can get one of these symbols too
 ("Tools", "Symbol of the Selected Folder…"). The symbols are Lotse's own
 drawings; an overview is in <a href="https://github.com/Der-Felix/lotse/blob/main/docs/design/icons-sheet.png">the overview of the symbols</a>. A double click or
-Enter opens the host in a new tab. The filter matches names and host names.</p>
+Enter opens the host in a new tab. The filter matches names and host names.
+Ctrl+F goes to it while the keyboard is not in a tab, and letters typed in
+the tree go into it.</p>
 <p>The tree is read when the window opens. "Refresh" in Settings or
 Ctrl+Shift+R reads the files again. Problems in the files are shown as one
 line below the tree, with a tooltip.</p>
@@ -107,7 +111,10 @@ rows up to it. The menu of a row in a selection of several sessions acts on
 all of them: "Open N Sessions", "Move to Folder…", "Delete…" (not for
 hosts of <code>~/.ssh/config</code>, which are deleted one by one) and "Change Jump
 Hosts…". Enter opens every
-selected session, and the key Delete asks to delete what is selected.</p>
+selected session, and the key Delete asks to delete what is selected,
+several folders as well, or folders and sessions together, with one
+question. Ctrl+A selects every session and folder, and the arrow keys pass
+over the headings.</p>
 <p>A click with the right mouse button on a row, or the menu key, opens its menu:</p>
 <ul>
 <li>On a session: "Edit…", "Duplicate", "Move to Folder…" and "Delete…". Editing
@@ -117,7 +124,9 @@ selected session, and the key Delete asks to delete what is selected.</p>
   <a href="session-types.html#editing-hosts-of-sshconfig">editing hosts of ~/.ssh/config</a>);
   moving lists them in <code>sessions.toml</code>.</li>
 <li>On a folder: "New Session Here…", "New Folder…", "Rename Folder…" and
-  "Delete Folder…". Deleting a folder deletes no session: they move one folder
+  "Delete Folder…". Deleting a folder moves its sessions one folder up. A
+  box in the question, off at first, deletes Lotse's own sessions in it as
+  well; hosts of <code>~/.ssh/config</code> are never deleted with a folder, they move
   up.</li>
 <li>On the free area: a new session or folder at the top.</li>
 <li>"Change Jump Hosts…" on a folder, a selection or the free area (then for
@@ -145,7 +154,8 @@ hosts = ["db-test"]
 by its <code>name</code>). <code>rdp:NAME</code> always means the profile.</p>
 <h3 id="quick-connect">Quick connect</h3>
 <p>The entry above the session tree (Ctrl+Shift+L, which opens the sidebar and
-its view Sessions if needed) accepts:</p>
+its view Sessions if needed; while "Quick Connect Field" in "View" is off,
+the field of the start page) accepts:</p>
 <ul>
 <li><code>host</code>, <code>user@host</code>, <code>user@host:port</code>, also with <code>ssh://</code> in front. An IPv6
   address with a port needs brackets: <code>[2001:db8::1]:2222</code>. <code>host</code> may be an
@@ -207,7 +217,10 @@ tab that is chosen or opened leaves it.</p>
 for a local shell; a title set by the shell appears only as a tooltip.</p>
 <p>A local tab closes when its shell ends. SSH and RDP tabs stay open after the
 end and show why, so that the last output or the error can be read. Both then
-offer "Connect again", which starts the session again in the same tab.</p>
+offer "Connect again", which starts the session again in the same tab.
+"Close Tabs When Their Session Ends" in the settings menu closes them instead
+after a regular end, such as <code>exit</code> or logging off; after an error, a lost
+connection or a failed start they stay.</p>
 <p>A terminal tab whose output changes while another tab is shown has its title
 in bold and in the accent color until it is selected.</p>
 <h3 id="terminal">Terminal</h3>

@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.0</span>
+  <span class="version">1.5.2</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -36,8 +36,8 @@
 </nav>
 <main>
 <h1 id="keyboard-shortcuts">Keyboard shortcuts</h1>
-<p>All shortcuts but F1 use Ctrl+Shift, so that the other keys stay with the
-programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
+<p>All shortcuts but F1 and Ctrl+F use Ctrl+Shift, so that the other keys
+stay with the programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
 window in the program; the keys of the tab strip and of the terminal below
 are only here.</p>
 <table>
@@ -69,6 +69,10 @@ are only here.</p>
 <td>Find in the output of a terminal tab</td>
 </tr>
 <tr>
+<td>Ctrl+F</td>
+<td>Filter the session tree, while the keyboard is not in a tab (in a terminal, RDP or VNC tab the key goes to the program there)</td>
+</tr>
+<tr>
 <td>Ctrl+Shift+Page Down / Page Up</td>
 <td>Next / previous tab</td>
 </tr>
@@ -92,8 +96,35 @@ are only here.</p>
 <td>Ctrl+Shift+R</td>
 <td>Refresh: read sessions, profiles, settings and saved tunnels again</td>
 </tr>
+<tr>
+<td>Ctrl+Shift+E</td>
+<td>Split the view side by side</td>
+</tr>
+<tr>
+<td>Ctrl+Shift+D</td>
+<td>Split the view one above the other</td>
+</tr>
 </tbody>
 </table>
+<h2 id="changing-the-shortcuts">Changing the shortcuts</h2>
+<p>Every shortcut of this table but F1 can be given other keys in
+<code>~/.config/lotse/settings.toml</code>, in a table <code>[shortcuts]</code>: the name of the
+shortcut and its keys as GTK writes them, or <code>""</code> for none.</p>
+<pre><code>[shortcuts]
+new-tab = "&lt;Ctrl&gt;t"
+next-tab = "&lt;Ctrl&gt;Tab"
+previous-tab = "&lt;Ctrl&gt;&lt;Shift&gt;Tab"
+split-horizontal = "&lt;Ctrl&gt;parenleft"
+split-vertical = "&lt;Ctrl&gt;parenright"
+</code></pre>
+<p>The names are <code>new-tab</code>, <code>close-tab</code>, <code>copy</code>, <code>paste</code>, <code>find</code>, <code>next-tab</code>,
+<code>previous-tab</code>, <code>quick-connect</code>, <code>other-pane</code>, <code>focus-tabs</code>,
+<code>toggle-sidebar</code>, <code>reload-sessions</code>, <code>split-horizontal</code> and
+<code>split-vertical</code>. Keys without Shift are taken before the program in a tab
+sees them: with <code>new-tab = "&lt;Ctrl&gt;t"</code>, Ctrl+T no longer reaches bash or a
+Windows server. A name or keys that cannot be used are reported below the
+session tree, and that shortcut keeps its keys. "Keyboard Shortcuts" in
+"Help" shows the keys in use.</p>
 <p>On the tab strip (after Ctrl+Shift+F6):</p>
 <table>
 <thead>
@@ -146,11 +177,19 @@ button does.</p>
 </tr>
 <tr>
 <td>Delete</td>
-<td>Delete the selected sessions or folder (after a question)</td>
+<td>Delete the selected sessions and folders (after a question)</td>
+</tr>
+<tr>
+<td>Ctrl+A</td>
+<td>Select all sessions and folders</td>
 </tr>
 <tr>
 <td>Menu, Shift+F10</td>
 <td>Open the menu of the selection</td>
+</tr>
+<tr>
+<td>Letters</td>
+<td>Type into the filter above the tree</td>
 </tr>
 </tbody>
 </table>
