@@ -168,6 +168,9 @@ fn hosts_menu(count: usize) -> [(&'static str, String); 4] {
 #[derive(Clone)]
 pub struct SessionList(Rc<Inner>);
 
+/// The name of the clicks that bring the keyboard into the tree.
+const KEYBOARD_TO_TREE: &str = "keyboard-to-tree";
+
 struct Inner {
     root: gtk::Box,
     stack: gtk::Stack,
@@ -600,6 +603,28 @@ impl Inner {
             }
         });
         self.stack.add_controller(click);
+        // A click anywhere in the tree brings the keyboard into it: GTK
+        // leaves it where it was, in a terminal say, for a heading, below the
+        // rows and for the menu of a row (GitHub issue 28). Before the rows,
+        // which claim the click; nothing is claimed here.
+        for button in [gtk::gdk::BUTTON_PRIMARY, gtk::gdk::BUTTON_SECONDARY] {
+            let click = gtk::GestureClick::builder()
+                .button(button)
+                .propagation_phase(gtk::PropagationPhase::Capture)
+                .name(KEYBOARD_TO_TREE)
+                .build();
+            let weak = Rc::downgrade(self);
+            click.connect_pressed(move |click, _, x, y| {
+                let (Some(inner), Some(widget)) = (weak.upgrade(), click.widget()) else {
+                    return;
+                };
+                let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
+                // Now, before the row answers: its menu gives the keyboard
+                // back to where it was when it closes.
+                inner.keyboard_to_tree(picked.as_ref());
+            });
+            self.stack.add_controller(click);
+        }
         // Before the list itself, which moves the focus with the arrows.
         let keys = gtk::EventControllerKey::builder()
             .propagation_phase(gtk::PropagationPhase::Capture)
@@ -726,6 +751,30 @@ impl Inner {
 
     /// The focus on a heading goes on to the next session or folder below
     /// it, or above it at the end of the list.
+    /// The keyboard to the row of a click in the list, or to the last row
+    /// for one below the rows, unless it is in the list already. A heading
+    /// passes it on, as for the arrows.
+    fn keyboard_to_tree(&self, picked: Option<&gtk::Widget>) {
+        let list: &gtk::Widget = self.list.upcast_ref();
+        let Some(picked) = picked.filter(|w| *w == list || w.is_ancestor(list)) else {
+            return;
+        };
+        let focus = self.list.root().and_then(|root| root.focus());
+        if focus.is_some_and(|focus| focus == *list || focus.is_ancestor(list)) {
+            return;
+        }
+        // The rows are the children of the list.
+        let row = std::iter::successors(Some(picked.clone()), gtk::Widget::parent)
+            .find(|widget| widget.parent().as_ref() == Some(list))
+            .or_else(|| {
+                std::iter::successors(self.list.last_child(), gtk::Widget::prev_sibling)
+                    .find(|row| row.is_mapped())
+            });
+        if let Some(row) = row {
+            row.grab_focus();
+        }
+    }
+
     fn leave_heading(&self) {
         let Some(row) = self.focused_row() else {
             return;
@@ -1859,6 +1908,62 @@ mod tests {
         list.0.list.scroll_to(1, gtk::ListScrollFlags::FOCUS, None);
         settle();
         assert!(!list.press_key(gtk::gdk::Key::Down));
+
+        // A click in the list brings the keyboard from the field (GitHub
+        // issue 28): on a heading to the session after it, for the menu of a
+        // row to that row, below the rows to the last one.
+        let stack: gtk::Widget = list.0.stack.clone().upcast();
+        let click = |button: u32, x: f64, y: f64| {
+            let controllers = stack.observe_controllers();
+            let click = (0..controllers.n_items())
+                .filter_map(|i| controllers.item(i).and_downcast::<gtk::GestureClick>())
+                .find(|c| c.name().as_deref() == Some(KEYBOARD_TO_TREE) && c.button() == button)
+                .expect("gesture");
+            click.emit_by_name::<()>("pressed", &[&1i32, &x, &y]);
+            settle();
+        };
+        let row_at = |text: &str| -> (f64, f64) {
+            let texts = list.texts();
+            let index = texts.iter().position(|t| t == text).expect("row");
+            let position = u32::try_from(index).expect("position");
+            let row = std::iter::successors(list.0.list.first_child(), |w| w.next_sibling())
+                .filter(gtk::Widget::is_mapped)
+                .find(|row| {
+                    let expander = row.first_child().and_downcast::<gtk::TreeExpander>();
+                    expander
+                        .and_then(|e| e.list_row())
+                        .is_some_and(|r| r.position() == position)
+                })
+                .expect("row widget");
+            let point = row
+                .compute_point(&stack, &gtk::graphene::Point::new(4.0, 4.0))
+                .expect("point");
+            (f64::from(point.x()), f64::from(point.y()))
+        };
+        let from_field = || {
+            entry.grab_focus();
+            settle();
+            assert!(list.0.focused_row().is_none());
+        };
+        from_field();
+        let (x, y) = row_at("[Favorites]");
+        click(gtk::gdk::BUTTON_PRIMARY, x, y);
+        assert_eq!(focused(), "web1");
+        from_field();
+        let (x, y) = row_at("Desk PC");
+        click(gtk::gdk::BUTTON_SECONDARY, x, y);
+        assert_eq!(focused(), "Desk PC");
+        from_field();
+        let below = f64::from(stack.height() - 4);
+        click(gtk::gdk::BUTTON_PRIMARY, 20.0, below);
+        let last = list.texts().last().cloned().expect("rows");
+        assert_eq!(focused(), last);
+        // Where the list has the keyboard, a click leaves it to the row.
+        list.0.list.scroll_to(1, gtk::ListScrollFlags::FOCUS, None);
+        settle();
+        let (x, y) = row_at("[Favorites]");
+        click(gtk::gdk::BUTTON_PRIMARY, x, y);
+        assert_eq!(focused(), "web1");
         window.close();
     }
 
