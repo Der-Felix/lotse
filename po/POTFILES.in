@@ -43,6 +43,7 @@ src/platform/linux/terminal.rs
 src/platform/windows/line.rs
 src/platform/windows/output.rs
 src/platform/windows/ssh.rs
+src/platform/windows/terminal.rs
 src/rail.rs
 src/rdp/dialogs.rs
 src/rdp/tab.rs

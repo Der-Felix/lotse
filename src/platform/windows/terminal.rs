@@ -365,6 +365,30 @@ pub fn local_shell(title: String) -> Command {
     }
 }
 
+/// A program by its full path. A bare name such as `ssh` is looked up in
+/// the folders of PATH only: given as it is, Windows would look in the
+/// folder of Lotse and in its current folder first, and an ssh.exe put
+/// there would get the passwords typed into it (decision 378).
+fn full_path(program: &str) -> Result<String, String> {
+    if program.contains(['\\', '/', ':']) {
+        return Ok(program.to_owned());
+    }
+    let name = if std::path::Path::new(program).extension().is_some() {
+        program.to_owned()
+    } else {
+        format!("{program}.exe")
+    };
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&folders)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(&name))
+        .find(|path| path.is_file())
+        .and_then(|path| path.into_os_string().into_string().ok())
+        .ok_or_else(|| {
+            crate::i18n::gettext("{program} was not found").replace("{program}", program)
+        })
+}
+
 /// A text as a pattern that means exactly this text.
 fn literal(text: &str) -> String {
     let mut pattern = String::with_capacity(text.len() + 4);
@@ -573,8 +597,9 @@ impl Inner {
         env.entry("TERM".to_owned())
             .or_insert_with(|| "xterm-256color".to_owned());
         let (program, args) = command.argv.split_first().expect("a command");
+        let program = full_path(program)?;
         let options = tty::Options {
-            shell: Some(tty::Shell::new(program.clone(), args.to_vec())),
+            shell: Some(tty::Shell::new(program, args.to_vec())),
             working_directory: Some(super::paths::SystemPaths.home()),
             drain_on_exit: true,
             env,
@@ -1295,6 +1320,17 @@ impl Terminal for WinTerminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A bare name comes from PATH with its full path (decision 378); a
+    /// path stays as it is.
+    #[test]
+    fn programs_are_looked_up_in_the_path_only() {
+        let cmd = full_path("cmd").expect("cmd");
+        assert!(std::path::Path::new(&cmd).is_absolute(), "{cmd}");
+        assert!(cmd.to_ascii_lowercase().ends_with("\\cmd.exe"), "{cmd}");
+        assert_eq!(full_path(r"C:\x\y.exe").as_deref(), Ok(r"C:\x\y.exe"));
+        assert!(full_path("no-such-program-of-lotse").is_err());
+    }
 
     #[test]
     fn searched_text_is_meant_literally() {
