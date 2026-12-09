@@ -18,6 +18,12 @@ published; none of them was uploaded.
   question about the Include line keeps the file as it is, and every ssh
   of Lotse reads its own ~/.config/lotse/ssh_config instead (issue #9).
 
+### Fixed
+- An SFTP tab now and then showed "Process ended" instead of the files:
+  the connection that ssh leaves in the background could be ended by the
+  hangup of the login terminal.
+- Windows: the RDP channel waited a little less than asked for.
+
 ## [1.5.0] - 2026-12-08
 
 ### Added

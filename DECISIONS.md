@@ -5012,4 +5012,35 @@ of one number.
       for a question about the connection; now only `ssh -G` and
       `ssh -F none`. A UI test answers "Only in Lotse" and checks the
       files, the settings after another change of the window and the -F
-      of the tab.
+      of the tab. A second UI test (`sshd_chain_only_in_lotse_...`) logs a
+      session that only lotse_config.d knows in through two jump hosts of
+      the chain of test servers.
+
+## Two tests that failed now and then (2026-12-09)
+
+360. **SFTP tabs: the connection survives the end of the login ssh.**
+    `sshd_sftp_tab_shows_files_without_a_terminal` failed about once in
+    five runs: the tab showed "Process ended" and no files. The sshd log
+    showed the login accepted and then "Broken pipe"; no master, no
+    socket. ssh -N with ControlPersist goes into the background after the
+    login like -f: the process in the terminal ends at once, and the
+    connection, forked from it, calls setsid() only a moment later. The
+    ssh that ends is the leader of the terminal's session; the SIGHUP that
+    its end sends to the group came now and then before setsid() and
+    ended the connection. Real use had the same race. The SFTP tab now
+    starts its ssh with SIGHUP ignored (`keep_on_hangup`, as the login of
+    a gateway), which ssh and its fork keep. Closing the tab
+    ends the group with SIGTERM as before. `Session::command` stays the
+    plain ssh command, which `files_start` reads; only the started process
+    has `env --ignore-signal=HUP` in front (`Session::to_start`), also
+    when it is connected again. Checked: 20 runs in a row without a
+    failure; before, the 1st and the 4th run of a series failed.
+
+361. **Windows: a wait of the RDP channel lasts its whole time.**
+    `waiting_ends_after_the_timeout` failed in 52 of 200 runs on Windows.
+    WaitForSingleObject ends a wait up to a tick of the clock (about
+    16 ms) before the time asked for, measured with Instant: a wait of
+    30 ms came back after less, and a wait of 2 s for room to write came
+    back before 2 s and looked like room. `Channel::wait` waits for what
+    is left again until the deadline has passed (`wait_for`). Checked:
+    0 of 200 runs failed afterwards; the other tests of the channel pass.
