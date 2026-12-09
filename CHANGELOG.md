@@ -10,6 +10,13 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Fixed
+- The key Delete on several selected folders deleted only the first; it
+  now asks once and deletes all of them, also together with selected
+  sessions (issue #18).
+- Ctrl+A no longer selects the headings of the session tree, and the arrow
+  keys pass over them, also when coming from the filter (issues #21, #22).
+
 ## [1.5.1] - 2026-12-09
 
 ### Added

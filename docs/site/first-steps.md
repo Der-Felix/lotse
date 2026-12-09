@@ -85,7 +85,10 @@ rows up to it. The menu of a row in a selection of several sessions acts on
 all of them: "Open N Sessions", "Move to Folder…", "Delete…" (not for
 hosts of `~/.ssh/config`, which are deleted one by one) and "Change Jump
 Hosts…". Enter opens every
-selected session, and the key Delete asks to delete what is selected.
+selected session, and the key Delete asks to delete what is selected,
+several folders as well, or folders and sessions together, with one
+question. Ctrl+A selects every session and folder, and the arrow keys pass
+over the headings.
 
 A click with the right mouse button on a row, or the menu key, opens its menu:
 

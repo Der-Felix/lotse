@@ -5044,3 +5044,35 @@ of one number.
     back before 2 s and looked like room. `Channel::wait` waits for what
     is left again until the deadline has passed (`wait_for`). Checked:
     0 of 200 runs failed afterwards; the other tests of the channel pass.
+
+## The headings and folders of the session tree (2026-12-09)
+
+362. **Several folders deleted together; the headings never selected.**
+    GitHub issues 18, 21 (second part) and 22.
+    - The key Delete took the first selected folder only, and with
+      sessions selected as well it left the folders out without a word.
+      Now several folders, or folders and sessions, are one request
+      (`Request::DeleteFolders`) and one question that names them. A folder
+      inside another selected one is left out: deleting a folder deletes
+      the folders in it, and the sessions of all of them move to the folder
+      above (`manage::delete_folder`), so the result is the same. The
+      folders are deleted first, then the sessions, which are found by
+      their names wherever they moved. Hosts of ~/.ssh/config are still
+      deleted one by one (decision 291): with one among them, Delete does
+      nothing, as for several sessions. The menu of a row stays as it was:
+      a folder's menu acts on that folder.
+    - A click could not select a heading (`set_selectable`), but Ctrl+A and
+      a range with Shift select through the model. A handler of
+      `selection-changed` unselects the headings again.
+    - The arrow keys moved the focus onto the headings, and the focus that
+      comes from the filter starts on the first row, a heading. A key
+      controller before the list (capture phase) moves the focus past a
+      heading with `ListView::scroll_to(FOCUS)` where the next row is one;
+      otherwise the list moves it itself. The focus that enters the list on
+      a heading goes on to the next session or folder, once the list has
+      placed it (idle). With Shift the list goes on by itself; the handler
+      above keeps the headings out of the selection.
+    - Tests: the tree test checks Ctrl+A and the requests of Delete on
+      folders; a new one walks from the filter into the list and over
+      "User sessions" with the arrows; the tree menu test deletes two
+      folders after one question and keeps the session of one of them.

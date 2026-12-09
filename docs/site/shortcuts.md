@@ -40,7 +40,8 @@ In the session tree:
 |---|---|
 | Ctrl+click, Shift+click | Select several sessions |
 | Enter | Open the selected sessions |
-| Delete | Delete the selected sessions or folder (after a question) |
+| Delete | Delete the selected sessions and folders (after a question) |
+| Ctrl+A | Select all sessions and folders |
 | Menu, Shift+F10 | Open the menu of the selection |
 
 There is no shortcut for the tab Sftp, the tunnel dialog or the "New session"
