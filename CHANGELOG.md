@@ -16,6 +16,11 @@ published; none of them was uploaded.
   sessions (issue #18).
 - Ctrl+A no longer selects the headings of the session tree, and the arrow
   keys pass over them, also when coming from the filter (issues #21, #22).
+- The title bar showed two icons on Windows (and on KDE Plasma): the window
+  icon of the desktop's button layout is left out, Lotse's own stays
+  (issue #26).
+- The import and export dialogs have room below the header bar and at the
+  end of their content (issue #27).
 
 ## [1.5.1] - 2026-12-09
 

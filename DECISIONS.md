@@ -5076,3 +5076,22 @@ of one number.
       folders; a new one walks from the filter into the list and over
       "User sessions" with the arrows; the tree menu test deletes two
       folders after one question and keeps the session of one of them.
+
+## The title bar and the import dialog (2026-12-09)
+
+363. **No second icon in the title bar; room in the import dialog.**
+    GitHub issues 26 and 27.
+    - The title bar draws Lotse's icon and name itself (`title_bar`). The
+      buttons at its ends follow the desktop's `gtk-decoration-layout`,
+      and on Windows GTK sets that to "menu:minimize,maximize,close"
+      (checked in libgtk-4-1.dll of MSYS2); KDE Plasma says "icon:...".
+      Both show the window icon at the left, so Windows showed two icons.
+      The layout of the desktop is now taken without "icon" and "menu"
+      (`toolbar::without_window_icon`) and set on both controls; a change
+      of the setting is followed (notify). "All three" stays
+      ":minimize,maximize,close". Xvfb has the same default as Windows,
+      so the window test covers that case.
+    - The content of the import and export dialogs began right under the
+      header bar and ended at the lower edge: 12 pixels above and below.
+    - Not seen on a real Windows screen; the reporter's screenshots show
+      both.
