@@ -57,13 +57,39 @@ pub fn local_name(name: &[u8]) -> Option<std::ffi::OsString> {
     is_plain_name(name).then(|| std::ffi::OsString::from_vec(name.to_vec()))
 }
 
-/// Other systems have more names that are not allowed; that is decided with their
-/// port. Until then only names that are text and plain everywhere pass.
+/// Windows: names in UTF-8 without the characters that Windows does not take
+/// in a name, without a dot or space at the end (Windows would drop it, and
+/// `a.txt.` would become `a.txt`), and no name of a device: `NUL` or
+/// `com1.txt` of a server would be written to the device (decision 378).
 #[cfg(not(unix))]
 pub fn local_name(name: &[u8]) -> Option<std::ffi::OsString> {
     let text = std::str::from_utf8(name).ok()?;
-    let plain = is_plain_name(name) && !text.contains(['\\', ':']);
+    let plain = is_plain_name(name)
+        && !text.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+        && !text.ends_with(['.', ' '])
+        && !is_device_name(text);
     plain.then(|| text.into())
+}
+
+/// Whether Windows takes this name as a device, with any extension.
+#[cfg(not(unix))]
+fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let stem = stem.to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix).is_some_and(|rest| {
+            let mut chars = rest.chars();
+            matches!(
+                (chars.next(), chars.next()),
+                (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+            )
+        })
+    };
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || numbered("COM")
+        || numbered("LPT")
 }
 
 /// The name of the file that a download is written to before it gets its real
@@ -429,6 +455,48 @@ mod tests {
             b"a\0b",
         ] {
             assert!(!is_plain_name(name), "{name:?}");
+        }
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn names_that_windows_cannot_take_are_refused() {
+        for good in [
+            "a b.txt", "cons.d", "console", "com10", "lpt", "nul-x", "a.b.c",
+        ] {
+            assert!(local_name(good.as_bytes()).is_some(), "{good}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "c:x",
+            "a:stream",
+            "x<y",
+            "x>y",
+            "a\"b",
+            "a|b",
+            "a?",
+            "a*",
+            "a.",
+            "a ",
+            "...",
+            "CON",
+            "con",
+            "nul.txt",
+            "Aux.tar.gz",
+            "PRN",
+            "com1",
+            "COM9.log",
+            "lpt0",
+            "COM\u{b9}",
+            "conin$",
+            "CONOUT$",
+            "nul .txt",
+        ] {
+            assert!(local_name(bad.as_bytes()).is_none(), "{bad:?}");
         }
     }
 
