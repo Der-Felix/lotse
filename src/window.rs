@@ -2595,10 +2595,12 @@ impl MainWindow {
     }
 
     /// The aliases of the SSH sessions, sorted, for a list of stations.
+    /// The SSH sessions that can be a station, for the lists of jump hosts
+    /// and gateways: those marked as jump hosts first, in their order
+    /// (GitHub issue 30), then the others by name.
     fn session_aliases(&self) -> Vec<String> {
-        let mut aliases: Vec<String> = self
-            .sessions
-            .tree()
+        let tree = self.sessions.tree();
+        let mut aliases: Vec<String> = tree
             .ssh_hosts
             .iter()
             .flat_map(|h| h.names().cloned())
@@ -2606,7 +2608,7 @@ impl MainWindow {
             .collect();
         aliases.sort();
         aliases.dedup();
-        aliases
+        marked_first(aliases, &tree.jump_hosts)
     }
 
     /// Everything that names sessions is read again after a change of the tree.
@@ -4555,6 +4557,18 @@ impl LoadState {
 /// earlier attempt in the same tab), where that tells it. Not for a
 /// connection that is not shared: there it is not known whether it stood,
 /// and what a remote program wrote could be taken for ssh.
+/// The aliases with those that are marked as jump hosts first, in the order
+/// of the marks; a mark of an alias that is not there counts for nothing.
+fn marked_first(mut aliases: Vec<String>, marked: &[String]) -> Vec<String> {
+    let first: Vec<String> = marked
+        .iter()
+        .filter(|alias| aliases.contains(alias))
+        .cloned()
+        .collect();
+    aliases.retain(|alias| !first.contains(alias));
+    first.into_iter().chain(aliases).collect()
+}
+
 /// Whether the session of a terminal tab ended well, by its exit code: ssh
 /// itself exits with 255 for its errors and a lost connection, else with
 /// the shell's status of the last command. Telnet and serial say so only
@@ -10414,6 +10428,65 @@ mod tests {
         window.window.close();
     }
 
+    /// The lists of jump hosts and gateways show marked sessions first
+    /// (GitHub issue 30).
+    #[test]
+    fn marked_jump_hosts_come_first() {
+        let names = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let aliases = names(&["a", "b", "bastion", "c", "inner"]);
+        let marked = names(&["inner", "gone", "bastion"]);
+        assert_eq!(
+            marked_first(aliases.clone(), &marked),
+            names(&["inner", "bastion", "a", "b", "c"])
+        );
+        assert_eq!(marked_first(aliases.clone(), &[]), aliases);
+    }
+
+    /// "Offered as jump host" (GitHub issue 30) is a row of SSH sessions,
+    /// and the dialog gives back what it shows.
+    #[test]
+    #[ignore = "needs a display"]
+    fn the_dialog_offers_a_session_as_jump_host() {
+        let window = rdp_window();
+        settle(300);
+        let dialog = window.new_session();
+        dialog.click_tile(0);
+        settle(100);
+        let ssh = NewSession {
+            kind: crate::store::Kind::Ssh,
+            name: "bastion".into(),
+            host: "bastion.example.org".into(),
+            jump_host: true,
+            ..NewSession::default()
+        };
+        dialog.fill(&ssh);
+        settle(100);
+        assert!(dialog.jump_host_shown());
+        assert!(dialog.shown().jump_host);
+        dialog.fill(&NewSession {
+            jump_host: false,
+            ..ssh.clone()
+        });
+        assert!(!dialog.shown().jump_host);
+        dialog.close();
+        settle(200);
+        let dialog = window.new_session();
+        dialog.click_tile(3);
+        settle(100);
+        dialog.fill(&NewSession {
+            kind: crate::store::Kind::Rdp,
+            name: "desk".into(),
+            host: "desk.example.org".into(),
+            jump_host: true,
+            ..NewSession::default()
+        });
+        settle(100);
+        assert!(!dialog.jump_host_shown());
+        assert!(!dialog.shown().jump_host);
+        dialog.close();
+        window.window.close();
+    }
+
     /// Which ends close a tab with "close-ended-tabs" (GitHub issue 29).
     #[test]
     fn a_session_ends_well_by_its_exit_code() {
@@ -12953,6 +13026,7 @@ mod tests {
                 at("Comment", 1, 1),
                 at("Symbol", 3, 1),
                 at("Favorite", 1, 2),
+                at("Offered as jump host", 3, 2),
             ]
         );
         // Something set under Advanced brings it to the front.

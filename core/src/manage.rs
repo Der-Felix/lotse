@@ -116,7 +116,51 @@ pub fn read(home: &Path, config_dir: &Path, target: &Target) -> Result<NewSessio
     let mut session = read_own(home, config_dir, target)?;
     // A favorite of sessions.toml is one as well; turning it off ends both.
     session.favorite |= is_favorite(home, config_dir, target);
+    if let Target::Ssh(alias) = target {
+        let jumps = sessions::load(home, config_dir).jump_hosts;
+        session.jump_host = jumps.contains(alias);
+    }
     Ok(session)
+}
+
+/// Puts an SSH session into the list of jump hosts of sessions.toml, or
+/// takes it out (GitHub issue 30). The caller holds the lock of the store.
+pub(crate) fn mark_jump_host(config_dir: &Path, alias: &str, on: bool) -> Result<(), String> {
+    edit_tree(config_dir, on, |document| {
+        let table = document.as_table_mut();
+        if on && table.get(sessions::JUMP_HOSTS).is_none() {
+            table.insert(
+                sessions::JUMP_HOSTS,
+                Item::Value(Value::Array(Array::new())),
+            );
+        }
+        let Some(item) = table.get_mut(sessions::JUMP_HOSTS) else {
+            return Ok(());
+        };
+        let list = item.as_array_mut().ok_or_else(not_editable)?;
+        let listed = list.iter().any(|v| v.as_str() == Some(alias));
+        if on && !listed {
+            list.push(alias);
+        } else if !on {
+            in_list(list, &|name| (name == alias).then_some(None));
+        }
+        Ok(())
+    })
+}
+
+/// A renamed or deleted SSH session takes its mark as a jump host along.
+fn refer_jump_host(config_dir: &Path, alias: &str, new: Option<&str>) -> Result<(), String> {
+    edit_tree(config_dir, false, |document| {
+        let list = document
+            .get_mut(sessions::JUMP_HOSTS)
+            .and_then(Item::as_array_mut);
+        if let Some(list) = list {
+            in_list(list, &|name| {
+                (name == alias).then(|| new.map(str::to_owned))
+            });
+        }
+        Ok(())
+    })
 }
 
 fn is_favorite(home: &Path, config_dir: &Path, target: &Target) -> bool {
@@ -577,10 +621,12 @@ pub fn update(
                     true,
                     true,
                 )?;
+                refer_jump_host(config_dir, alias, Some(&session.name))?;
             }
             if !wanted {
                 refer(config_dir, &Names::ssh(&session.name), None, true, false)?;
             }
+            mark_jump_host(config_dir, &session.name, session.jump_host)?;
             Ok(())
         }
         Target::Rdp(id) => {
@@ -990,7 +1036,8 @@ pub fn delete(home: &Path, config_dir: &Path, target: &Target) -> Result<(), Str
             check_followers(config_dir, true)?;
             fs::remove_file(&path).map_err(|e| e.to_string())?;
             tunnels::follow(config_dir, alias, None)?;
-            refer(config_dir, &Names::ssh(alias), None, true, true)
+            refer(config_dir, &Names::ssh(alias), None, true, true)?;
+            refer_jump_host(config_dir, alias, None)
         }
         Target::Rdp(id) => {
             let (found, _) = profile_of(config_dir, id)?;
@@ -1026,6 +1073,7 @@ pub fn read_config_host(
         found.session.folder = folder.join("/");
         found.session.favorite = tree.favorites.contains(&host);
     }
+    found.session.jump_host = tree.jump_hosts.iter().any(|a| a == alias);
     found.session.extras = tree.extras.get(alias).cloned().unwrap_or_default();
     Ok(found)
 }
@@ -1049,6 +1097,9 @@ pub fn place_config_host(
         move_to(home, config_dir, &target, new.folder.trim())?;
     }
     let _guard = store::lock();
+    if old.jump_host != new.jump_host {
+        mark_jump_host(config_dir, alias, new.jump_host)?;
+    }
     if old.favorite != new.favorite {
         if new.favorite {
             edit_tree(config_dir, true, |document| {
@@ -1151,6 +1202,7 @@ pub fn delete_config_host(
         tunnels::follow(config_dir, alias, None)?;
     }
     refer(config_dir, &Names::ssh(alias), None, true, true)?;
+    refer_jump_host(config_dir, alias, None)?;
     edit_tree(config_dir, false, |document| {
         set_config_extras(document.as_table_mut(), alias, None)
     })?;
@@ -1505,6 +1557,75 @@ mod tests {
     }
 
     const START: &str = "Lab() Prod(Desk(Office PC) Old(legacy Office PC) Web(web1) legacy web1)";
+
+    /// Sessions offered first as jump hosts (GitHub issue 30): marked in the
+    /// dialog, renamed and deleted with the session, for both kinds of
+    /// hosts, and only in sessions.toml.
+    #[test]
+    fn jump_host_marks_follow_the_session() {
+        let home = Home::new("jump-mark");
+        let (h, c) = (&home.0, &home.config());
+        let jumps = || sessions::load(h, c).jump_hosts;
+        let web = Target::Ssh("web1".into());
+        let mut session = read(h, c, &web).expect("read");
+        assert!(!session.jump_host);
+        session.jump_host = true;
+        update(h, c, &web, &session).expect("mark");
+        assert_eq!(jumps(), ["web1"]);
+        assert!(read(h, c, &web).expect("read").jump_host);
+        assert!(
+            !fs::read_to_string(home.ssh("web1"))
+                .expect("read")
+                .contains("jump")
+        );
+        // Renamed: the mark goes along.
+        session.name = "web9".into();
+        update(h, c, &web, &session).expect("rename");
+        assert_eq!(jumps(), ["web9"]);
+        let web9 = Target::Ssh("web9".into());
+        session.jump_host = false;
+        update(h, c, &web9, &session).expect("off");
+        assert!(jumps().is_empty());
+        // Deleted: the mark goes too.
+        session.jump_host = true;
+        update(h, c, &web9, &session).expect("mark");
+        delete(h, c, &web9).expect("delete");
+        assert!(jumps().is_empty());
+        assert!(!home.tree().contains("web9"), "{}", home.tree());
+        // A host of ~/.ssh/config: in sessions.toml, never in its file.
+        let found = read_config_host(h, c, "legacy", true).expect("legacy");
+        assert!(!found.session.jump_host);
+        let mut marked = found.session.clone();
+        marked.jump_host = true;
+        place_config_host(h, c, "legacy", &found.session, &marked).expect("place");
+        assert_eq!(jumps(), ["legacy"]);
+        let found = read_config_host(h, c, "legacy", true).expect("legacy");
+        assert!(found.session.jump_host);
+        let config = fs::read_to_string(h.join(".ssh/config")).expect("config");
+        assert!(!config.contains("jump"), "{config}");
+        // What sessions.toml says otherwise stays.
+        assert!(home.tree().starts_with("# mine\n"), "{}", home.tree());
+        // A value that is no list, and a name that is no SSH session.
+        let tree = home
+            .tree()
+            .replace("jump-hosts = [\"legacy\"]", "jump-hosts = 'legacy'");
+        fs::write(sessions_file(c), tree).expect("write");
+        let problems = sessions::load(h, c).problems;
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("jump-hosts must be a list")),
+            "{problems:?}"
+        );
+        let tree = home.tree().replace(
+            "jump-hosts = 'legacy'",
+            "jump-hosts = ['rdp:Office PC', 'ghost']",
+        );
+        fs::write(sessions_file(c), tree).expect("write");
+        let loaded = sessions::load(h, c);
+        assert!(loaded.jump_hosts.is_empty());
+        assert_eq!(loaded.problems.len(), 2, "{:?}", loaded.problems);
+    }
 
     /// Jump hosts and gateways set, replaced and removed afterwards, as for
     /// a folder or a selection.
