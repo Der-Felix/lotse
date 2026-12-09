@@ -12,8 +12,8 @@ published; none of them was uploaded.
 
 ### Fixed
 - The CI on GitHub installs every package that the tests need
-  (`python3-pyftpdlib`, `socat`, TigerVNC, `fonts-noto-core` and the locale
-  `de_DE.UTF-8`); without them it failed since 1.4.0. A test of the core no
+  (`python3-pyftpdlib`, `socat`, TigerVNC, `fonts-noto-core`, `iputils-ping`
+  and the locale `de_DE.UTF-8`); without them it failed since 1.4.0. A test of the core no
   longer fails on macOS, whose file system refuses a file name that is not
   UTF-8.
 - The check whether the local port of a tunnel is free waits a little

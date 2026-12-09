@@ -47,8 +47,8 @@ with throwaway keys; they never touch `~/.ssh` or connect to another host:
 They need `xvfb`, `dbus`, `openssh-server`, `openssh-sftp-server`,
 `procps` and `breeze-icon-theme` (the symbols are checked with Adwaita,
 Breeze and without any icon theme). Some also need `python3-pyftpdlib`,
-`socat`, `tigervnc-standalone-server`, `tigervnc-tools` and the locale
-`de_DE.UTF-8`. Two measure the layout in pixels and need a font as on a
+`socat`, `tigervnc-standalone-server`, `tigervnc-tools`, `iputils-ping`
+and the locale `de_DE.UTF-8`. Two measure the layout in pixels and need a font as on a
 desktop (`fonts-noto-core`): with DejaVu alone the session dialog is wider.
 Without a graphics card, set `GSK_RENDERER=cairo`, or the test with 50 000
 files exceeds its limit while GTK draws with OpenGL in software. Each test

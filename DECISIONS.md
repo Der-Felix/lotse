@@ -5382,3 +5382,20 @@ of one number.
       answers take 400 ms and the cut comes at 100 ms, and the test waits
       600 ms after the cut for anything that was not given up.
 
+## Ping in the CI (2026-12-09)
+
+376. **The containers of the CI install `iputils-ping`; on GitHub the UI
+    tests draw with Cairo.** With 374 and 375 the unit tests passed on
+    GitHub, and `scripts/ui-test.sh` ran there for the first time past the
+    FTP tests. It stopped at `sshd_ping_and_resolve_on_this_host`: the
+    image debian:trixie has no `ping`.
+    - The three workflows install `iputils-ping`; docs/site/contributing.md
+      names it with the other packages of the tests.
+    - The runner of GitHub has no graphics card. As contributing.md says
+      for that case, the step of the UI tests sets `GSK_RENDERER=cairo`, so
+      that the test with 50 000 files does not exceed its limit with
+      OpenGL in software. `as-ci` (runuser) keeps the environment.
+    - Not checked: the run on GitHub itself, which needs a push. Since the
+      script stops at the first failure, further tests that fail only in
+      the container may still come to light.
+
