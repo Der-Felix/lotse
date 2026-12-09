@@ -43,17 +43,24 @@ pub fn target_of(host: &Host) -> Target {
 
 /// The names of sessions for a question: the first ones, and how many more.
 fn names_of(hosts: &[Host]) -> String {
+    listed(hosts.iter().map(|host| host.name().to_owned()).collect())
+}
+
+/// Folders by their paths, as "Office/Floor 1".
+fn folder_names(folders: &[Vec<String>]) -> String {
+    listed(folders.iter().map(|path| path.join("/")).collect())
+}
+
+/// Names for a question: the first twelve, and how many more.
+fn listed(names: Vec<String>) -> String {
     const SHOWN: usize = 12;
-    let mut names: Vec<String> = hosts
-        .iter()
-        .take(SHOWN)
-        .map(|host| printable(host.name()))
-        .collect();
-    if hosts.len() > SHOWN {
-        let more = hosts.len() - SHOWN;
-        names.push(gettext("and {count} more").replace("{count}", &more.to_string()));
+    let count = names.len();
+    let mut shown: Vec<String> = names.iter().take(SHOWN).map(|n| printable(n)).collect();
+    if count > SHOWN {
+        let more = count - SHOWN;
+        shown.push(gettext("and {count} more").replace("{count}", &more.to_string()));
     }
-    names.join(", ")
+    shown.join(", ")
 }
 
 /// Runs a change of the files on a worker thread and reports how it ended.
@@ -512,6 +519,58 @@ pub fn run(
                 &yes,
                 false,
                 Some(&old),
+                answer,
+            ))
+        }
+        Request::DeleteFolders { folders, hosts } => {
+            let heading = if hosts.is_empty() {
+                gettext("Delete {count} Folders?").replace("{count}", &folders.len().to_string())
+            } else {
+                gettext("Delete the Selected Folders and Sessions?")
+            };
+            let mut body = vec![
+                gettext(
+                    "These folders and the folders in them are deleted: {names}. No session in them is deleted: they move one folder up.",
+                )
+                .replace("{names}", &folder_names(&folders)),
+            ];
+            if !hosts.is_empty() {
+                body.push(
+                    gettext(
+                        "These sessions are deleted: {names}. Saved tunnels of SSH sessions go with them; stored passwords stay in the password store. Open tabs stay open.",
+                    )
+                    .replace("{names}", &names_of(&hosts)),
+                );
+            }
+            let targets: Vec<Target> = hosts.iter().map(target_of).collect();
+            let answer = move |_| {
+                let (targets, folders) = (targets.clone(), folders.clone());
+                change(
+                    &hooks,
+                    move |home, config| {
+                        // First the folders, while their sessions still
+                        // hold them; none lies in another
+                        // (sidebar::selected_folders). A session is found
+                        // by its name wherever it moved.
+                        for path in &folders {
+                            manage::delete_folder(home, config, path)?;
+                        }
+                        for target in &targets {
+                            manage::delete(home, config, target)?;
+                        }
+                        Ok(())
+                    },
+                    |()| None,
+                );
+            };
+            let yes = gettext("_Delete");
+            Some(ask(
+                parent,
+                &heading,
+                &body.join("\n\n"),
+                &yes,
+                true,
+                None,
                 answer,
             ))
         }

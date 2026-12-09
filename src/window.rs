@@ -11232,6 +11232,23 @@ mod tests {
         let expected = [b"Include lotse_config.d/*.conf\n".to_vec(), config].concat();
         assert_eq!(now, expected);
 
+        // Two folders at once by the key Delete, after one question (GitHub
+        // issue 18); the session in one of them stays and moves up.
+        menu(None);
+        window.sessions.pick("new-folder");
+        answer(Some("Empty"), "yes");
+        wait_until("folder", || has("Empty 0") && has("Pair 1"));
+        window.sessions.select("Pair 1");
+        window.sessions.select_also("Empty 0");
+        assert!(window.sessions.press_key(gtk::gdk::Key::Delete));
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        assert_eq!(question.heading().as_deref(), Some("Delete 2 Folders?"));
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        answer(None, "yes");
+        wait_until("folders gone", || !has("Pair 1") && !has("Empty 0"));
+        assert!(has("fresher-copy") && !text("fresher-copy").contains("lotse-folder"));
+
         // Two deleted at once by the key Delete, after one question.
         menu(Some("fresher-copy"));
         window.sessions.pick("duplicate");
