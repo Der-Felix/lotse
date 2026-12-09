@@ -349,8 +349,11 @@ mod tests {
 
     #[test]
     fn dropping_ends_what_is_in_flight() {
+        // Cut while the first requests are surely in flight: with answers
+        // after 50 ms and a cut at 120 ms, a busy machine could cut just
+        // when all had landed and the next were not sent yet (decision 375).
         let mut fake = Fake::with(pattern(1_000_000));
-        fake.delay = Duration::from_millis(50);
+        fake.delay = Duration::from_millis(400);
         let fake = Arc::new(fake);
         let source = fake.clone();
         block_on(async move {
@@ -358,12 +361,14 @@ mod tests {
                 let mut out = Vec::new();
                 read_all(&source, 1000, 1_000_000, &mut out, &mut |_| ()).await
             };
-            let cut = tokio::time::timeout(Duration::from_millis(120), work).await;
+            let cut = tokio::time::timeout(Duration::from_millis(100), work).await;
             assert!(cut.is_err());
             let sent = source.requests.load(Ordering::SeqCst);
             let landed = source.landed.load(Ordering::SeqCst);
-            assert!(sent > landed);
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(sent > landed, "{sent} sent, {landed} landed");
+            // Long enough for what was in flight to land, had it not been
+            // given up.
+            tokio::time::sleep(Duration::from_millis(600)).await;
             // Nothing new was asked, and what was in flight was given up.
             assert_eq!(source.requests.load(Ordering::SeqCst), sent);
             assert_eq!(source.landed.load(Ordering::SeqCst), landed);

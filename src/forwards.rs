@@ -665,8 +665,9 @@ pub async fn port_in_use(tunnel: &Tunnel) -> Option<String> {
 /// Blocking. One check at a time in this process: two at once on the same
 /// port, as the editor and the start of a tunnel may make them, would each
 /// find the port taken by the other. A port that no program listens on is
-/// tried again a few times: a process that Lotse starts holds the socket of
-/// a check for a moment between fork and exec (decision 301).
+/// tried again for half a second: a process that Lotse starts holds the
+/// socket of a check for a moment between fork and exec, longer on a busy
+/// machine (decisions 301, 375).
 fn port_problem(port: u16, all: bool) -> Option<String> {
     use std::net::{Ipv4Addr, TcpListener};
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -678,13 +679,12 @@ fn port_problem(port: u16, all: bool) -> Option<String> {
     } else {
         Ipv4Addr::LOCALHOST
     };
-    let mut tries = 0;
+    let start = std::time::Instant::now();
     let bound = loop {
-        tries += 1;
         match TcpListener::bind((address, port)) {
             Err(error)
                 if error.kind() == std::io::ErrorKind::AddrInUse
-                    && tries < 5
+                    && start.elapsed() < std::time::Duration::from_millis(500)
                     && port_user(port).is_none() =>
             {
                 std::thread::sleep(std::time::Duration::from_millis(20));
