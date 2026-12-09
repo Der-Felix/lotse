@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! User settings in ~/.config/lotse/settings.toml, which Lotse manages itself.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::document::{self, Lines, Problem, Step};
@@ -159,6 +160,10 @@ pub struct Settings {
     pub show_rail: bool,
     /// The quick-connect field above the session tree is shown.
     pub show_quick_connect: bool,
+    /// Keys of the user for shortcuts of the window, by the name of the
+    /// shortcut: "<Ctrl>t", or "" for none (GitHub issue 20). Written only
+    /// by the user; the program checks names and keys.
+    pub shortcuts: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -178,6 +183,7 @@ impl Default for Settings {
             ssh_config_include: true,
             show_rail: true,
             show_quick_connect: true,
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -201,6 +207,8 @@ const SSH_CONFIG_INCLUDE: &str = "ssh_config_include";
 /// Both can be hidden (GitHub issues 19 and 21).
 const SHOW_RAIL: &str = "show-rail";
 const SHOW_QUICK_CONNECT: &str = "show-quick-connect";
+/// A table: [shortcuts].
+const SHORTCUTS: &str = "shortcuts";
 
 /// More than any screen is wide.
 const MAX_DIVIDER: i32 = 100_000;
@@ -278,6 +286,15 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .get(SHOW_QUICK_CONNECT)
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
+        shortcuts: table
+            .get(SHORTCUTS)
+            .and_then(|v| v.as_table())
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(|(name, keys)| Some((name.clone(), keys.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -376,6 +393,26 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
     if table.get(SHOW_QUICK_CONNECT).is_some_and(|v| !v.is_bool()) {
         let text = gettext("\"show-quick-connect\" must be true or false");
         note(SHOW_QUICK_CONNECT, &text);
+    }
+    match table.get(SHORTCUTS) {
+        Some(toml::Value::Table(keys)) => {
+            for (name, keys) in keys {
+                if !keys.is_str() {
+                    let text = gettext(
+                        "\"{name}\" in [shortcuts] must be keys in quotes, such as \"<Ctrl>t\", or \"\" for none",
+                    )
+                    .replace("{name}", name);
+                    let line = lines.line(&[Step::Key(SHORTCUTS), Step::Key(name)]);
+                    problems.push(Problem::new(&path, line, &text).to_string());
+                }
+            }
+        }
+        Some(_) => {
+            let text = gettext("\"shortcuts\" must be a table: [shortcuts]");
+            let line = lines.line(&[Step::Key(SHORTCUTS)]);
+            problems.push(Problem::new(&path, line, &text).to_string());
+        }
+        None => {}
     }
     problems
 }
@@ -548,6 +585,34 @@ mod tests {
             problems.len() == 1 && problems[0].contains("connection-notice"),
             "{problems:?}"
         );
+    }
+
+    /// Keys for shortcuts are read from [shortcuts], never written, and stay
+    /// as the user wrote them (GitHub issue 20).
+    #[test]
+    fn shortcuts_are_read_from_their_table() {
+        let dir = crate::testdir::TestDir::new("set-keys");
+        fs::create_dir_all(dir.join("lotse")).expect("dir");
+        let text = "[shortcuts]\nnew-tab = '<Ctrl>t' # mine\nsplit-vertical = ''\nfind = 3\n";
+        fs::write(file(&dir), text).expect("write");
+        let loaded = load(&dir).expect("load");
+        let keys: Vec<(&str, &str)> = loaded
+            .shortcuts
+            .iter()
+            .map(|(name, keys)| (name.as_str(), keys.as_str()))
+            .collect();
+        assert_eq!(keys, [("new-tab", "<Ctrl>t"), ("split-vertical", "")]);
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("\"find\"") && problems[0].contains(":4"),
+            "{problems:?}"
+        );
+        save(&dir, &loaded).expect("save");
+        let saved = fs::read_to_string(file(&dir)).expect("read");
+        assert!(saved.contains("new-tab = '<Ctrl>t' # mine\n"), "{saved}");
+        fs::write(file(&dir), "shortcuts = 1\n").expect("write");
+        assert_eq!(super::problems(&dir).len(), 1);
+        assert!(load(&dir).expect("load").shortcuts.is_empty());
     }
 
     /// Rail and quick-connect field are shown until they are hidden, and

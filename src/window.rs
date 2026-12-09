@@ -125,12 +125,8 @@ pub fn startup(app: &adw::Application) {
             this.window.destroy();
         }
     });
-    for (action, keys, _) in toolbar::shortcuts() {
-        // F1 is a shortcut of each window, see `setup_actions`.
-        if keys != toolbar::HELP_KEY {
-            app.set_accels_for_action(action, &[keys]);
-        }
-    }
+    // The defaults; settings.toml may change them (apply_settings).
+    toolbar::apply_shortcuts(app, &BTreeMap::new());
 }
 
 /// The tools for what is selected in the tree.
@@ -1283,6 +1279,10 @@ impl MainWindow {
                     Settings::default()
                 }
             };
+            if let Some(problem) = toolbar::shortcut_problems(&settings.shortcuts).first() {
+                let text = gettext("Not used: {problem}");
+                this.show_message(&text.replace("{problem}", &printable(problem)));
+            }
             // What the user changed meanwhile takes precedence over the file.
             let early = this.early_changes.take().unwrap_or_default();
             for change in &early {
@@ -1346,6 +1346,9 @@ impl MainWindow {
             .root
             .set_visible(settings.show_rail && !self.rdp_fullscreen.get());
         self.quick_bar.set_visible(settings.show_quick_connect);
+        if let Some(app) = self.window.application() {
+            toolbar::apply_shortcuts(&app, &settings.shortcuts);
+        }
         self.window
             .change_action_state("show-rail", &settings.show_rail.to_variant());
         let quick = settings.show_quick_connect.to_variant();
@@ -10188,6 +10191,54 @@ mod tests {
         let shift = gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK;
         let found = keys.emit_by_name::<bool>("key-pressed", &[&gtk::gdk::Key::F, &0_u32, &shift]);
         assert!(!found);
+        window.window.close();
+    }
+
+    /// Run with: scripts/ui-test.sh. The keys of the shortcuts come from
+    /// [shortcuts] in settings.toml where they can be used (GitHub issues
+    /// 20 and 24); the rest are reported.
+    #[test]
+    #[ignore = "needs a display"]
+    fn shortcuts_can_be_changed_in_the_settings() {
+        let window = rdp_window();
+        settle(300);
+        let app = window.window.application().expect("app");
+        // GTK writes the modifiers in an order of its own: compared parsed.
+        let parsed = |keys: &str| gtk::accelerator_parse(keys).expect("keys");
+        let keys = |action: &str| -> Vec<(gtk::gdk::Key, gtk::gdk::ModifierType)> {
+            app.accels_for_action(action)
+                .iter()
+                .map(|keys| parsed(keys))
+                .collect()
+        };
+        let is = |action: &str, expected: &str| keys(action) == [parsed(expected)];
+        assert!(is("win.new-tab", "<Ctrl><Shift>t"));
+        assert!(is("win.split::horizontal", "<Ctrl><Shift>e"));
+        assert!(is("win.split::vertical", "<Ctrl><Shift>d"));
+        let dir = glib::user_config_dir().join("lotse");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("settings.toml"),
+            "[shortcuts]\nnew-tab = \"<Ctrl>t\"\nsplit-vertical = \"\"\nfind = \"<Ctrl>nonsense\"\nnope = \"<Ctrl>x\"\n",
+        )
+        .expect("settings");
+        window.load_settings();
+        wait_until("keys", || is("win.new-tab", "<Ctrl>t"));
+        assert!(keys("win.split::vertical").is_empty());
+        assert!(is("win.find", "<Ctrl><Shift>f"));
+        assert!(is("win.split::horizontal", "<Ctrl><Shift>e"));
+        wait_until("message", || {
+            window
+                .messages
+                .borrow()
+                .iter()
+                .any(|t| t.contains("nonsense") || t.contains("nope"))
+        });
+        // Back to the defaults once the table is gone.
+        std::fs::write(dir.join("settings.toml"), "").expect("settings");
+        window.load_settings();
+        wait_until("defaults", || is("win.new-tab", "<Ctrl><Shift>t"));
+        assert!(is("win.split::vertical", "<Ctrl><Shift>d"));
         window.window.close();
     }
 

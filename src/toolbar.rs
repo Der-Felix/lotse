@@ -4,6 +4,8 @@
 //! above the text) or compact (beside it). See DESIGN.md, "Layout".
 
 use adw::prelude::*;
+use std::collections::BTreeMap;
+
 use gtk::gio;
 
 use crate::i18n::gettext;
@@ -69,7 +71,73 @@ pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
             "<Ctrl><Shift>r",
             gettext("Read sessions and settings again"),
         ),
+        // GitHub issue 24.
+        (
+            "win.split::horizontal",
+            "<Ctrl><Shift>e",
+            gettext("Split side by side"),
+        ),
+        (
+            "win.split::vertical",
+            "<Ctrl><Shift>d",
+            gettext("Split one above the other"),
+        ),
     ]
+}
+
+/// The name of a shortcut in [shortcuts] of settings.toml: its action
+/// without "win.", and "split-horizontal" for "win.split::horizontal".
+pub fn shortcut_name(action: &str) -> String {
+    action.trim_start_matches("win.").replace("::", "-")
+}
+
+/// Whether the keys of [shortcuts] can be used: "" or a combination that
+/// GTK reads, such as "<Ctrl>t".
+fn usable_keys(keys: &str) -> bool {
+    keys.is_empty() || gtk::accelerator_parse(keys).is_some()
+}
+
+/// What in [shortcuts] of settings.toml cannot be used: a name that is no
+/// shortcut, or keys GTK cannot read. F1 is no shortcut of the application
+/// and cannot be changed.
+pub fn shortcut_problems(own: &BTreeMap<String, String>) -> Vec<String> {
+    let names: Vec<String> = shortcuts()
+        .iter()
+        .filter(|(_, keys, _)| *keys != HELP_KEY)
+        .map(|(action, _, _)| shortcut_name(action))
+        .collect();
+    let mut problems = Vec::new();
+    for (name, keys) in own {
+        if !names.contains(name) {
+            let text = gettext("\"{name}\" in [shortcuts] is no shortcut of Lotse");
+            problems.push(text.replace("{name}", name));
+        } else if !usable_keys(keys) {
+            let text = gettext(
+                "\"{keys}\" for \"{name}\" in [shortcuts] are no keys, such as \"<Ctrl>t\"",
+            );
+            problems.push(text.replace("{keys}", keys).replace("{name}", name));
+        }
+    }
+    problems
+}
+
+/// Sets the keys of the shortcuts of the application: those of [shortcuts]
+/// in settings.toml where they can be used, else the defaults (GitHub issue
+/// 20). Keys without Shift are taken before a terminal or RDP sees them.
+pub fn apply_shortcuts(app: &impl IsA<gtk::Application>, own: &BTreeMap<String, String>) {
+    for (action, default, _) in shortcuts() {
+        // F1 is a shortcut of each window, see `MainWindow::setup_actions`.
+        if default == HELP_KEY {
+            continue;
+        }
+        let keys = own
+            .get(&shortcut_name(action))
+            .map(String::as_str)
+            .filter(|keys| usable_keys(keys))
+            .unwrap_or(default);
+        let keys: &[&str] = if keys.is_empty() { &[] } else { &[keys] };
+        app.set_accels_for_action(action, keys);
+    }
 }
 
 /// One button: its content, which turns with the size.
@@ -492,10 +560,19 @@ pub fn shortcuts_dialog() -> adw::Dialog {
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .build();
-    for (_, keys, text) in shortcuts() {
-        let shown = gtk::accelerator_parse(keys)
-            .map(|(key, mods)| gtk::accelerator_get_label(key, mods).to_string())
-            .unwrap_or_else(|| keys.to_owned());
+    // The keys in use, which settings.toml may have changed.
+    let app = gio::Application::default().and_downcast::<gtk::Application>();
+    for (action, keys, text) in shortcuts() {
+        let keys = match &app {
+            Some(app) if keys != HELP_KEY => app.accels_for_action(action).first().cloned(),
+            _ => Some(keys.into()),
+        };
+        let shown = match keys {
+            Some(keys) => gtk::accelerator_parse(&keys)
+                .map(|(key, mods)| gtk::accelerator_get_label(key, mods).to_string())
+                .unwrap_or_else(|| keys.to_string()),
+            None => gettext("None"),
+        };
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         line.set_margin_start(12);
         line.set_margin_end(12);
@@ -527,7 +604,7 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     content.set_margin_start(18);
     content.set_margin_end(18);
     let intro = crate::help::intro(&gettext(
-        "The keys of the window, all with Ctrl+Shift but F1. In a terminal, RDP or VNC tab, F1 goes to the program there.",
+        "The keys of the window, all with Ctrl+Shift but F1, so that Ctrl and a key stay with the program in a tab; [shortcuts] in settings.toml can change them. In a terminal, RDP or VNC tab, F1 goes to the program there.",
     ));
     intro.set_margin_bottom(12);
     content.append(&intro);
