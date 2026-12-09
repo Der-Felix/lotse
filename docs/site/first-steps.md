@@ -75,6 +75,8 @@ in the colors of the icon theme and can get one of these symbols too
 ("Tools", "Symbol of the Selected Folder…"). The symbols are Lotse's own
 drawings; an overview is in [the overview of the symbols](https://github.com/Der-Felix/lotse/blob/main/docs/design/icons-sheet.png). A double click or
 Enter opens the host in a new tab. The filter matches names and host names.
+Ctrl+F goes to it while the keyboard is not in a tab, and letters typed in
+the tree go into it.
 
 The tree is read when the window opens. "Refresh" in Settings or
 Ctrl+Shift+R reads the files again. Problems in the files are shown as one

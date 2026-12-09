@@ -10,6 +10,11 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- Ctrl+F goes to the filter of the session tree while the keyboard is not
+  in a tab; in a terminal, RDP or VNC tab the key stays with the program
+  there. Letters typed in the tree go into the filter (issue #16).
+
 ### Fixed
 - The key Delete on several selected folders deleted only the first; it
   now asks once and deletes all of them, also together with selected

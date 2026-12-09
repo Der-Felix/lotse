@@ -2,8 +2,8 @@
 
 # Keyboard shortcuts
 
-All shortcuts but F1 use Ctrl+Shift, so that the other keys stay with the
-programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
+All shortcuts but F1 and Ctrl+F use Ctrl+Shift, so that the other keys
+stay with the programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
 window in the program; the keys of the tab strip and of the terminal below
 are only here.
 
@@ -14,6 +14,7 @@ are only here.
 | Ctrl+Shift+W | Close the tab |
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste in a terminal tab |
 | Ctrl+Shift+F | Find in the output of a terminal tab |
+| Ctrl+F | Filter the session tree, while the keyboard is not in a tab (in a terminal, RDP or VNC tab the key goes to the program there) |
 | Ctrl+Shift+Page Down / Page Up | Next / previous tab |
 | Ctrl+Shift+L | Go to the quick connect entry |
 | Ctrl+Shift+O | Go to the other pane of the split view |
@@ -43,6 +44,7 @@ In the session tree:
 | Delete | Delete the selected sessions and folders (after a question) |
 | Ctrl+A | Select all sessions and folders |
 | Menu, Shift+F10 | Open the menu of the selection |
+| Letters | Type into the filter above the tree |
 
 There is no shortcut for the tab Sftp, the tunnel dialog or the "New session"
 dialog.

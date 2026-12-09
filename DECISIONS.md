@@ -5095,3 +5095,25 @@ of one number.
       header bar and ended at the lower edge: 12 pixels above and below.
     - Not seen on a real Windows screen; the reporter's screenshots show
       both.
+
+## Ctrl+F for the session tree (2026-12-09)
+
+364. **Ctrl+F filters the tree, but only outside the tabs.** GitHub issue 16.
+    - The reporter asked for Ctrl+F to go to the filter. In a terminal, RDP
+      or VNC tab Ctrl+F belongs to the remote side (bash, less, vim, the
+      search of Windows), which is why Lotse's own shortcuts use
+      Ctrl+Shift. Asked, the reporter chose Ctrl+F only while the keyboard
+      is outside a tab, and typing into the tree.
+    - A key controller of the window in the bubble phase, as F1: a tab
+      that takes the key keeps it. It acts only when the focus is not in
+      `views` (tabs and split panes) or the start page is shown
+      (`keyboard_in_tab`), and then shows the sidebar and the tree and
+      puts the keyboard on the filter with its text selected. Ctrl+Shift+F
+      stays the search in the terminal. No application accelerator: GTK
+      would take that before the terminal.
+    - Typing: `SearchEntry::set_key_capture_widget` with the list. The
+      keys of the tree (arrows, Enter, Delete, the menu) stay its own.
+    - Tests: a window test presses Ctrl+F in the terminal (nothing), in the
+      quick-connect field and with the tree behind the tools and the
+      sidebar hidden (the filter). The key capture itself is only checked
+      to be set: GTK gives a test no way to type real letters.
