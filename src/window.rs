@@ -265,6 +265,21 @@ impl Session {
     fn files_log_in(&self) -> bool {
         self.kind == Kind::Sftp && platform::ssh().sharing().is_err()
     }
+
+    /// The command as its process is started; `command` keeps the plain one,
+    /// which the files read (`files_start`). The ssh of an SFTP tab (-N)
+    /// leaves once the connection stands. The connection it forks leaves
+    /// the terminal's session only a moment later, and the hangup that the
+    /// leaving ssh sends to its group used to end it now and then: it is
+    /// ignored (`keep_on_hangup`). Closing the tab ends the group with
+    /// SIGTERM all the same.
+    fn to_start(&self, command: Command) -> Command {
+        if self.kind == Kind::Sftp {
+            platform::ssh().keep_on_hangup(command)
+        } else {
+            command
+        }
+    }
 }
 
 /// How the files of an SSH or SFTP tab connect: through its shared
@@ -1823,7 +1838,7 @@ impl MainWindow {
         if let Some(id) = session.master {
             ssh_masters::resumed(id);
         }
-        let (term, command) = (term.clone(), command.clone());
+        let (term, command) = (term.clone(), session.to_start(command.clone()));
         let (weak, session) = (Rc::downgrade(self), Rc::downgrade(session));
         glib::spawn_future_local(async move {
             // A connection that is about to end would take this one with it.
@@ -3554,7 +3569,10 @@ impl MainWindow {
                 .upgrade()
                 .is_some_and(|tabs| (0..tabs.n_pages()).any(|i| tabs.nth_page(i) == page));
             // The command as it stands now: see `Session::command`.
-            let command = owner.upgrade().and_then(|s| s.command.borrow().clone());
+            let command = owner.upgrade().and_then(|s| {
+                let command = s.command.borrow().clone();
+                command.map(|c| s.to_start(c))
+            });
             let (true, Some(command)) = (open, command) else {
                 return;
             };
