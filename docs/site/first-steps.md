@@ -210,6 +210,9 @@ for a local shell; a title set by the shell appears only as a tooltip.
 A local tab closes when its shell ends. SSH and RDP tabs stay open after the
 end and show why, so that the last output or the error can be read. Both then
 offer "Connect again", which starts the session again in the same tab.
+"Close Tabs When Their Session Ends" in the settings menu closes them instead
+after a regular end, such as `exit` or logging off; after an error, a lost
+connection or a failed start they stay.
 
 A terminal tab whose output changes while another tab is shown has its title
 in bold and in the accent color until it is selected.

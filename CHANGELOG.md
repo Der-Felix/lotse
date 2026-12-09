@@ -29,6 +29,10 @@ published; none of them was uploaded.
   in its band goes back to one tab at a time (issue #25).
 - The MultiExec dialog has the "?" of the help at the top right, as the
   other dialogs with a header do (issue #23).
+- "Close Tabs When Their Session Ends" in the settings menu
+  (`close-ended-tabs` in settings.toml, off by default) closes SSH, telnet,
+  serial and RDP tabs after a regular end; after an error, a lost
+  connection or a failed start the tab stays with what it says (issue #29).
 
 ### Changed
 - MultiExec is marked more quietly: a plain band above the tabs with an

@@ -113,6 +113,12 @@ purpose, because they could make it log secrets.
                                # above the session tree; false: hidden,
                                # Ctrl+Shift+L goes to that of the start
                                # page
+    close-ended-tabs = false   # false (default): SSH, telnet, serial and
+                               # RDP tabs stay after their session ends;
+                               # true: they close after a regular end
+                               # (ssh: any exit but 255; telnet, serial:
+                               # 0; RDP: ended without an error). Written
+                               # once it was turned on
 
     [shortcuts]                # other keys for shortcuts of the window,
     new-tab = "<Ctrl>t"        # by name (see the page on keyboard

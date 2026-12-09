@@ -5280,3 +5280,31 @@ of one number.
     - Tests: the headings test scrolls a short window to the end, shows the
       tree again and finds it there, and a filter at the top. Without the
       repeated setting the list was at 0 in that test.
+
+## Tabs that close at the end (2026-12-09)
+
+372. **A switch closes tabs after a regular end; off by default.** GitHub
+    issue 29 (SSH stays with a banner, RDP shows "Session ended"; the
+    reporter wants an option to close the tab). Chosen by the user on
+    2026-12-09: a switch, off by default; the views of the end stay as
+    they are.
+    - `close-ended-tabs` in settings.toml and "Close Tabs When Their Session
+      Ends" in the settings menu, beside the other switches of the tabs;
+      written once it was turned on, like the other switches.
+    - Only a regular end closes, so that no error is hidden: ssh exits with
+      255 for its own errors and a lost connection, else with the shell's
+      status of the last command, so every other code is a logout. Telnet
+      and serial close with 0 only. Without an exit code (a signal, a tab
+      that was ended) nothing closes. RDP closes when the desktop was
+      reached and the worker ended without an error or a fault ("The
+      connection has ended."). Not SFTP: its ssh ends by plan once the
+      connection stands. Not VNC: its end is not told apart yet.
+    - For that `Terminal::connect_ended` passes the exit code: VTE's wait
+      status through `ExitStatus::from_raw`, on Windows `GetExitCodeProcess`
+      on the handle that the terminal holds.
+    - Tests: settings round trip and the message for a value that is not
+      true or false; the rule by kind and code; the terminal window test
+      turns the switch on, ends SSH tabs with 0 and 1 (closed) and 255
+      (stays), and off again (stays).
+    - Not tested: the RDP end, which needs the RDP test server, and the
+      Windows exit code, which only the CI builds.
