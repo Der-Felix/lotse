@@ -23,6 +23,11 @@ jobs:
     timeout-minutes: 90
     container:
       image: debian:trixie
+      # PID 1 of the container is otherwise `tail -f /dev/null`, which reaps
+      # no orphans: a ssh master that ended stays as a zombie, and the tests
+      # that wait for its end time out. With --init, docker-init reaps them,
+      # as systemd does on a desktop.
+      options: --init
     steps:
       # Rust 1.85 is the rustc of trixie; no rustup here.
       - name: Install packages
