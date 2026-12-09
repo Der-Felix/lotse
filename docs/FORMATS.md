@@ -105,6 +105,14 @@ purpose, because they could make it log secrets.
                                # is, and every ssh of Lotse reads
                                # ~/.config/lotse/ssh_config (ssh -F).
                                # Named like edit_ssh_config
+    show-rail = true           # true (default): the vertical tabs
+                               # Sessions, Tools and Sftp at the left;
+                               # false: hidden, the sidebar follows the
+                               # tab ("Sidebar follows the tab")
+    show-quick-connect = true  # true (default): the quick-connect field
+                               # above the session tree; false: hidden,
+                               # Ctrl+Shift+L goes to that of the start
+                               # page
 
 A value that is not understood counts as its default and is reported with its
 line.

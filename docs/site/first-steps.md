@@ -30,7 +30,9 @@ text: **Session** (the dialog for a new session), **Tools**, **View**,
 **Help** (this documentation with F1, keyboard shortcuts, about Lotse).
 Split and MultiExec stay pressed while two tabs are shown or while input
 goes to several terminals; pressed again, they end it. "View" sets the
-sidebar, the size of the toolbar (large symbols above the text, or compact
+sidebar, whether its vertical tabs and the quick-connect field are shown
+(`show-rail` and `show-quick-connect` in settings.toml), the size of the
+toolbar (large symbols above the text, or compact
 beside it; `toolbar` in settings.toml), how the view is split and the color
 scheme.
 
@@ -135,7 +137,8 @@ by its `name`). `rdp:NAME` always means the profile.
 ### Quick connect
 
 The entry above the session tree (Ctrl+Shift+L, which opens the sidebar and
-its view Sessions if needed) accepts:
+its view Sessions if needed; while "Quick Connect Field" in "View" is off,
+the field of the start page) accepts:
 
 - `host`, `user@host`, `user@host:port`, also with `ssh://` in front. An IPv6
   address with a port needs brackets: `[2001:db8::1]:2222`. `host` may be an

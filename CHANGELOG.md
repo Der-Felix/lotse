@@ -17,6 +17,9 @@ published; none of them was uploaded.
 - Deleting a folder can delete the sessions in it as well, with a box in
   the question that is off at first. Hosts of `~/.ssh/config` still only
   move one folder up (issue #17).
+- "View" can hide the vertical tabs of the sidebar and the quick-connect
+  field (`show-rail`, `show-quick-connect` in settings.toml); both are shown
+  by default (issues #19, #21).
 
 ### Fixed
 - The key Delete on several selected folders deleted only the first; it

@@ -5139,3 +5139,23 @@ of one number.
       test deletes a folder with a session of its own and a host of
       ~/.ssh/config with the box ticked: the session and its file are gone,
       the host stays and ~/.ssh/config is unchanged.
+
+## Hiding the rail and the quick-connect field (2026-12-09)
+
+366. **The rail and the quick-connect field can be hidden; shown by default.**
+    GitHub issues 19 and 21; chosen by the user on 2026-12-09.
+    - The layout of CLAUDE.md stays the default. Two settings,
+      `show-rail` and `show-quick-connect` (true unless set), with an
+      entry each under "Sidebar" in "View". They are written to
+      settings.toml only once they were false, as other newer keys.
+    - Without the rail the sessions, tools and files of an SSH tab are
+      still reached: Ctrl+Shift+B and "View" show the sidebar, the
+      setting "Sidebar follows the tab" shows the files, Ctrl+Shift+L and
+      Ctrl+F the sessions. The rail is part of what fullscreen of an RDP tab
+      hides; leaving fullscreen shows it again only if it is not hidden.
+    - Without the field Ctrl+Shift+L goes to the quick-connect field of
+      the start page, which the reporter pointed to.
+    - Tests: settings round trip and the message for a value that is not
+      true or false; the window test hides and shows both through the
+      actions, checks the stored settings and Ctrl+Shift+L; the RDP test
+      with fullscreen still passes.
