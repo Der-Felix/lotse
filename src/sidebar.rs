@@ -201,6 +201,9 @@ struct Inner {
     save_again: Cell<bool>,
     /// While folders are closed again that a folder opened with it.
     restoring: Cell<bool>,
+    /// The filter of the rows shown last: with the same one, a new model
+    /// keeps the place the list was scrolled to (GitHub issue 31).
+    shown_filter: RefCell<Option<String>>,
     expand_all: gtk::Button,
     collapse_all: gtk::Button,
     on_loaded: RefCell<Option<LoadedHandler>>,
@@ -328,6 +331,7 @@ impl SessionList {
             saving: Cell::new(false),
             save_again: Cell::new(false),
             restoring: Cell::new(false),
+            shown_filter: RefCell::default(),
             expand_all,
             collapse_all,
             on_loaded: RefCell::default(),
@@ -1296,8 +1300,15 @@ impl Inner {
                 selection.unselect_item(position);
             }
         });
+        // A new model starts at the top: after saving a session the list
+        // stays where it was (GitHub issue 31), with another filter not.
+        let same = self.shown_filter.replace(Some(filter.clone())).as_ref() == Some(&*filter);
+        let scrolled = self.list.vadjustment().map(|a| a.value());
         self.list.set_model(Some(&selection));
         self.stack.set_visible_child_name("list");
+        if let Some(value) = scrolled.filter(|value| same && *value > 0.0) {
+            self.keep_scrolled(value);
+        }
         // From now on each folder that the user opens or closes is kept.
         let weak = Rc::downgrade(self);
         model.connect_items_changed(move |model, position, _, added| {
@@ -1308,6 +1319,34 @@ impl Inner {
             inner.restore_folds(model, position, added);
             if inner.remember_collapsed() {
                 inner.save_folds();
+            }
+        });
+    }
+
+    /// Scrolls the list back to `value`. GTK puts a list with a new model
+    /// back to the top as it lays it out, and learns the height of the rows
+    /// only as they are shown: for a moment each change goes back there.
+    /// The user's own scrolling changes the value, not the size, and stays.
+    fn keep_scrolled(&self, value: f64) {
+        let Some(adjustment) = self.list.vadjustment() else {
+            return;
+        };
+        let reach = move |adjustment: &gtk::Adjustment| {
+            let most = (adjustment.upper() - adjustment.page_size()).max(0.0);
+            adjustment.set_value(value.min(most));
+        };
+        reach(&adjustment);
+        let changed = adjustment.connect_changed(reach);
+        let weak = adjustment.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(adjustment) = weak.upgrade() {
+                reach(&adjustment);
+            }
+        });
+        let weak = adjustment.downgrade();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            if let Some(adjustment) = weak.upgrade() {
+                adjustment.disconnect(changed);
             }
         });
     }
@@ -1964,6 +2003,27 @@ mod tests {
         let (x, y) = row_at("[Favorites]");
         click(gtk::gdk::BUTTON_PRIMARY, x, y);
         assert_eq!(focused(), "web1");
+
+        // Shown again, as after saving a session, the list stays where it
+        // was scrolled to (GitHub issue 31); a new filter starts at the top.
+        window.set_default_size(300, 160);
+        settle();
+        let adjustment = list.0.list.vadjustment().expect("adjustment");
+        assert!(adjustment.upper() > adjustment.page_size() + 40.0);
+        let end = adjustment.upper() - adjustment.page_size();
+        adjustment.set_value(end);
+        settle();
+        list.0.show(sessions::load(&home, &home.join(".config")));
+        settle();
+        assert!(
+            (adjustment.value() - end).abs() < 1.0,
+            "{} of {end}",
+            adjustment.value()
+        );
+        list.0.filter.replace("d".to_owned());
+        list.0.refresh();
+        settle();
+        assert!(adjustment.value() < 1.0);
         window.close();
     }
 
