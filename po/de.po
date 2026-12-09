@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.5.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-09 16:53+0100\n"
+"POT-Creation-Date: 2026-12-10 00:46+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix\n"
 "Language-Team: German\n"
@@ -599,7 +599,7 @@ msgstr "der Dateiname ist nicht verwendbar"
 
 #. Translators: a size with one decimal, such as "2.2 K"; only the
 #. separator between {whole} and {tenth} changes.
-#: core/src/remote.rs:256
+#: core/src/remote.rs:282
 msgid "{whole}.{tenth} {unit}"
 msgstr "{whole},{tenth} {unit}"
 
@@ -1126,10 +1126,10 @@ msgstr "Antwort"
 #: src/askpass.rs:824 src/export_dialog.rs:230 src/ftp_tab.rs:198
 #: src/helpers.rs:539 src/import_dialog.rs:274 src/multi_exec.rs:149
 #: src/new_session.rs:482 src/new_session.rs:1385 src/new_session.rs:2236
-#: src/new_session.rs:2295 src/rdp/dialogs.rs:82 src/rdp/dialogs.rs:174
-#: src/tree_actions.rs:140 src/tree_actions.rs:765 src/tunnel_dialog.rs:391
-#: src/tunnel_editor.rs:292 src/window.rs:1885 src/window.rs:2676
-#: src/window.rs:2947
+#: src/new_session.rs:2295 src/opened.rs:501 src/rdp/dialogs.rs:82
+#: src/rdp/dialogs.rs:174 src/tree_actions.rs:140 src/tree_actions.rs:765
+#: src/tunnel_dialog.rs:391 src/tunnel_editor.rs:292 src/window.rs:1885
+#: src/window.rs:2676 src/window.rs:2947
 msgid "_Cancel"
 msgstr "_Abbrechen"
 
@@ -1176,9 +1176,9 @@ msgstr "Gestoppt."
 #: src/carriers.rs:438 src/carriers.rs:462 src/carriers.rs:469
 #: src/carriers.rs:486 src/carriers.rs:572 src/carriers.rs:677
 #: src/export_dialog.rs:457 src/import_dialog.rs:504 src/new_session.rs:2257
-#: src/opened.rs:216 src/opened.rs:222 src/rdp/tab.rs:1148 src/rdp/tab.rs:1206
-#: src/window.rs:1985 src/window.rs:2313 src/window.rs:2700 src/window.rs:2779
-#: src/window.rs:3253 src/window.rs:4168
+#: src/opened.rs:219 src/opened.rs:225 src/opened.rs:519 src/rdp/tab.rs:1148
+#: src/rdp/tab.rs:1206 src/window.rs:1985 src/window.rs:2313 src/window.rs:2700
+#: src/window.rs:2779 src/window.rs:3253 src/window.rs:4168
 msgid "internal error"
 msgstr "interner Fehler"
 
@@ -2503,22 +2503,22 @@ msgstr "Nur in _Lotse"
 msgid "_Add Line"
 msgstr "Zeile _hinzufügen"
 
-#: src/opened.rs:274
+#: src/opened.rs:285 src/opened.rs:523
 msgid "The file could not be opened: {reason}"
 msgstr "Die Datei konnte nicht geöffnet werden: {reason}"
 
-#: src/opened.rs:356
+#: src/opened.rs:367
 msgid "Upload the changed file?"
 msgstr "Geänderte Datei hochladen?"
 
-#: src/opened.rs:358
+#: src/opened.rs:369
 msgid ""
 "“{name}” was changed on this computer. Write it back to {folder} on {server}?"
 msgstr ""
 "„{name}“ wurde auf diesem Computer geändert. Zurück nach {folder} auf "
 "{server} schreiben?"
 
-#: src/opened.rs:366
+#: src/opened.rs:377
 msgid ""
 "The file on the server has changed since it was opened; writing back "
 "replaces that change."
@@ -2526,13 +2526,33 @@ msgstr ""
 "Die Datei auf dem Server hat sich seit dem Öffnen geändert; das "
 "Zurückschreiben ersetzt diese Änderung."
 
-#: src/opened.rs:372
+#: src/opened.rs:383
 msgid "Not Now"
 msgstr "Jetzt nicht"
 
-#: src/opened.rs:373 src/transfer_panel.rs:272 src/transfer_panel.rs:544
+#: src/opened.rs:384 src/transfer_panel.rs:272 src/transfer_panel.rs:544
 msgid "Upload"
 msgstr "Hochladen"
+
+#: src/opened.rs:495
+msgid "Open “{name}”?"
+msgstr "„{name}“ öffnen?"
+
+#: src/opened.rs:497
+msgid ""
+"Windows would run a file of this type with its program. Lotse can open it as "
+"text in Notepad, or show it in its folder."
+msgstr ""
+"Windows würde eine Datei dieser Art mit ihrem Programm ausführen. Lotse kann "
+"sie als Text im Editor öffnen oder in ihrem Ordner zeigen."
+
+#: src/opened.rs:502
+msgid "Show in _Folder"
+msgstr "Im _Ordner zeigen"
+
+#: src/opened.rs:503
+msgid "Open as _Text"
+msgstr "Als _Text öffnen"
 
 #: src/platform/linux/line.rs:133 src/platform/windows/line.rs:330
 msgid "The port is invalid."
@@ -2613,6 +2633,10 @@ msgid ""
 msgstr ""
 "OpenSSH für Windows kann Verbindungen nicht teilen; jede meldet sich selbst "
 "an"
+
+#: src/platform/windows/terminal.rs:388
+msgid "{program} was not found"
+msgstr "{program} wurde nicht gefunden"
 
 #: src/rail.rs:110 src/rail.rs:138
 msgid "Hide sidebar"
