@@ -5426,3 +5426,61 @@ of one number.
     - The workflows of Gitea are not changed: whether their runner starts
       the container the same way is not known here.
     - Not checked: the run on GitHub itself, which needs a push.
+
+## Opening files of a server on Windows, ssh by its path, names of devices (2026-12-10)
+
+378. **On Windows a double click opens only documents of a fixed list with
+    their program; any other type is asked for, and opened as text in
+    Notepad or shown in its folder. The terminal starts its program by its
+    full path. Names that Windows takes as devices are refused.** Found by
+    the code review of 2026-12-09.
+    - Opening (decision 279): `may_run` asks GIO with MIME names, but on
+      Windows GIO knows a type only by its extension (".js"). Checked with
+      the GLib of MSYS2: none of the names matched, and only `.exe` and
+      `.bat` counted as executable. So `.js`, `.cmd`, `.vbs`, `.hta`,
+      `.wsf`, `.scr`, `.lnk`, `.msi`, `.reg`, `.jar`, `.ps1` and `.py` went
+      to their program without a question, and a double click on
+      `deploy.cmd` of a server ran it here (checked: a `.bat` given to the
+      file launcher of GTK without `always_ask` ran). With `always_ask`
+      the launcher of GTK does nothing at all on Windows (no dialog, the
+      call does not end), so `.exe` and `.bat` did not open either.
+    - The dialog "Open with" of Windows (`SHOpenWithDialog`) was tried and
+      dropped: on Windows Server 2025 it starts OpenWith.exe, which shows
+      no window, and the call does not end. Whether it works on Windows 10
+      and 11 could not be checked here; Lotse should not depend on it.
+    - Now on Windows: extensions of documents (text, logs, Markdown, CSV,
+      JSON, YAML, TOML, INI and config files, diffs, PDF, pictures, sound,
+      video) open with their program as before. Every other type, also
+      without an extension, gets a question of Lotse: "Open as Text"
+      (Notepad of System32, by its path) or "Show in Folder" (Explorer
+      with the file selected), or Cancel. Neither runs the file; changes
+      made in Notepad are written back as before. HTML and XML are not on
+      the list: Office opens some XML, and an editor suits both.
+    - Terminal on Windows: a bare name such as `ssh` went to
+      `CreateProcessW` as it was, which looks in the folder of Lotse and in
+      its current folder before `PATH`; an `ssh.exe` put there would have
+      got the passwords typed into it. The program is now looked up in the
+      absolute folders of `PATH` only and started by its full path; not
+      found is an error with its name. The other programs (`ssh -G`,
+      SFTP, tunnels) are started by `std::process::Command`, which does not
+      look in the current folder.
+    - Downloads and opened files on Windows (`remote::local_name`): names
+      of devices (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`
+      with the superscript digits, `CONIN$`, `CONOUT$`, each with any
+      extension), names with a dot or space at the end, and the characters
+      `< > " | ? *` are refused like `\` and `:` before. A server's `NUL`
+      would have been written to the null device and called done.
+    - Reach: a file opens by double click only in the file browser of the
+      sidebar (in a files tab a double click copies it to the other side).
+      On Windows the sidebar does not offer that browser yet: it appears
+      once the connection of the tab stands, which Lotse learns from the
+      ssh master, and Windows has none (decision 317). So in 1.5.2 the
+      wrong opening could not be reached on Windows; this change makes it
+      safe before the browser of the sidebar comes there.
+    - Checked on Windows: clippy, all unit tests, new tests for the list of
+      documents, the lookup in `PATH` and the names; in the running program
+      an SSH tab starts ssh found in `PATH`, and an SFTP tab lists and
+      copies. On Linux: clippy, all unit tests, the check for wasm32. Not
+      checked: the question of Lotse itself in the running program, for the
+      reason above.
+

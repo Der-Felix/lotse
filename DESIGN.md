@@ -173,7 +173,10 @@ MobaXterm.
   the desktop, never run, also where it is executable on the server; for a
   type that a program might run (programs, installers, packages, shell
   scripts, launchers), the desktop asks for the program; other text opens
-  in its editor. When the local
+  in its editor. On Windows only documents of a fixed list (text, PDF,
+  pictures, sound, video) open with their program; for every other type
+  Lotse asks and opens the file as text in Notepad or shows it in its
+  folder, never with its program (decision 378). When the local
   program changes the file, Lotse asks whether to write it back to the
   server (and says so if the file changed on the server meanwhile);
   nothing is uploaded without that yes. The upload replaces the file

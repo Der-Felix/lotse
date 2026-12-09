@@ -10,6 +10,20 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Security
+- Windows: opening a file of a server by double click no longer gives
+  scripts such as `.cmd`, `.js` or `.vbs` to their program, which would
+  run them. Only documents (text, PDF, pictures, sound and video) open
+  with their program; for any other type Lotse asks, and opens the file as
+  text in Notepad or shows it in its folder. The file browser of the
+  sidebar, where a double click opens a file, is not offered on Windows
+  yet, so this could not happen in 1.5.2.
+- Windows: the terminal starts `ssh` by its full path from `PATH`, never
+  from the folder of Lotse or its current folder.
+- Windows: files of a server whose names Windows takes as a device (`NUL`,
+  `COM1`, `aux.txt`, …) or would change (a dot or space at the end) are not
+  downloaded or opened.
+
 ### Fixed
 - The CI on GitHub installs every package that the tests need
   (`python3-pyftpdlib`, `socat`, TigerVNC, `fonts-noto-core`, `iputils-ping`
