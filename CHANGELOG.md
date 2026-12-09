@@ -16,6 +16,9 @@ published; none of them was uploaded.
   `de_DE.UTF-8`); without them it failed since 1.4.0. A test of the core no
   longer fails on macOS, whose file system refuses a file name that is not
   UTF-8.
+- The check whether the local port of a tunnel is free waits a little
+  longer for a process that is just starting and holds the port for a
+  moment, instead of saying "in use already" on a busy machine.
 
 ## [1.5.2] - 2026-12-09
 

@@ -5358,3 +5358,27 @@ of one number.
       the container may come to light after the FTP test, since none of
       them ran there before.
 
+375. **The port check retries for half a second; a transfer test cuts
+    while requests are surely in flight.** The first run of the CI on
+    GitHub with every test package (0b12eb7) failed in `cargo test`:
+    `two_checks_at_once_do_not_see_each_other` found "Port 21000 is in use
+    already." The runs before had passed that step.
+    - Decision 301 retried a port that no program listens on five times,
+      20 ms apart, because a child of another test holds the socket of a
+      check between fork and exec. On the runner of GitHub that window was
+      longer. `port_problem` now retries for up to 500 ms, still only while
+      no program is found on the port; a port that a program holds is named
+      at once, as before. The cost: a port that is held by something Lotse
+      cannot see (another user) is reported half a second later, in a
+      thread of its own.
+    - Not reproduced here: the unit tests of the app under full CPU load
+      (twice as many busy loops as cores, 16 test threads) passed this test
+      15 of 15 times before the change. The change rests on the message of
+      the runner and on decision 301.
+    - That load run found another test that depends on timing:
+      `dropping_ends_what_is_in_flight` (src/sftp/transfer.rs) failed once
+      in 15 with `sent > landed`: answers came after 50 ms and the cut at
+      120 ms, so a busy machine could cut just when all had landed. Now
+      answers take 400 ms and the cut comes at 100 ms, and the test waits
+      600 ms after the cut for anything that was not given up.
+
