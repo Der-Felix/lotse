@@ -14,6 +14,9 @@ published; none of them was uploaded.
 - Ctrl+F goes to the filter of the session tree while the keyboard is not
   in a tab; in a terminal, RDP or VNC tab the key stays with the program
   there. Letters typed in the tree go into the filter (issue #16).
+- Deleting a folder can delete the sessions in it as well, with a box in
+  the question that is off at first. Hosts of `~/.ssh/config` still only
+  move one folder up (issue #17).
 
 ### Fixed
 - The key Delete on several selected folders deleted only the first; it

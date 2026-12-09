@@ -101,7 +101,9 @@ A click with the right mouse button on a row, or the menu key, opens its menu:
   [editing hosts of ~/.ssh/config](session-types.md#editing-hosts-of-sshconfig));
   moving lists them in `sessions.toml`.
 - On a folder: "New Session Here…", "New Folder…", "Rename Folder…" and
-  "Delete Folder…". Deleting a folder deletes no session: they move one folder
+  "Delete Folder…". Deleting a folder moves its sessions one folder up. A
+  box in the question, off at first, deletes Lotse's own sessions in it as
+  well; hosts of `~/.ssh/config` are never deleted with a folder, they move
   up.
 - On the free area: a new session or folder at the top.
 - "Change Jump Hosts…" on a folder, a selection or the free area (then for

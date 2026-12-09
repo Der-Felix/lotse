@@ -5117,3 +5117,25 @@ of one number.
       quick-connect field and with the tree behind the tools and the
       sidebar hidden (the filter). The key capture itself is only checked
       to be set: GTK gives a test no way to type real letters.
+
+## Deleting a folder with its sessions (2026-12-09)
+
+365. **A box in the question deletes the sessions of a folder as well.**
+    GitHub issue 17; chosen by the user on 2026-12-09.
+    - Until now deleting a folder never deleted a session: they moved one
+      folder up. The question now has a box, off at first, that names
+      Lotse's own sessions in the folder and its folders and deletes them
+      too, with their tunnels; passwords stay in the password store, as
+      for "Delete…" on sessions. The box is there only when the folder
+      holds such sessions, and the Delete key on several folders gets the
+      same box (`Inside` in the request, without the sessions that are
+      selected themselves).
+    - Hosts of ~/.ssh/config are deleted one by one with the question that
+      shows their lines (decision 291): never with a folder. They move one
+      folder up, and the question says how many.
+    - The folder goes first, then the sessions, which are found by their
+      names wherever they moved (as decision 362).
+    - Tests: the tree test checks what the requests carry; the tree menu
+      test deletes a folder with a session of its own and a host of
+      ~/.ssh/config with the box ticked: the session and its file are gone,
+      the host stays and ~/.ssh/config is unchanged.
