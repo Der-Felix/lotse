@@ -19,6 +19,8 @@ compile_error!("Lotse has no platform code for this system yet, see docs/PORTING
 
 #[cfg(windows)]
 pub use windows::CREATE_NO_WINDOW;
+#[cfg(all(windows, not(test)))]
+pub use windows::viewers::{open_as_text, show_in_folder};
 #[cfg(windows)]
 pub use windows::{end_children_with_lotse, parent_process, pipe_client, process_start};
 

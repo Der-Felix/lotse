@@ -5,6 +5,7 @@ pub mod i18n;
 pub mod keyring;
 mod keys;
 pub mod line;
+// Only the program uses them; the tests start no program.
 mod output;
 mod palette;
 pub mod paths;
@@ -14,6 +15,8 @@ mod shm;
 pub mod signals;
 pub mod ssh;
 pub mod terminal;
+#[cfg(not(test))]
+pub mod viewers;
 mod watch;
 
 pub use scancodes::rdp_keycode;

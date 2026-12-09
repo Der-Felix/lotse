@@ -11,6 +11,9 @@
 //! - Every opened file lies in a folder of its own in there, mode 0600 and
 //!   never executable. It is opened with the program of the desktop, never
 //!   run; for a type that could be run the desktop asks for the program.
+//!   On Windows only documents of a fixed list open with their program;
+//!   for every other type Lotse asks, and opens it as text in Notepad or
+//!   shows it in its folder, never with its program (decision 378).
 //! - The folder is watched. When the file changes, the user is asked whether
 //!   to write it back; nothing is uploaded without that yes.
 
@@ -262,6 +265,14 @@ impl Opened {
         }
         #[cfg(not(test))]
         {
+            // GTK does not ask on Windows: with `always_ask` its launcher
+            // does nothing at all, and without it the program of the type
+            // runs the file. Lotse asks itself (decision 378).
+            #[cfg(windows)]
+            if ask {
+                ask_how_to_open(local, anchor.as_ref(), owner);
+                return;
+            }
             let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(local)));
             launcher.set_always_ask(ask);
             let window = anchor
@@ -434,6 +445,7 @@ impl Opened {
 ///   own (such as Wine or javaws) is asked.
 ///
 /// Reads the MIME database and the program settings: not on the main thread.
+#[cfg(not(windows))]
 pub fn may_run(local: &Path) -> bool {
     const RUN: [&str; 21] = [
         "application/x-executable",
@@ -470,6 +482,70 @@ pub fn may_run(local: &Path) -> bool {
     own.is_some() && own != program("text/plain")
 }
 
+/// Windows: asks what to do with a file that its program might run. Lotse
+/// never gives it to that program: Notepad shows it as text, or Explorer
+/// shows it in its folder (decision 378).
+#[cfg(all(windows, not(test)))]
+fn ask_how_to_open(local: &Path, anchor: Option<&gtk::Widget>, owner: Weak<dyn Owner>) {
+    let name = local
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dialog = adw::AlertDialog::new(
+        Some(&gettext("Open “{name}”?").replace("{name}", &name)),
+        Some(&gettext(
+            "Windows would run a file of this type with its program. Lotse can open it as text in Notepad, or show it in its folder.",
+        )),
+    );
+    dialog.add_responses(&[
+        ("cancel", &gettext("_Cancel")),
+        ("folder", &gettext("Show in _Folder")),
+        ("text", &gettext("Open as _Text")),
+    ]);
+    dialog.set_default_response(Some("text"));
+    dialog.set_close_response("cancel");
+    let path = local.to_owned();
+    dialog.connect_response(None, move |_, response| {
+        let open: fn(&Path) -> Result<(), String> = match response {
+            "text" => crate::platform::open_as_text,
+            "folder" => crate::platform::show_in_folder,
+            _ => return,
+        };
+        let (path, owner) = (path.clone(), owner.clone());
+        glib::spawn_future_local(async move {
+            let reason = match gio::spawn_blocking(move || open(&path)).await {
+                Ok(Ok(())) => return,
+                Ok(Err(reason)) => reason,
+                Err(_) => gettext("internal error"),
+            };
+            if let Some(owner) = owner.upgrade() {
+                let text =
+                    gettext("The file could not be opened: {reason}").replace("{reason}", &reason);
+                owner.note(&text);
+            }
+        });
+    });
+    dialog.present(anchor);
+}
+
+/// Whether a file of this name is asked for on Windows: every type but the
+/// documents of this list. There GLib knows only the extension, and the
+/// registry decides which program opens it and whether that one runs it
+/// (.js, .cmd, .hta, .lnk, .msi, …), so nothing is guessed (decision 378).
+#[cfg(windows)]
+pub fn may_run(local: &Path) -> bool {
+    const DOCUMENTS: [&str; 32] = [
+        "txt", "log", "md", "markdown", "csv", "json", "yaml", "yml", "toml", "ini", "conf", "cfg",
+        "diff", "patch", "pdf", "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "ico",
+        "mp3", "wav", "ogg", "flac", "mp4", "mkv", "webm", "mov",
+    ];
+    let extension = local
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    !extension.is_some_and(|extension| DOCUMENTS.contains(&extension.as_str()))
+}
+
 /// Makes a folder and those above it that are missing, each 0700.
 async fn make_private(folder: PathBuf) -> std::io::Result<()> {
     tokio::task::spawn_blocking(move || files::create_private_dirs(&folder))
@@ -489,8 +565,50 @@ async fn stamp_of(path: &Path) -> std::io::Result<Stamp> {
 mod tests {
     use super::*;
 
+    /// On Windows only documents open without the question; the rest, also
+    /// text that a program runs, asks (decision 378).
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_only_documents_open_without_asking() {
+        for name in [
+            "notes.txt",
+            "A.PDF",
+            "d.png",
+            "readme.md",
+            "x.log",
+            "c.conf",
+        ] {
+            assert!(!may_run(Path::new(name)), "{name}");
+        }
+        for name in [
+            "a.js",
+            "a.cmd",
+            "a.bat",
+            "a.exe",
+            "a.vbs",
+            "a.hta",
+            "a.ps1",
+            "a.lnk",
+            "a.msi",
+            "a.scr",
+            "a.wsf",
+            "a.reg",
+            "a.jar",
+            "a.py",
+            "a.html",
+            "a.xml",
+            "a.url",
+            "a.txt.exe",
+            "noextension",
+            ".txt",
+        ] {
+            assert!(may_run(Path::new(name)), "{name}");
+        }
+    }
+
     /// Run with: scripts/ui-test.sh. Text opens in its editor; what a
     /// program might run makes the desktop ask for the program.
+    #[cfg(not(windows))]
     #[test]
     #[ignore = "needs shared-mime-info"]
     fn only_what_might_run_asks_for_the_program() {
