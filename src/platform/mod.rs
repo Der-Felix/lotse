@@ -50,3 +50,9 @@ pub fn passwords() -> &'static dyn Passwords {
 pub fn ssh() -> &'static dyn Launcher {
     &system::ssh::OpenSsh
 }
+
+/// Lotse's own ssh configuration as ssh is given it (`-F`, decision 359);
+/// an error is a note for the user (lotse_core::store::ForSsh).
+pub fn ssh_config_path(path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    system::ssh::config_path(path)
+}

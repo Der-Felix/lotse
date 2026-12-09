@@ -2230,12 +2230,16 @@ pub fn config_question(
 pub const ONLY_IN_LOTSE: &str = "lotse";
 
 /// After "Only in Lotse": stores the choice and hands Lotse's own ssh
-/// configuration to every ssh of Lotse (store::keep_ssh_config).
+/// configuration to every ssh of Lotse (store::keep_ssh_config). A note
+/// about its path is shown by the window when it reads the settings.
 pub async fn keep_ssh_config() -> Result<(), String> {
     let config_dir = paths().config();
-    gio::spawn_blocking(move || store::keep_ssh_config(&config_dir))
-        .await
-        .unwrap_or_else(|_| Err(gettext("internal error")))
+    gio::spawn_blocking(move || {
+        store::keep_ssh_config(&config_dir, crate::platform::ssh_config_path)
+    })
+    .await
+    .unwrap_or_else(|_| Err(gettext("internal error")))
+    .map(|_note| ())
 }
 
 /// Asks before ~/.ssh/config gets the Include line: answered with "add",

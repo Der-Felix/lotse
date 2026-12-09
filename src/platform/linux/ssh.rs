@@ -27,6 +27,12 @@ use crate::i18n::gettext;
 /// while creating the socket, within the 107 usable bytes of sun_path.
 const MAX_DIR_LEN: usize = 107 - 1 - 40 - 17;
 
+/// Lotse's own ssh configuration as ssh is given it: as it is. The
+/// ProxyCommand of jump hosts is built here and quotes it (`outliving`).
+pub fn config_path(path: &Path) -> Result<PathBuf, String> {
+    Ok(path.to_owned())
+}
+
 pub struct OpenSsh;
 
 impl Launcher for OpenSsh {

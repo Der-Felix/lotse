@@ -1173,20 +1173,22 @@ impl MainWindow {
             let loaded = gio::spawn_blocking(move || {
                 let loaded = settings::load(&dir);
                 // Which configuration ssh reads (ssh_config_include).
-                let own = lotse_core::store::apply_own_config(&dir);
+                let own = lotse_core::store::apply_own_config(&dir, platform::ssh_config_path);
                 (loaded, settings::problems(&dir), own)
             });
             let (loaded, problems, own) = match loaded.await {
                 Ok((loaded, problems, own)) => (Ok(loaded), problems, own),
-                Err(_) => (Err(()), Vec::new(), Ok(())),
+                Err(_) => (Err(()), Vec::new(), Ok(None)),
             };
             let Some(this) = this.upgrade() else { return };
             if let Some(problem) = problems.first() {
                 let text = gettext("Not used: {problem}");
                 this.show_message(&text.replace("{problem}", &printable(problem)));
             }
-            if let Err(reason) = own {
-                this.show_message(&printable(&reason));
+            // A failure, or a note such as a path that ssh cannot use for
+            // jump hosts.
+            if let Err(text) | Ok(Some(text)) = own {
+                this.show_message(&printable(&text));
             }
             let mut settings = match loaded {
                 Ok(Ok(settings)) => {
@@ -2414,7 +2416,7 @@ impl MainWindow {
             let tree = gio::spawn_blocking(move || {
                 // At the start the settings may not be read yet: which
                 // configuration ssh reads is settled before it runs.
-                let _ = lotse_core::store::apply_own_config(&config);
+                let _ = lotse_core::store::apply_own_config(&config, platform::ssh_config_path);
                 crate::sessions::load(&home, &config)
             })
             .await;

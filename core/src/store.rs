@@ -767,20 +767,31 @@ pub fn write_own_config(config_dir: &Path) -> io::Result<PathBuf> {
     renamed.map(|()| path)
 }
 
+/// The path of Lotse's own ssh configuration as ssh is given it: the same
+/// path, or one of the system that ssh can use better (on Windows the short
+/// name of a path with a space); an error is a note for the user, and the
+/// path is used as it is.
+pub type ForSsh = fn(&Path) -> Result<PathBuf, String>;
+
 /// Follows ssh_config_include of settings.toml: with false, writes Lotse's
 /// own ssh configuration and hands it to every ssh of Lotse; with true, or
 /// settings that cannot be read, ssh reads its own files. Runs before the
-/// first ssh of a start, and again when the settings are read. Blocking.
-pub fn apply_own_config(config_dir: &Path) -> Result<(), String> {
+/// first ssh of a start, and again when the settings are read. Returns the
+/// note of `for_ssh`, if any. Blocking.
+pub fn apply_own_config(config_dir: &Path, for_ssh: ForSsh) -> Result<Option<String>, String> {
     let include = crate::settings::load(config_dir).map_or(true, |s| s.ssh_config_include);
     if include {
         crate::ssh::set_own_config(None);
-        return Ok(());
+        return Ok(None);
     }
     match write_own_config(config_dir) {
         Ok(path) => {
+            let (path, note) = match for_ssh(&path) {
+                Ok(usable) => (usable, None),
+                Err(note) => (path, Some(note)),
+            };
             crate::ssh::set_own_config(Some(&path));
-            Ok(())
+            Ok(note)
         }
         Err(err) => {
             crate::ssh::set_own_config(None);
@@ -793,9 +804,9 @@ pub fn apply_own_config(config_dir: &Path) -> Result<(), String> {
 /// "Only in Lotse" in the question about the Include line: ~/.ssh/config
 /// stays as it is. Stores that in settings.toml and hands Lotse's own
 /// configuration to every ssh of Lotse from now on. Blocking.
-pub fn keep_ssh_config(config_dir: &Path) -> Result<(), String> {
+pub fn keep_ssh_config(config_dir: &Path, for_ssh: ForSsh) -> Result<Option<String>, String> {
     crate::settings::decline_include(config_dir)?;
-    apply_own_config(config_dir)
+    apply_own_config(config_dir, for_ssh)
 }
 
 /// The change that is needed so that ssh reads our files, if any. Writes
