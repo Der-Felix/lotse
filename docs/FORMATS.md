@@ -448,7 +448,7 @@ The order is that of the Include line at the top of `~/.ssh/config`: the
 sessions of Lotse, your own configuration, then the one of the system, which
 ssh does not read by itself once it is given a file. On Windows the last line
 names `%PROGRAMDATA%\ssh\ssh_config`. If the path of the file has a space, Lotse
-gives ssh its short name there (such as `C:\Users\MAXMUS~1\...`), because
+gives ssh its short name there (such as `PROGRA~1` for `Program Files`), because
 OpenSSH for Windows hands the path on to the ssh of a jump host without
 quotes. ssh outside of Lotse, also in a local
 terminal of Lotse, does not know the sessions of Lotse then. With
