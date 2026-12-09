@@ -3,11 +3,11 @@
 //! descriptor is on Unix. GLib polls handles on Windows, but glib-rs offers
 //! no source for one, so this is a small one of its own.
 
-use std::os::windows::io::{BorrowedHandle, IntoRawHandle};
+use std::os::windows::io::{BorrowedHandle, IntoRawHandle, OwnedHandle};
 
 use gtk::glib;
 use gtk::glib::ffi;
-use gtk::glib::translate::{FromGlib, IntoGlib};
+use gtk::glib::translate::{FromGlib, IntoGlib, ToGlibPtr};
 use windows_sys::Win32::Foundation::CloseHandle;
 
 type Callback = Box<dyn FnMut() -> glib::ControlFlow>;
@@ -39,11 +39,26 @@ pub fn add(
     priority: glib::Priority,
     f: impl FnMut() -> glib::ControlFlow + 'static,
 ) -> glib::SourceId {
-    let copy = match event.try_clone_to_owned() {
-        Ok(copy) => copy.into_raw_handle(),
-        Err(_) => {
-            return glib::timeout_add_local_full(std::time::Duration::from_millis(10), priority, f);
-        }
+    match event.try_clone_to_owned() {
+        Ok(copy) => attach(copy, priority, Box::new(f), None),
+        Err(_) => glib::timeout_add_local_full(std::time::Duration::from_millis(10), priority, f),
+    }
+}
+
+/// The source of `add` for the event `copy`, which it then owns, on
+/// `context` or, without one, on the default main context. The tests use a
+/// context of their own: the default one is shared with the other tests
+/// that run at the same time.
+fn attach(
+    copy: OwnedHandle,
+    priority: glib::Priority,
+    f: Callback,
+    context: Option<&glib::MainContext>,
+) -> glib::SourceId {
+    let copy = copy.into_raw_handle();
+    let context: *mut ffi::GMainContext = match context {
+        Some(context) => context.to_glib_none().0,
+        None => std::ptr::null_mut(),
     };
     // SAFETY: GLib allocates the size of the whole struct and zeroes it; the
     // fields of our part are written before the source is attached, and
@@ -59,10 +74,10 @@ pub fn add(
             events: ffi::G_IO_IN as u16,
             revents: 0,
         });
-        (&raw mut (*this).callback).write(Some(Box::new(f)));
+        (&raw mut (*this).callback).write(Some(f));
         ffi::g_source_add_poll(source, &raw mut (*this).poll);
         ffi::g_source_set_priority(source, priority.into_glib());
-        let id = ffi::g_source_attach(source, std::ptr::null_mut());
+        let id = ffi::g_source_attach(source, context);
         ffi::g_source_unref(source);
         glib::SourceId::from_glib(id)
     }
@@ -103,7 +118,7 @@ unsafe extern "C" fn finalize(source: *mut ffi::GSource) {
 mod tests {
     use super::*;
     use std::cell::Cell;
-    use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle};
     use std::rc::Rc;
     use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
 
@@ -116,8 +131,21 @@ mod tests {
         }
     }
 
-    fn turn(times: usize) {
-        let context = glib::MainContext::default();
+    /// Adds the source to `context`, as `add` does to the default one. Not
+    /// the default context: another test of this process may run there at
+    /// the same time, and turning it here would call back a source of that
+    /// test on this thread (a child watch of glib-rs panics then).
+    fn add_to(
+        context: &glib::MainContext,
+        event: &OwnedHandle,
+        priority: glib::Priority,
+        f: impl FnMut() -> glib::ControlFlow + 'static,
+    ) -> glib::SourceId {
+        let copy = event.try_clone().expect("copy");
+        attach(copy, priority, Box::new(f), Some(context))
+    }
+
+    fn turn(context: &glib::MainContext, times: usize) {
         for _ in 0..times {
             context.iteration(false);
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -126,29 +154,43 @@ mod tests {
 
     #[test]
     fn calls_back_while_the_event_is_set() {
+        let context = glib::MainContext::new();
         let event = event();
         let calls = Rc::new(Cell::new(0));
         let count = calls.clone();
-        let id = add(event.as_handle(), glib::Priority::DEFAULT, move || {
+        let id = add_to(&context, &event, glib::Priority::DEFAULT, move || {
             count.set(count.get() + 1);
             glib::ControlFlow::Continue
         });
-        turn(10);
+        turn(&context, 10);
         assert_eq!(calls.get(), 0);
         // SAFETY: our own event.
         unsafe { SetEvent(event.as_raw_handle()) };
-        turn(10);
+        turn(&context, 10);
         assert!(calls.get() >= 2, "{}", calls.get());
         // SAFETY: our own event.
         unsafe { ResetEvent(event.as_raw_handle()) };
-        turn(3);
+        turn(&context, 3);
         let seen = calls.get();
-        turn(10);
+        turn(&context, 10);
         assert_eq!(calls.get(), seen);
-        // The source keeps a copy: closing ours does no harm.
+        // The source keeps a copy: closing ours does no harm. SourceId::remove
+        // looks in the default context only, so the source is found here.
+        drop(event);
+        context.find_source_by_id(&id).expect("source").destroy();
+        turn(&context, 3);
+    }
+
+    /// `add` itself, on the default context: no other test of this module
+    /// turns that one, and this one does not turn it either.
+    #[test]
+    fn add_keeps_a_copy_of_the_event() {
+        let event = event();
+        let id = add(event.as_handle(), glib::Priority::DEFAULT, || {
+            glib::ControlFlow::Continue
+        });
         drop(event);
         id.remove();
-        turn(3);
     }
 
     #[test]
@@ -156,13 +198,14 @@ mod tests {
         let event = event();
         // SAFETY: our own event.
         unsafe { SetEvent(event.as_raw_handle()) };
+        let context = glib::MainContext::new();
         let calls = Rc::new(Cell::new(0));
         let count = calls.clone();
-        add(event.as_handle(), glib::Priority::DEFAULT_IDLE, move || {
+        add_to(&context, &event, glib::Priority::DEFAULT_IDLE, move || {
             count.set(count.get() + 1);
             glib::ControlFlow::Break
         });
-        turn(10);
+        turn(&context, 10);
         assert_eq!(calls.get(), 1);
     }
 }
