@@ -37,7 +37,12 @@ jobs:
             xvfb xauth dbus dbus-daemon gnome-keyring openssh-client openssh-server \
             openssh-sftp-server openssl iproute2 procps winpr3-utils \
             freerdp3-shadow-x11 x11-xserver-utils adwaita-icon-theme breeze-icon-theme \
-            librsvg2-common fonts-dejavu-core libgl1-mesa-dri
+            librsvg2-common fonts-dejavu-core libgl1-mesa-dri \
+            python3-pyftpdlib socat tigervnc-standalone-server tigervnc-tools \
+            fonts-noto-core locales
+          # The tests of the German translation need this locale.
+          sed -i 's/^# *de_DE.UTF-8 UTF-8/de_DE.UTF-8 UTF-8/' /etc/locale.gen
+          locale-gen
           rustc --version | grep -F 'rustc 1.85.'
 
       - uses: actions/checkout@v6

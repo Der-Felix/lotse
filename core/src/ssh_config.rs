@@ -521,7 +521,13 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let dir = crate::testdir::TestDir::new("name");
         let odd = std::ffi::OsStr::from_bytes(b"x\xff.conf");
-        std::fs::write(dir.join(odd), "Host odd\n").expect("write");
+        match std::fs::write(dir.join(odd), "Host odd\n") {
+            Ok(()) => {}
+            // APFS of macOS takes only names in UTF-8 and refuses this one;
+            // the rest of the test still runs there.
+            Err(_) if cfg!(target_os = "macos") => {}
+            Err(err) => panic!("write: {err}"),
+        }
         std::fs::write(dir.join("y.conf"), "Host y\nHostName a\0b\n").expect("write");
         std::fs::write(dir.join("config"), "Include *.conf\n").expect("write");
         let config = load(&dir, &dir);
