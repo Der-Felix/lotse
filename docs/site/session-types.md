@@ -85,6 +85,14 @@ changed after the question was shown; it then asks again or reports the reason.
 An existing Include of that directory is left alone. If `~/.ssh/config` does
 not exist, it is created with this line and there is no backup.
 
+"Only in Lotse" leaves `~/.ssh/config` as it is. Lotse then keeps a
+configuration of its own, `~/.config/lotse/ssh_config`, which includes its
+sessions, your `~/.ssh/config` and the configuration of the system, and starts
+every ssh with it (`ssh -F`). The sessions work in Lotse as before; ssh outside
+of Lotse does not know them, nor do scp, rsync or other programs. The choice
+is kept in settings.toml (`ssh_config_include = false`); set it to `true` to
+be asked again.
+
 ### Editing hosts of ~/.ssh/config
 
 "Edit…" on a host of `~/.ssh/config` opens the session dialog with what its

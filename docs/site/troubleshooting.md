@@ -19,6 +19,8 @@ broke, as far as the messages of ssh tell it.
   in a terminal does not know it, the line
   `Include lotse_config.d/*.conf` is missing at the top of `~/.ssh/config`
   (see [the one change to ~/.ssh/config](session-types.md#the-one-change-to-sshconfig)).
+  After "Only in Lotse" that is so on purpose:
+  `ssh -F ~/.config/lotse/ssh_config NAME` reaches it as Lotse does.
 - A changed host key is refused by ssh, not by Lotse. Check the new key
   with the administrator of the server before you remove the old one with
   the command that ssh names in its warning. ssh keeps the key under the

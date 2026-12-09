@@ -12,7 +12,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::i18n::gettext;
-use crate::new_session::include_question;
+use crate::new_session::{ONLY_IN_LOTSE, include_question, keep_ssh_config};
 use crate::platform::paths;
 use crate::stations::StationList;
 use crate::store::{Include, Kind};
@@ -509,10 +509,21 @@ impl ImportDialog {
                         let Some((picks, chosen, include)) = held.take() else {
                             return;
                         };
-                        if response == "add" {
-                            ask.write(picks, &chosen, Some(include));
-                        } else {
-                            ask.set_busy(false);
+                        match response {
+                            "add" => ask.write(picks, &chosen, Some(include)),
+                            ONLY_IN_LOTSE => {
+                                let ask = ask.clone();
+                                glib::spawn_future_local(async move {
+                                    match keep_ssh_config().await {
+                                        Ok(()) => ask.write(picks, &chosen, None),
+                                        Err(reason) => {
+                                            ask.set_busy(false);
+                                            ask.show_report(&Report::default(), Some(&reason));
+                                        }
+                                    }
+                                });
+                            }
+                            _ => ask.set_busy(false),
                         }
                     });
                     this.question.replace(Some(question.clone()));
@@ -828,7 +839,8 @@ impl ImportDialog {
         self.dialog.force_close();
     }
 
-    /// Answers the question about the Include line: "add" or "cancel".
+    /// Answers the question about the Include line: "add", "lotse" or
+    /// "cancel".
     pub fn answer(&self, response: &str) -> bool {
         let Some(question) = self.question.borrow().clone() else {
             return false;

@@ -60,7 +60,9 @@ alacritty_terminal, windows-sys.
   ~/.ssh/config wird nicht veraendert, mit zwei Ausnahmen:
   1. genau eine Include-Zeile ganz oben fuer ~/.ssh/lotse_config.d/, mit Sicherung
      vorher. Beim ersten Mal bestaetigt der Nutzer das in einem Dialog, der die Zeile
-     und den Pfad der Sicherung zeigt.
+     und den Pfad der Sicherung zeigt. "Nur in Lotse" lehnt sie ab (settings.toml
+     `ssh_config_include = false`): dann bleibt ~/.ssh/config unberuehrt, und jedes
+     ssh von Lotse liest ~/.config/lotse/ssh_config per -F (DECISIONS 359).
   2. Bearbeiten und Loeschen einfacher Host-Bloecke (ein Name, kein Muster, nicht in
      Match, in ~/.ssh/config oder einer eingebundenen Datei des Nutzers unter ~/.ssh,
      nicht lotse_config.d) im Session-Dialog (DECISIONS 291). Geschrieben werden nur

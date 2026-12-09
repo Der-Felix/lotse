@@ -167,6 +167,21 @@ Tunnels saved for sessions.
 .I ~/.config/lotse/settings.toml
 Settings such as the colour scheme.
 .TP
+.I ~/.config/lotse/ssh_config
+Written only with
+.B ssh_config_include = false
+in
+.IR settings.toml ,
+the answer "Only in Lotse" to the question about the Include line: the
+configuration that every
+.BR ssh (1)
+of
+.B lotse
+then reads with
+.BR "\-F" ,
+instead of a line in
+.IR ~/.ssh/config .
+.TP
 .I ~/.config/lotse/rdp_known_hosts.toml
 Fingerprints of the RDP server certificates that were accepted.
 .TP
@@ -197,7 +212,9 @@ kept). The setting
 .B edit_ssh_config = false
 in
 .I ~/.config/lotse/settings.toml
-switches this off.
+switches this off. Answered with "Only in Lotse", the question adds no line
+(see
+.IR ~/.config/lotse/ssh_config ).
 .TP
 .I ~/.cache/lotse/
 Temporary copies of remote files that are dragged out of the SFTP browser.

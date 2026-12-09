@@ -17,14 +17,14 @@ use std::process::{Child, Command, Stdio};
 use std::ptr;
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::glib;
 use lotse_core::rdp::proto::MAX_MESSAGE;
 use windows_sys::Win32::Foundation::{
     DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_INCOMPLETE,
     ERROR_IO_PENDING, ERROR_MORE_DATA, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
-    INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+    INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_TYPE_PIPE, GetFileType,
@@ -167,6 +167,22 @@ fn event(set: bool) -> io::Result<OwnedHandle> {
 fn set(event: &OwnedHandle) {
     // SAFETY: an event of ours.
     unsafe { SetEvent(event.as_raw_handle()) };
+}
+
+/// Waits until the event is set or the timeout has passed. Windows ends a
+/// wait up to a tick of its clock (about 16 ms) before the time asked for;
+/// what is left is waited for again, so that a timeout means the whole time.
+fn wait_for(event: &OwnedHandle, timeout: Option<Duration>) {
+    let deadline = timeout.map(|t| Instant::now() + t);
+    loop {
+        let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        // SAFETY: an event of ours.
+        let result = unsafe { WaitForSingleObject(event.as_raw_handle(), millis(left)) };
+        match deadline {
+            Some(deadline) if result == WAIT_TIMEOUT && Instant::now() < deadline => {}
+            _ => return,
+        }
+    }
 }
 
 fn millis(timeout: Option<Duration>) -> u32 {
@@ -480,13 +496,11 @@ impl Channel {
     pub fn wait(&self, interest: Interest, timeout: Option<Duration>) -> bool {
         match interest {
             Interest::Readable => {
-                // SAFETY: an event of ours.
-                unsafe { WaitForSingleObject(self.readable.as_raw_handle(), millis(timeout)) };
+                wait_for(&self.readable, timeout);
                 true
             }
             Interest::Writable => {
-                // SAFETY: an event of ours.
-                unsafe { WaitForSingleObject(self.writable.as_raw_handle(), millis(timeout)) };
+                wait_for(&self.writable, timeout);
                 let mut writing = lock(&self.writing);
                 self.finish_write(&mut writing, false);
                 let mut reading = lock(&self.reading);

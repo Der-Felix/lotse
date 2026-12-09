@@ -38,11 +38,12 @@ database.
 
 | Path | Read | Written | Content |
 |---|---|---|---|
-| `~/.ssh/config` and its includes | yes | once | SSH hosts for the tree. One Include line is added after your consent. |
+| `~/.ssh/config` and its includes | yes | once | SSH hosts for the tree. One Include line is added after your consent, unless you answer "Only in Lotse". |
 | `~/.ssh/.config.lotse-backup-N` | no | once | Copy of `~/.ssh/config` before that change. |
-| `~/.ssh/lotse_config.d/*.conf` | through the Include | yes | SSH sessions created in Lotse. Editing changes the lines of the dialog's options only. |
+| `~/.ssh/lotse_config.d/*.conf` | through the Include or `ssh_config` | yes | SSH sessions created in Lotse. Editing changes the lines of the dialog's options only. |
 | `~/.config/lotse/sessions.toml` | yes | yes | Favorites and folders of the tree. |
 | `~/.config/lotse/settings.toml` | yes | yes | Settings of the window and of the terminals. |
+| `~/.config/lotse/ssh_config` | by ssh | yes | Only with `ssh_config_include = false`: what every ssh of Lotse reads (`ssh -F`). Changes are overwritten. |
 | `~/.config/lotse/rdp.d/*.toml` | yes | yes | RDP profiles. No passwords. |
 | `~/.config/lotse/rdp_known_hosts.toml` | yes | yes | Fingerprints of accepted RDP certificates. |
 | `~/.config/lotse/tunnels.toml` | yes | yes, as a whole | Tunnels kept for sessions. |
@@ -97,6 +98,13 @@ purpose, because they could make it log secrets.
                                # in the dialog; false: they are shown
                                # read-only. With underscores, as the user
                                # named it
+    ssh_config_include = true  # true (default): Lotse asks once to add
+                               # its Include line to ~/.ssh/config;
+                               # false ("Only in Lotse" in that
+                               # question): ~/.ssh/config stays as it
+                               # is, and every ssh of Lotse reads
+                               # ~/.config/lotse/ssh_config (ssh -F).
+                               # Named like edit_ssh_config
 
 A value that is not understood counts as its default and is reported with its
 line.
@@ -424,11 +432,35 @@ shown read-only, with the reason.
   box for that in the question. If no copy can be made, nothing is written.
 - `edit_ssh_config = false` in settings.toml switches all of this off.
 
+## ~/.config/lotse/ssh_config
+
+Only with `ssh_config_include = false` in settings.toml, that is after "Only
+in Lotse" in the question about the Include line. `~/.ssh/config` then stays
+as it is, and Lotse starts every ssh with `-F ~/.config/lotse/ssh_config`:
+tabs, file browser, tunnels, `ssh -G` and the stations of jump hosts. Lotse
+writes the file, and writes it anew if it was changed:
+
+    Include ~/.ssh/lotse_config.d/*.conf
+    Include ~/.ssh/config
+    Include "/etc/ssh/ssh_config"
+
+The order is that of the Include line at the top of `~/.ssh/config`: the
+sessions of Lotse, your own configuration, then the one of the system, which
+ssh does not read by itself once it is given a file. On Windows the last line
+names `%PROGRAMDATA%\ssh\ssh_config`. If the path of the file has a space, Lotse
+gives ssh its short name there (such as `C:\Users\MAXMUS~1\...`), because
+OpenSSH for Windows hands the path on to the ssh of a jump host without
+quotes. ssh outside of Lotse, also in a local
+terminal of Lotse, does not know the sessions of Lotse then. With
+`ssh_config_include = true`, or without the line, Lotse asks for the Include
+line again.
+
 ## ~/.ssh/lotse_config.d/ALIAS.conf
 
 SSH sessions made in the "New session" dialog: ordinary ssh configuration, one
 file per session, read by ssh itself through the one `Include` line that Lotse
-adds to the top of `~/.ssh/config` after asking. Two comment lines tell Lotse
+adds to the top of `~/.ssh/config` after asking, or without that line through
+`~/.config/lotse/ssh_config` (below). Two comment lines tell Lotse
 where the session belongs in the tree:
 
     # Managed by Lotse.
@@ -688,7 +720,8 @@ the report says that the desktop uses it. A folder that has a symbol keeps
 it. Sessions
 are written into the same files as from the "New session" dialog; for SSH
 sessions ~/.ssh/config gets the Include line after the usual question, and
-nothing else; if you refuse the line, nothing is imported. The report names
+nothing else, or stays as it is after "Only in Lotse"; if you cancel the
+question, nothing is imported. The report names
 what was imported, renamed, replaced and left out, the notes of each
 session, and the lines of the file that were left out or changed.
 

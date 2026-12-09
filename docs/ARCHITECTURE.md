@@ -114,7 +114,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `ssh.rs` | `Target` parser, the ssh command lines, trait `Launcher`. |
 | `ssh_config.rs` | Read-only parser of `~/.ssh/config` for the tree; `read_regular`. |
 | `ssh_config_edit.rs` | Editing and deleting simple host blocks of `~/.ssh/config`: finding the block as ssh does, the plan of changed lines, the backup copies and the write (decisions 291, 292). |
-| `store.rs` | Writing new sessions; the Include line in `~/.ssh/config` and its backup. |
+| `store.rs` | Writing new sessions; the Include line in `~/.ssh/config` and its backup, or instead Lotse's own `ssh_config` for `ssh -F`. |
 | `tunnels.rs` | `Tunnel`, its validation, ssh notation, way and use for people, the port notes and the message of a failed login; `tunnels.toml` (decision 295). |
 | `rdp.rs` | The parts of RDP that need neither GTK nor FreeRDP (the modules below). |
 | `rdp/dib.rs` | Reading and writing clipboard pictures (CF_DIB), every size checked. |
@@ -454,6 +454,7 @@ All plain text. Paths are relative to the configuration directory
 |---|---|---|
 | `lotse/sessions.toml` | `core/src/sessions.rs` | never |
 | `lotse/settings.toml` | `core/src/settings.rs` | as a whole |
+| `lotse/ssh_config` | `core/src/store.rs` | as a whole, atomically; only with `ssh_config_include = false` |
 | `lotse/rdp.d/*.toml` | `core/src/rdp/profile.rs`, `core/src/store.rs` | new files only |
 | `lotse/rdp_known_hosts.toml` | `core/src/rdp/known.rs` | as a whole, atomically |
 | `lotse/tunnels.toml` | `core/src/tunnels.rs` | as a whole |

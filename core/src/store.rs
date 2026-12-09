@@ -593,7 +593,7 @@ fn save_ssh(
         let text = gettext("~/.ssh/config could not be extended: {reason}");
         text.replace("{reason}", &err.to_string())
     };
-    let include = plan_include(&ssh_dir).map_err(failed)?;
+    let include = plan_include(&ssh_dir, crate::ssh::own_config().is_some()).map_err(failed)?;
     if let Some(include) = include.as_ref().filter(|i| confirmed != Some(*i)) {
         return Ok(Outcome::Confirm(include.clone()));
     }
@@ -697,14 +697,125 @@ fn showable(path: &Path) -> io::Result<()> {
 
 /// The Include line that an SSH session of Lotse needs, if it is missing.
 pub fn include_needed(home: &Path) -> Result<Option<Include>, String> {
-    plan_include(&home.join(".ssh")).map_err(|err| {
+    plan_include(&home.join(".ssh"), crate::ssh::own_config().is_some()).map_err(|err| {
         let text = gettext("~/.ssh/config could not be extended: {reason}");
         text.replace("{reason}", &err.to_string())
     })
 }
 
-/// The change that is needed so that ssh reads our files, if any. Writes nothing.
-fn plan_include(ssh_dir: &Path) -> io::Result<Option<Include>> {
+/// Lotse's own ssh configuration, below the configuration folder: what every
+/// ssh of Lotse reads (`ssh -F`) where ~/.ssh/config keeps no Include line
+/// (settings: ssh_config_include, decision 359).
+pub const OWN_CONFIG: &str = "lotse/ssh_config";
+
+/// The text of that file: the sessions of Lotse first, as the Include line
+/// at the top of ~/.ssh/config reads them, then the configuration of the
+/// user and of the system, which ssh does not read by itself once it is
+/// given a file. `None` for a system file that cannot stand in it.
+pub fn own_config_text(system: &Path) -> Option<String> {
+    // ssh reads "/" on Windows as well, and a backslash may escape.
+    let system = system.to_str()?.replace('\\', "/");
+    if system.is_empty() || system.contains(['"', '\n', '\r']) {
+        return None;
+    }
+    Some(format!(
+        "# Written by Lotse for \"ssh -F\" (ssh_config_include = false in\n\
+         # settings.toml): its sessions, then the configuration of the user and\n\
+         # of the system. Changes here are overwritten.\n\
+         Include ~/.ssh/{SSH_DIR}/*.conf\n\
+         Include ~/.ssh/config\n\
+         Include \"{system}\"\n"
+    ))
+}
+
+/// Where ssh keeps the configuration of the system.
+pub fn system_ssh_config() -> PathBuf {
+    #[cfg(windows)]
+    {
+        std::env::var_os("PROGRAMDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+            .join(r"ssh\ssh_config")
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from("/etc/ssh/ssh_config")
+    }
+}
+
+/// Writes Lotse's own ssh configuration if it is missing or not as it should
+/// be, and returns its path.
+pub fn write_own_config(config_dir: &Path) -> io::Result<PathBuf> {
+    let path = config_dir.join(OWN_CONFIG);
+    let text = own_config_text(&system_ssh_config())
+        .ok_or_else(|| io::Error::other(gettext("the path cannot be displayed")))?;
+    match fs::read(&path) {
+        Ok(old) if old == text.as_bytes() => return Ok(path),
+        Ok(_) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let temporary = temporary(&path);
+    write_new(&temporary, text.as_bytes(), Access::PRIVATE)?;
+    let renamed = fs::rename(&temporary, &path);
+    if renamed.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    renamed.map(|()| path)
+}
+
+/// The path of Lotse's own ssh configuration as ssh is given it: the same
+/// path, or one of the system that ssh can use better (on Windows the short
+/// name of a path with a space); an error is a note for the user, and the
+/// path is used as it is.
+pub type ForSsh = fn(&Path) -> Result<PathBuf, String>;
+
+/// Follows ssh_config_include of settings.toml: with false, writes Lotse's
+/// own ssh configuration and hands it to every ssh of Lotse; with true, or
+/// settings that cannot be read, ssh reads its own files. Runs before the
+/// first ssh of a start, and again when the settings are read. Returns the
+/// note of `for_ssh`, if any. Blocking.
+pub fn apply_own_config(config_dir: &Path, for_ssh: ForSsh) -> Result<Option<String>, String> {
+    let include = crate::settings::load(config_dir).map_or(true, |s| s.ssh_config_include);
+    if include {
+        crate::ssh::set_own_config(None);
+        return Ok(None);
+    }
+    match write_own_config(config_dir) {
+        Ok(path) => {
+            let (path, note) = match for_ssh(&path) {
+                Ok(usable) => (usable, None),
+                Err(note) => (path, Some(note)),
+            };
+            crate::ssh::set_own_config(Some(&path));
+            Ok(note)
+        }
+        Err(err) => {
+            crate::ssh::set_own_config(None);
+            let text = gettext("The ssh configuration of Lotse could not be written: {reason}");
+            Err(text.replace("{reason}", &err.to_string()))
+        }
+    }
+}
+
+/// "Only in Lotse" in the question about the Include line: ~/.ssh/config
+/// stays as it is. Stores that in settings.toml and hands Lotse's own
+/// configuration to every ssh of Lotse from now on. Blocking.
+pub fn keep_ssh_config(config_dir: &Path, for_ssh: ForSsh) -> Result<Option<String>, String> {
+    crate::settings::decline_include(config_dir)?;
+    apply_own_config(config_dir, for_ssh)
+}
+
+/// The change that is needed so that ssh reads our files, if any. Writes
+/// nothing. None where every ssh of Lotse reads its own configuration
+/// (`own_config`): ~/.ssh/config stays as it is.
+fn plan_include(ssh_dir: &Path, own_config: bool) -> io::Result<Option<Include>> {
+    if own_config {
+        return Ok(None);
+    }
     let config = ssh_dir.join("config");
     match fs::symlink_metadata(&config) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -1148,6 +1259,73 @@ mod tests {
         let run = run.ok()?;
         assert!(run.status.success(), "{:?}", run.stderr);
         Some(String::from_utf8_lossy(&run.stdout).into_owned())
+    }
+
+    #[test]
+    fn without_the_include_line_ssh_reads_the_configuration_of_lotse() {
+        let home = Home::new("own-config");
+        let dir = home.0.join(".ssh");
+        fs::create_dir_all(dir.join(SSH_DIR)).expect("dir");
+        fs::write(home.ssh("config"), "Host work\n  User w\n").expect("write");
+        // Nothing to ask: ~/.ssh/config stays as it is.
+        assert_eq!(plan_include(&dir, true).expect("plan"), None);
+        assert!(plan_include(&dir, false).expect("plan").is_some());
+
+        let config_dir = home.0.join(".config");
+        let path = write_own_config(&config_dir).expect("write");
+        assert_eq!(path, config_dir.join("lotse/ssh_config"));
+        let text = fs::read_to_string(&path).expect("read");
+        let system = system_ssh_config().display().to_string().replace('\\', "/");
+        assert!(
+            text.ends_with(&format!(
+                "Include ~/.ssh/lotse_config.d/*.conf\nInclude ~/.ssh/config\nInclude \"{system}\"\n"
+            )),
+            "{text}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).expect("meta").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // Changed by hand: written anew; as it should be: left alone.
+        fs::write(&path, "Include /elsewhere\n").expect("write");
+        write_own_config(&config_dir).expect("write");
+        assert_eq!(fs::read_to_string(&path).expect("read"), text);
+        let before = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .expect("time");
+        write_own_config(&config_dir).expect("write");
+        let after = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .expect("time");
+        assert_eq!(before, after);
+
+        // ssh finds the sessions of Lotse and the hosts of the user. "~" is
+        // the real home, so the copy names this one.
+        fs::write(
+            home.ssh("lotse_config.d/web9.conf"),
+            "Host web9\n  User me\n",
+        )
+        .expect("write");
+        let copy = home.0.join("ssh_config-copy");
+        fs::write(&copy, text.replace("~/.ssh", &dir.display().to_string())).expect("copy");
+        for (host, user) in [("web9", "me"), ("work", "w")] {
+            if let Some(out) = ssh_g(&copy, host) {
+                assert!(out.lines().any(|l| l == format!("user {user}")), "{host}");
+            }
+        }
+
+        // The system file is written with "/", and one that cannot be quoted
+        // is refused.
+        let windows = own_config_text(Path::new(r"C:\ProgramData\ssh\ssh_config"));
+        assert!(
+            windows
+                .expect("text")
+                .ends_with("Include \"C:/ProgramData/ssh/ssh_config\"\n")
+        );
+        assert_eq!(own_config_text(Path::new("/etc/a\"b")), None);
+        assert_eq!(own_config_text(Path::new("")), None);
     }
 
     /// Neither the backup nor anything else may match the user's patterns.

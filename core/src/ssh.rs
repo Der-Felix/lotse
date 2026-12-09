@@ -2,6 +2,7 @@
 //! Builds the command line for the system ssh client.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use crate::command::Command;
 use crate::i18n::gettext;
@@ -546,10 +547,42 @@ pub fn prepare(launcher: &dyn Launcher) -> Result<Option<PathBuf>, String> {
     }
 }
 
+/// The configuration file that every ssh of Lotse reads instead of its own
+/// (`ssh -F`), where the user keeps ~/.ssh/config without the Include line of
+/// Lotse (decision 359); `None`: ssh reads its own files.
+static OWN_CONFIG: Mutex<Option<String>> = Mutex::new(None);
+
+/// Sets or clears that file (store::write_own_config writes it). A path
+/// that is not text cannot be handed to ssh and counts as none.
+pub fn set_own_config(path: Option<&Path>) {
+    let path = path.and_then(Path::to_str).map(str::to_owned);
+    *OWN_CONFIG.lock().unwrap_or_else(PoisonError::into_inner) = path;
+}
+
+/// The file that ssh is given with `-F`, if any.
+pub fn own_config() -> Option<String> {
+    OWN_CONFIG
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
 /// The ssh invocation for `target`. Without a control directory the connection
 /// is not shared.
 pub fn command(target: &Target, control_dir: Option<&Path>) -> Command {
+    command_with_config(target, control_dir, own_config().as_deref())
+}
+
+/// `command` with the configuration file given (`-F`), or none.
+pub fn command_with_config(
+    target: &Target,
+    control_dir: Option<&Path>,
+    config: Option<&str>,
+) -> Command {
     let mut argv = vec!["ssh".to_owned()];
+    if let Some(config) = config {
+        argv.extend(["-F".to_owned(), config.to_owned()]);
+    }
     let mut option = |value: String| argv.extend(["-o".to_owned(), value]);
     if let Some(dir) = control_dir {
         // Percent signs would be read as tokens; quotes protect spaces.
@@ -617,6 +650,36 @@ mod tests {
         for wrong in ["ssh box", "ssh -- box extra", "sh -c -- box", "ssh --", ""] {
             assert_eq!(sftp_login_command(&owned(wrong)), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn without_the_include_line_ssh_reads_the_configuration_of_lotse() {
+        let target = Target {
+            jump: Some("j1".into()),
+            ..Target::alias("box")
+        };
+        let config = "/home/me/.config/lotse/ssh_config";
+        let tab = command_with_config(&target, None, Some(config)).argv;
+        assert_eq!(
+            tab[..4],
+            ["ssh", "-F", config, "-o"],
+            "the file comes first: {tab:?}"
+        );
+        assert_eq!(tab[tab.len() - 4..], ["-J", "j1", "--", "box"]);
+        // What derives from the command of the tab keeps it.
+        let files = sftp_login_command(&tab).expect("files");
+        assert_eq!(files[..3], ["ssh", "-F", config]);
+        let forwarding = own_forwarding(&tab, 40000, "desk", 3389).expect("forwarding");
+        assert!(
+            forwarding.windows(2).any(|w| w == ["-F", config]),
+            "{forwarding:?}"
+        );
+        // Without the file, nothing changes.
+        let plain = command_with_config(&target, None, None).argv;
+        assert!(!plain.iter().any(|arg| arg == "-F"), "{plain:?}");
+        // The shared connection needs no configuration at all.
+        let check = check_command(Path::new("/run/user/1000/lotse/0123")).expect("check");
+        assert_eq!(check[..3], ["ssh", "-F", "none"]);
     }
 
     #[test]

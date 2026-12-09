@@ -265,6 +265,21 @@ impl Session {
     fn files_log_in(&self) -> bool {
         self.kind == Kind::Sftp && platform::ssh().sharing().is_err()
     }
+
+    /// The command as its process is started; `command` keeps the plain one,
+    /// which the files read (`files_start`). The ssh of an SFTP tab (-N)
+    /// leaves once the connection stands. The connection it forks leaves
+    /// the terminal's session only a moment later, and the hangup that the
+    /// leaving ssh sends to its group used to end it now and then: it is
+    /// ignored (`keep_on_hangup`). Closing the tab ends the group with
+    /// SIGTERM all the same.
+    fn to_start(&self, command: Command) -> Command {
+        if self.kind == Kind::Sftp {
+            platform::ssh().keep_on_hangup(command)
+        } else {
+            command
+        }
+    }
 }
 
 /// How the files of an SSH or SFTP tab connect: through its shared
@@ -1172,16 +1187,23 @@ impl MainWindow {
             let dir = paths().config();
             let loaded = gio::spawn_blocking(move || {
                 let loaded = settings::load(&dir);
-                (loaded, settings::problems(&dir))
+                // Which configuration ssh reads (ssh_config_include).
+                let own = lotse_core::store::apply_own_config(&dir, platform::ssh_config_path);
+                (loaded, settings::problems(&dir), own)
             });
-            let (loaded, problems) = match loaded.await {
-                Ok((loaded, problems)) => (Ok(loaded), problems),
-                Err(_) => (Err(()), Vec::new()),
+            let (loaded, problems, own) = match loaded.await {
+                Ok((loaded, problems, own)) => (Ok(loaded), problems, own),
+                Err(_) => (Err(()), Vec::new(), Ok(None)),
             };
             let Some(this) = this.upgrade() else { return };
             if let Some(problem) = problems.first() {
                 let text = gettext("Not used: {problem}");
                 this.show_message(&text.replace("{problem}", &printable(problem)));
+            }
+            // A failure, or a note such as a path that ssh cannot use for
+            // jump hosts.
+            if let Err(text) | Ok(Some(text)) = own {
+                this.show_message(&printable(&text));
             }
             let mut settings = match loaded {
                 Ok(Ok(settings)) => {
@@ -1275,8 +1297,13 @@ impl MainWindow {
                     current.saving.set(false);
                     return;
                 }
-                let settings = current.settings.borrow().clone();
+                let mut settings = current.settings.borrow().clone();
                 drop(current);
+                // "Only in Lotse" in the question about the Include line
+                // stores that by itself: an older state here must not undo it.
+                if lotse_core::ssh::own_config().is_some() {
+                    settings.ssh_config_include = false;
+                }
                 let dir = paths().config();
                 let saved = gio::spawn_blocking(move || settings::save(&dir, &settings)).await;
                 if let (Some(this), Ok(Err(err))) = (this.upgrade(), saved) {
@@ -1811,7 +1838,7 @@ impl MainWindow {
         if let Some(id) = session.master {
             ssh_masters::resumed(id);
         }
-        let (term, command) = (term.clone(), command.clone());
+        let (term, command) = (term.clone(), session.to_start(command.clone()));
         let (weak, session) = (Rc::downgrade(self), Rc::downgrade(session));
         glib::spawn_future_local(async move {
             // A connection that is about to end would take this one with it.
@@ -2401,7 +2428,13 @@ impl MainWindow {
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let (home, config) = (paths().home(), paths().config());
-            let tree = gio::spawn_blocking(move || crate::sessions::load(&home, &config)).await;
+            let tree = gio::spawn_blocking(move || {
+                // At the start the settings may not be read yet: which
+                // configuration ssh reads is settled before it runs.
+                let _ = lotse_core::store::apply_own_config(&config, platform::ssh_config_path);
+                crate::sessions::load(&home, &config)
+            })
+            .await;
             let Some(this) = weak.upgrade() else { return };
             match tree.ok().and_then(|tree| tree.host_named(&name)) {
                 Some(host) => this.open_host(&host),
@@ -3536,7 +3569,10 @@ impl MainWindow {
                 .upgrade()
                 .is_some_and(|tabs| (0..tabs.n_pages()).any(|i| tabs.nth_page(i) == page));
             // The command as it stands now: see `Session::command`.
-            let command = owner.upgrade().and_then(|s| s.command.borrow().clone());
+            let command = owner.upgrade().and_then(|s| {
+                let command = s.command.borrow().clone();
+                command.map(|c| s.to_start(c))
+            });
             let (true, Some(command)) = (open, command) else {
                 return;
             };
@@ -8113,6 +8149,75 @@ mod tests {
         assert!(done.get());
     }
 
+    /// Run with: scripts/ui-test.sh. "Only in Lotse" (decision 359): a
+    /// session that only lotse_config.d knows logs in through two jump
+    /// hosts. The tab and every station of the way read Lotse's own
+    /// configuration through -F; ~/.ssh/config has no Include line for
+    /// lotse_config.d. The stand-in ssh puts the configuration of the test
+    /// servers first, and the -F of Lotse comes after it and wins, so the
+    /// stations are found only through Lotse's file, which includes
+    /// ~/.ssh/config, which here includes the one of the test servers.
+    #[test]
+    #[ignore = "needs a display and the local ssh servers"]
+    fn sshd_chain_only_in_lotse_logs_in_through_jump_hosts() {
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let servers = std::env::var("LOTSE_TEST_SSHD").expect("servers");
+        let ssh_config = home.join(".ssh/config");
+        let text = std::fs::read_to_string(&ssh_config).expect("config");
+        std::fs::write(&ssh_config, format!("Include {servers}/config\n{text}")).expect("write");
+        let sessions = home.join(".ssh/lotse_config.d");
+        std::fs::create_dir_all(&sessions).expect("dir");
+        std::fs::write(
+            sessions.join("onlylotse.conf"),
+            "# Managed by Lotse.\nHost onlylotse\n    Port 3403\n    ProxyJump c1,c2\n    \
+             LogLevel INFO\n    RemoteCommand echo ready; exec cat\n",
+        )
+        .expect("session");
+        let config_dir = paths().config();
+        let note = lotse_core::store::keep_ssh_config(&config_dir, platform::ssh_config_path)
+            .expect("only in Lotse");
+        assert_eq!(note, None);
+        let own = lotse_core::ssh::own_config().expect("own configuration");
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let (flag, own) = (flag.clone(), own.clone());
+            glib::spawn_future_local(async move {
+                let page = open_shared(&window, "onlylotse").await;
+                let command = {
+                    let open = window.open.borrow();
+                    let session = open.iter().find(|s| s.page == page).expect("tab");
+                    session.command.borrow().clone().expect("command")
+                };
+                let argv = &command.argv;
+                assert_eq!(argv[1..3], ["-F".to_owned(), own.clone()], "{argv:?}");
+                let proxy = argv
+                    .iter()
+                    .find(|a| a.starts_with("ProxyCommand=env --ignore-signal=HUP"))
+                    .expect("proxy");
+                assert!(proxy.contains(&format!("-F '{own}'")), "{proxy}");
+                assert_eq!(window.status_target.label(), "c1 → c2 → 127.0.0.1:3403");
+                close_tab(&window, &page);
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+        // The settings still say "Only in Lotse", ~/.ssh/config got no line.
+        let settings =
+            std::fs::read_to_string(config_dir.join("lotse/settings.toml")).expect("settings");
+        assert!(
+            settings.contains("ssh_config_include = false"),
+            "{settings}"
+        );
+        let after = std::fs::read_to_string(&ssh_config).expect("config");
+        assert!(!after.contains("lotse_config.d"), "{after}");
+    }
+
     /// Run with: scripts/ui-test.sh. What went wrong on the way through an
     /// SSH gateway is told apart: the gateway does not answer, it refuses
     /// the login, it cannot reach the desktop.
@@ -11149,6 +11254,85 @@ mod tests {
     }
 
     /// Both kinds of sessions through the dialog. HOME is a throwaway copy.
+    /// "Only in Lotse" in the question about the Include line: ~/.ssh/config
+    /// stays as it is, and ssh reads the configuration of Lotse (decision 359).
+    #[test]
+    #[ignore = "needs a display and a stand-in ssh"]
+    fn only_in_lotse_leaves_ssh_config_alone() {
+        use crate::new_session::ONLY_IN_LOTSE;
+        use crate::store::NewSession;
+        let log = std::env::var("LOTSE_TEST_SSH_LOG").expect("run through scripts/ui-test.sh");
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let config = home.join(".ssh/config");
+        let old = std::fs::read(&config).expect("config");
+        let save = |name: &str| {
+            let dialog = window.new_session();
+            settle(100);
+            dialog.fill(&NewSession {
+                name: name.into(),
+                host: "192.0.2.61".into(),
+                ..NewSession::default()
+            });
+            dialog.press_save();
+            dialog
+        };
+        let file = |name: &str| home.join(format!(".ssh/lotse_config.d/{name}.conf"));
+        let lotse = glib::user_config_dir().join("lotse");
+        let settings = || std::fs::read_to_string(lotse.join("settings.toml")).unwrap_or_default();
+
+        let dialog = save("kept");
+        wait_until("question", || dialog.question().is_some());
+        let question = dialog.question().expect("question");
+        assert!(
+            question.body().contains("ssh_config_include"),
+            "{}",
+            question.body()
+        );
+        assert_eq!(question.response_label(ONLY_IN_LOTSE), "Only in _Lotse");
+        question.emit_by_name::<()>("response", &[&ONLY_IN_LOTSE]);
+        question.force_close();
+        wait_until("saved", || file("kept").exists());
+        assert_eq!(std::fs::read(&config).expect("config"), old);
+        assert!(!home.join(".ssh/.config.lotse-backup-1").exists());
+        assert!(
+            settings().contains("ssh_config_include = false"),
+            "{}",
+            settings()
+        );
+        let own = lotse.join("ssh_config");
+        let text = std::fs::read_to_string(&own).expect("own configuration");
+        assert!(
+            text.contains("Include ~/.ssh/lotse_config.d/*.conf\nInclude ~/.ssh/config\n"),
+            "{text}"
+        );
+
+        // The next session is not asked about.
+        let dialog = save("second");
+        wait_until("saved", || file("second").exists());
+        assert!(dialog.question().is_none());
+        assert_eq!(std::fs::read(&config).expect("config"), old);
+
+        // Other settings of the window are saved; the choice stays.
+        window.set_show_ssh_hosts(true);
+        wait_until("settings", || settings().contains("show-ssh-hosts = true"));
+        assert!(
+            settings().contains("ssh_config_include = false"),
+            "{}",
+            settings()
+        );
+
+        // ssh is given the configuration of Lotse.
+        window.open_ssh(&Target::alias("kept"));
+        let calls = wait_for_calls(&log, 1);
+        assert_eq!(calls[0][..2], ["-F".to_owned(), own.display().to_string()]);
+    }
+
     #[test]
     #[ignore = "needs a display"]
     fn new_session_dialog_saves_and_reloads() {

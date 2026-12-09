@@ -151,6 +151,10 @@ pub struct Settings {
     pub server_load: bool,
     /// Simple Host blocks of ~/.ssh/config can be edited in the dialog.
     pub edit_ssh_config: bool,
+    /// SSH sessions of Lotse are known to ssh through the Include line at the
+    /// top of ~/.ssh/config, asked for once. False: ~/.ssh/config stays as it
+    /// is, and every ssh of Lotse reads Lotse's own configuration (`-F`).
+    pub ssh_config_include: bool,
 }
 
 impl Default for Settings {
@@ -167,6 +171,7 @@ impl Default for Settings {
             connection_notice: true,
             server_load: false,
             edit_ssh_config: true,
+            ssh_config_include: true,
         }
     }
 }
@@ -185,6 +190,8 @@ const CONNECTION_NOTICE: &str = "connection-notice";
 const SERVER_LOAD: &str = "server-load";
 /// The name the user chose for this key.
 const EDIT_SSH_CONFIG: &str = "edit_ssh_config";
+/// Named like edit_ssh_config.
+const SSH_CONFIG_INCLUDE: &str = "ssh_config_include";
 
 /// More than any screen is wide.
 const MAX_DIVIDER: i32 = 100_000;
@@ -248,6 +255,10 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .unwrap_or(false),
         edit_ssh_config: table
             .get(EDIT_SSH_CONFIG)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        ssh_config_include: table
+            .get(SSH_CONFIG_INCLUDE)
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
     })
@@ -325,6 +336,10 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
         let text = gettext("\"edit_ssh_config\" must be true or false");
         note(EDIT_SSH_CONFIG, &text);
     }
+    if table.get(SSH_CONFIG_INCLUDE).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"ssh_config_include\" must be true or false");
+        note(SSH_CONFIG_INCLUDE, &text);
+    }
     if table.get(SERVER_LOAD).is_some_and(|v| !v.is_bool()) {
         let text = gettext("\"server-load\" must be true or false");
         note(SERVER_LOAD, &text);
@@ -383,6 +398,23 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         if !edit || table.contains_key(EDIT_SSH_CONFIG) {
             document::set(table, EDIT_SSH_CONFIG, edit);
         }
+        let include = settings.ssh_config_include;
+        if !include || table.contains_key(SSH_CONFIG_INCLUDE) {
+            document::set(table, SSH_CONFIG_INCLUDE, include);
+        }
+        Ok(())
+    };
+    document::update(&file(config_dir), false, HEADER, edit)
+        .map(|_| ())
+        .map_err(|problem| problem.to_string())
+}
+
+/// Stores `ssh_config_include = false` alone, as the question about the
+/// Include line is answered with "Only in Lotse"; the other keys stay as
+/// they are. Blocking.
+pub fn decline_include(config_dir: &Path) -> Result<(), String> {
+    let edit = |document: &mut toml_edit::DocumentMut| {
+        document::set(document.as_table_mut(), SSH_CONFIG_INCLUDE, false);
         Ok(())
     };
     document::update(&file(config_dir), false, HEADER, edit)
@@ -430,6 +462,38 @@ mod tests {
         assert!(!load(&dir).expect("load").edit_ssh_config);
         save(&dir, &Settings::default()).expect("save");
         assert!(load(&dir).expect("load").edit_ssh_config);
+    }
+
+    #[test]
+    fn the_include_line_is_asked_for_until_declined() {
+        let dir = crate::testdir::TestDir::new("set-include");
+        assert!(load(&dir).expect("load").ssh_config_include);
+        save(&dir, &Settings::default()).expect("save");
+        let text = fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text.contains("ssh_config_include"), "{text}");
+        let off = Settings {
+            ssh_config_include: false,
+            ..Settings::default()
+        };
+        save(&dir, &off).expect("save");
+        let text = fs::read_to_string(file(&dir)).expect("read");
+        assert!(text.contains("ssh_config_include = false"), "{text}");
+        assert!(!load(&dir).expect("load").ssh_config_include);
+        // Declined in the question: that key alone, the others stay.
+        fs::write(file(&dir), "# mine\nserver-load = true\n").expect("write");
+        decline_include(&dir).expect("decline");
+        let text = fs::read_to_string(file(&dir)).expect("read");
+        assert_eq!(
+            text,
+            "# mine\nserver-load = true\nssh_config_include = false\n"
+        );
+        fs::write(file(&dir), "ssh_config_include = \"no\"\n").expect("write");
+        assert!(load(&dir).expect("load").ssh_config_include);
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("ssh_config_include"),
+            "{problems:?}"
+        );
     }
 
     #[test]
