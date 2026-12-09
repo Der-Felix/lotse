@@ -5335,3 +5335,26 @@ of one number.
       unit test; the dialog shows the box for SSH only and gives back what
       it shows.
     - Not tested: the list on a real screen.
+
+## The CI installs what the tests need (2026-12-09)
+
+374. **The containers of the CI get every package that the tests name.**
+    The CI on GitHub was red since 1.4.0 (c2c2f00): on Linux
+    `ftp_against_pyftpdlib` found no `python3-pyftpdlib`, and since
+    `scripts/ui-test.sh` stops at the first failure, the tests after it
+    never ran there. On macOS `strange_file_names_do_not_panic` could not
+    write its file `x\xff.conf`: APFS refuses a name that is not UTF-8
+    (EILSEQ).
+    - The workflows of GitHub (ci.yml) and Gitea (ci.yml, release.yml)
+      install what docs/site/contributing.md names for the tests:
+      `python3-pyftpdlib`, `socat`, `tigervnc-standalone-server`,
+      `tigervnc-tools`, `fonts-noto-core`, and `locales` with
+      `de_DE.UTF-8` made by `locale-gen`.
+    - The test of the core takes the refusal on macOS only; on Linux the
+      file must still be written, so the test keeps checking that such a
+      name breaks nothing.
+    - Checked: the core tests and clippy in WSL. Not checked: the run on
+      GitHub itself, which needs a push; further tests that only fail in
+      the container may come to light after the FTP test, since none of
+      them ran there before.
+

@@ -10,6 +10,13 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Fixed
+- The CI on GitHub installs every package that the tests need
+  (`python3-pyftpdlib`, `socat`, TigerVNC, `fonts-noto-core` and the locale
+  `de_DE.UTF-8`); without them it failed since 1.4.0. A test of the core no
+  longer fails on macOS, whose file system refuses a file name that is not
+  UTF-8.
+
 ## [1.5.2] - 2026-12-09
 
 1.5.1 was prepared but not released; its changes are part of this
