@@ -7,9 +7,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: lotse 1.5.1\n"
+"Project-Id-Version: lotse 1.5.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-09 16:39+0100\n"
+"POT-Creation-Date: 2026-12-09 16:53+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -4354,8 +4354,7 @@ msgid "port forwarding"
 msgstr ""
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:60
-#: data/io.github.der_felix.lotse.metainfo.xml.in:81
-msgid "SSH sessions:"
+msgid "Sessions and tabs:"
 msgstr ""
 
 #: data/io.github.der_felix.lotse.metainfo.xml.in:62
@@ -4369,228 +4368,261 @@ msgid ""
 "SFTP tabs no longer lose their connection now and then right after the login"
 msgstr ""
 
+#: data/io.github.der_felix.lotse.metainfo.xml.in:64
+msgid "MultiExec shows its terminals side by side, all at once"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:65
+msgid "Tabs can close after a regular end of their session"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:66
+msgid "SSH sessions can be offered first as jump hosts"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:67
+msgid ""
+"Ctrl+F for the filter, keys to split the view, and shortcuts that can be "
+"changed"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:68
+msgid ""
+"The vertical tabs of the sidebar and the quick-connect field can be hidden"
+msgstr ""
+
 #: data/io.github.der_felix.lotse.metainfo.xml.in:69
+msgid ""
+"Several folders deleted at once, with their sessions if wanted; the session "
+"tree keeps its place after saving"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:75
 msgid "Session tree and import:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:71
+#: data/io.github.der_felix.lotse.metainfo.xml.in:77
 msgid "Several sessions selected together, to open, move or delete them"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:72
+#: data/io.github.der_felix.lotse.metainfo.xml.in:78
 msgid "Buttons to open and close all folders; closed folders stay closed"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:73
+#: data/io.github.der_felix.lotse.metainfo.xml.in:79
 msgid ""
 "Jump hosts kept, removed or replaced for all sessions of an import, or "
 "changed afterwards for a folder"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:74
+#: data/io.github.der_felix.lotse.metainfo.xml.in:80
 msgid "Jump hosts with users of a domain; folders in the order of their names"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:75
+#: data/io.github.der_felix.lotse.metainfo.xml.in:81
 msgid "The middle mouse button closes a tab"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:83
+#: data/io.github.der_felix.lotse.metainfo.xml.in:87
+msgid "SSH sessions:"
+msgstr ""
+
+#: data/io.github.der_felix.lotse.metainfo.xml.in:89
 msgid "Log in once as another user from the menu of a session"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:84
+#: data/io.github.der_felix.lotse.metainfo.xml.in:90
 msgid "Connecting again logs in anew and shows the message of the server"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:85
+#: data/io.github.der_felix.lotse.metainfo.xml.in:91
 msgid "The names of one Host line are one entry in the session tree"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:91
+#: data/io.github.der_felix.lotse.metainfo.xml.in:97
 msgid "Dialogs and the MobaXterm import:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:93
+#: data/io.github.der_felix.lotse.metainfo.xml.in:99
 msgid "The session dialog is as high as the tab in front needs"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:94
+#: data/io.github.der_felix.lotse.metainfo.xml.in:100
 msgid "A click beside a dialog closes it, unless something in it was changed"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:95
+#: data/io.github.der_felix.lotse.metainfo.xml.in:101
 msgid ""
 "Sessions from MobaXterm with \"logout\" before their settings are imported"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:101
+#: data/io.github.der_felix.lotse.metainfo.xml.in:107
 msgid "Tunnels and help in the program:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:103
+#: data/io.github.der_felix.lotse.metainfo.xml.in:109
 msgid ""
 "Tunneling lists all saved tunnels with their state, to start, stop, edit and "
 "delete; a new tunnel is made in a dialog that draws its way"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:104
+#: data/io.github.der_felix.lotse.metainfo.xml.in:110
 msgid ""
 "Tunnels run without a terminal tab, can start with Lotse, and Lotse asks for "
 "their passwords and host keys in a dialog"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:105
+#: data/io.github.der_felix.lotse.metainfo.xml.in:111
 msgid ""
 "Documentation with F1, a \"?\" in every dialog, an \"i\" next to settings, "
 "and first steps in the empty session tree"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:106
+#: data/io.github.der_felix.lotse.metainfo.xml.in:112
 msgid ""
 "The documentation pages are installed with the package, with ten guides, "
 "troubleshooting and security"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:107
+#: data/io.github.der_felix.lotse.metainfo.xml.in:113
 msgid ""
 "A login to an SSH gateway is no longer reported as failed when the computer "
 "is busy"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:113
+#: data/io.github.der_felix.lotse.metainfo.xml.in:119
 msgid "Jump hosts, ~/.ssh/config and MobaXterm:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:115
+#: data/io.github.der_felix.lotse.metainfo.xml.in:121
 msgid ""
 "Several jump hosts as an ordered list, also for the SSH gateway of RDP and "
 "VNC; the way is shown, and an error names the station"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:116
+#: data/io.github.der_felix.lotse.metainfo.xml.in:122
 msgid ""
 "Hosts of ~/.ssh/config edited and deleted in the session dialog, only the "
 "changed options written, after a question and with a copy"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:117
+#: data/io.github.der_felix.lotse.metainfo.xml.in:123
 msgid ""
 "Export into a file of MobaXterm and as a page of HTML with links for "
 "MobaXterm; the import also reads MobaXterm's page"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:118
+#: data/io.github.der_felix.lotse.metainfo.xml.in:124
 msgid "Hosts of ~/.ssh/config go into the export"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:119
+#: data/io.github.der_felix.lotse.metainfo.xml.in:125
 msgid "A shared connection over jump hosts no longer ends with its first tab"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:125
+#: data/io.github.der_felix.lotse.metainfo.xml.in:131
 msgid "Corrections to the symbols and the file browser:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:127
+#: data/io.github.der_felix.lotse.metainfo.xml.in:133
 msgid ""
 "Lotse's symbols are its own and no longer depend on the icon theme of the "
 "desktop, so none is missing with the icon theme Breeze"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:128
+#: data/io.github.der_felix.lotse.metainfo.xml.in:134
 msgid "Colored symbols for folders, file types and links in the file browser"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:129
+#: data/io.github.der_felix.lotse.metainfo.xml.in:135
 msgid "Tools of the file browser evenly spaced, locked ones visibly dimmed"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:130
+#: data/io.github.der_felix.lotse.metainfo.xml.in:136
 msgid "Sizes shown short, such as \"2.2 K\" or \"35 M\""
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:136
+#: data/io.github.der_felix.lotse.metainfo.xml.in:142
 msgid "A new layout of the window, after the model of MobaXterm:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:138
+#: data/io.github.der_felix.lotse.metainfo.xml.in:144
 msgid ""
 "A title bar of its own and a toolbar with large colored symbols, or a "
 "compact one"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:139
+#: data/io.github.der_felix.lotse.metainfo.xml.in:145
 msgid ""
 "Vertical tabs for sessions, tools and files at the window edge, a sidebar "
 "that collapses, and quick connect above the session tree"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:140
+#: data/io.github.der_felix.lotse.metainfo.xml.in:146
 msgid ""
 "A file browser in the sidebar, with a path field, that opens files with the "
 "program of the desktop and can follow the terminal folder"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:141
+#: data/io.github.der_felix.lotse.metainfo.xml.in:147
 msgid ""
 "Delete, new file, rename and permissions on the server, each only after a "
 "question; uploads replace files through a temporary file"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:142
+#: data/io.github.der_felix.lotse.metainfo.xml.in:148
 msgid ""
 "A start page tab with only a house symbol, a clearly marked active tab and a "
 "notice in the terminal before an SSH connection starts"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:143
+#: data/io.github.der_felix.lotse.metainfo.xml.in:149
 msgid ""
 "A status bar with fields for host, user, time and tunnels, and the load of "
 "the server if switched on"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:144
+#: data/io.github.der_felix.lotse.metainfo.xml.in:150
 msgid "The session dialog in two columns at a fixed size"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:150
+#: data/io.github.der_felix.lotse.metainfo.xml.in:156
 msgid "A new surface, without new protocols:"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:152
+#: data/io.github.der_felix.lotse.metainfo.xml.in:158
 msgid "A start page with quick connect and the sessions opened last"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:153
+#: data/io.github.der_felix.lotse.metainfo.xml.in:159
 msgid ""
 "A status bar for SSH tabs with the state of the shared connection and the "
 "tunnels"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:154
+#: data/io.github.der_felix.lotse.metainfo.xml.in:160
 msgid "Own symbols for the kinds of sessions, and one look for all lists"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:155
+#: data/io.github.der_felix.lotse.metainfo.xml.in:161
 msgid ""
 "The file browser of an SSH tab in the sidebar, two columns in SFTP and FTP "
 "tabs"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:156
+#: data/io.github.der_felix.lotse.metainfo.xml.in:162
 msgid "RDP and VNC through an SSH gateway"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:157
+#: data/io.github.der_felix.lotse.metainfo.xml.in:163
 msgid "Import of sessions from MobaXterm, export and import of Lotse sessions"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:158
+#: data/io.github.der_felix.lotse.metainfo.xml.in:164
 msgid "A comment for each session"
 msgstr ""
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:164
+#: data/io.github.der_felix.lotse.metainfo.xml.in:170
 msgid ""
 "SSH, SFTP, RDP, VNC, telnet, serial lines, FTP and FTPS in one window, with "
 "a session tree, tunnels, MultiExec and helpers such as ping, port check and "

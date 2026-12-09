@@ -64,7 +64,7 @@ in step 1 above, check and install:
     gpg --dearmor < /etc/apt/keyrings/lotse-archive-keyring.asc > lotse-key.gpg
     gpgv --keyring ./lotse-key.gpg SHA256SUMS.asc SHA256SUMS
     sha256sum -c --ignore-missing SHA256SUMS
-    sudo apt install ./lotse_1.5.1-1_amd64.deb
+    sudo apt install ./lotse_1.5.2-1_amd64.deb
 
 A package installed this way is not updated by apt; use the repository for
 that.

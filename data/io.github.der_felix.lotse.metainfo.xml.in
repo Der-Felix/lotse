@@ -55,12 +55,18 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
-    <release version="1.5.1" date="2026-12-09">
+    <release version="1.5.2" date="2026-12-09">
       <description>
-        <p>SSH sessions:</p>
+        <p>Sessions and tabs:</p>
         <ul>
           <li>"Only in Lotse": SSH sessions without a change of ~/.ssh/config; Lotse's own ssh configuration is used instead</li>
           <li>SFTP tabs no longer lose their connection now and then right after the login</li>
+          <li>MultiExec shows its terminals side by side, all at once</li>
+          <li>Tabs can close after a regular end of their session</li>
+          <li>SSH sessions can be offered first as jump hosts</li>
+          <li>Ctrl+F for the filter, keys to split the view, and shortcuts that can be changed</li>
+          <li>The vertical tabs of the sidebar and the quick-connect field can be hidden</li>
+          <li>Several folders deleted at once, with their sessions if wanted; the session tree keeps its place after saving</li>
         </ul>
       </description>
     </release>

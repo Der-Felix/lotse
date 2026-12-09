@@ -10,6 +10,11 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-09
+
+1.5.1 was prepared but not released; its changes are part of this
+version.
+
 ### Added
 - Ctrl+F goes to the filter of the session tree while the keyboard is not
   in a tab; in a terminal, RDP or VNC tab the key stays with the program
@@ -36,6 +41,12 @@ published; none of them was uploaded.
 - "Offered as jump host" in the session dialog puts an SSH session first
   in the lists of jump hosts and SSH gateways (`jump-hosts` in
   sessions.toml; issue #30).
+- A code map of the source: docs/graph/GRAPH_REPORT.md and an interactive
+  graph on the website, made with graphify for every release.
+- The README shows how to install Lotse from the APT repository.
+- SSH sessions without a change of ~/.ssh/config: "Only in Lotse" in the
+  question about the Include line keeps the file as it is, and every ssh
+  of Lotse reads its own ~/.config/lotse/ssh_config instead (issue #9).
 
 ### Changed
 - MultiExec is marked more quietly: a plain band above the tabs with an
@@ -61,18 +72,6 @@ published; none of them was uploaded.
   the one of the divider.
 - After saving a session the session tree stays where it was scrolled to
   instead of jumping to the top (issue #31).
-
-## [1.5.1] - 2026-12-09
-
-### Added
-- A code map of the source: docs/graph/GRAPH_REPORT.md and an interactive
-  graph on the website, made with graphify for every release.
-- The README shows how to install Lotse from the APT repository.
-- SSH sessions without a change of ~/.ssh/config: "Only in Lotse" in the
-  question about the Include line keeps the file as it is, and every ssh
-  of Lotse reads its own ~/.config/lotse/ssh_config instead (issue #9).
-
-### Fixed
 - An SFTP tab now and then showed "Process ended" instead of the files:
   the connection that ssh leaves in the background could be ended by the
   hangup of the login terminal.

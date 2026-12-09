@@ -2,7 +2,27 @@
 
 # Status
 
-## Release preparation of 1.5.1
+## Release preparation of 1.5.2
+
+1.5.1 was prepared but not released; it is part of 1.5.2. On top of it
+GitHub issues 16 to 31 (DECISIONS 362 to 373): Ctrl+F for the filter of the
+tree, folders deleted with their sessions if wanted and several at once,
+the vertical tabs of the sidebar and the quick-connect field can be hidden,
+shortcuts that can be changed and keys to split the view, Ctrl+A and the
+arrow keys pass over the headings, MultiExec with its help, a quieter mark
+and its terminals side by side, one icon in the title bar on Windows, room
+in the import dialog, the keyboard in the tree after a click, tabs that
+close after a regular end, SSH sessions offered first as jump hosts, and
+the tree that keeps its place after saving.
+
+Tested in Debian 13 under WSL 2, Xvfb, `GSK_RENDERER=cairo`: 86 unit
+tests of the app, 255 of the core, 150 of 150 UI tests.
+Not checked: the new views on a real screen, the regular end of an RDP
+session (needs the RDP test server), and the Windows build with the exit
+code of a terminal, which only the CI builds; the guide picture of
+MultiExec still shows the old dialog.
+
+## Release preparation of 1.5.1 (not released, part of 1.5.2)
 
 GitHub issue 9, second part (DECISIONS 359): SSH sessions without the Include
 line. The question about the line has a third answer, "Only in Lotse": it

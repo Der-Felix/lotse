@@ -1,13 +1,26 @@
-lotse (1.5.1-1) trixie; urgency=medium
+lotse (1.5.2-1) trixie; urgency=medium
 
-  * New upstream version 1.5.1.
+  * New upstream version 1.5.2; 1.5.1 was not released and is part of it.
     - "Only in Lotse" in the question about the Include line keeps
       ~/.ssh/config as it is; every ssh of Lotse then reads
       ~/.config/lotse/ssh_config (GitHub issue 9).
     - SFTP tabs no longer lose their connection now and then right after
       the login.
+    - MultiExec shows its terminals side by side, all at once, and is
+      marked more quietly (GitHub issues 23, 25).
+    - Tabs can close after a regular end of their session (GitHub issue 29).
+    - SSH sessions can be offered first as jump hosts (GitHub issue 30).
+    - Ctrl+F for the filter, keys to split the view, shortcuts that can be
+      changed; the vertical tabs of the sidebar and the quick-connect
+      field can be hidden (GitHub issues 16, 19, 20, 21, 24).
+    - The session tree: deleting several folders, with their sessions if
+      wanted; Ctrl+A and the arrow keys pass over the headings; a click
+      brings the keyboard there; it keeps its place after saving (GitHub
+      issues 17, 18, 22, 28, 31).
+    - Windows: one icon in the title bar; the import dialog has room at
+      the top and the end (GitHub issues 26, 27).
 
- -- Felix <212129953+Der-Felix@users.noreply.github.com>  Wed, 09 Dec 2026 15:00:00 +0100
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Wed, 09 Dec 2026 20:00:00 +0100
 
 lotse (1.5.0-1) trixie; urgency=medium
 
