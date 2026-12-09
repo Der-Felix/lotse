@@ -454,10 +454,18 @@ fn outliving(mut command: Command, errors: Errors) -> Command {
     let Some(at) = command.argv.iter().position(|arg| arg == "-J") else {
         return command;
     };
+    // The configuration of Lotse (`-F`, decision 359) holds for the stations
+    // as well: they may be sessions of Lotse.
+    let config = command
+        .argv
+        .iter()
+        .position(|arg| arg == "-F")
+        .and_then(|at| command.argv.get(at + 1))
+        .cloned();
     let Some(proxy) = command
         .argv
         .get(at + 1)
-        .and_then(|jump| proxy_command(jump, errors))
+        .and_then(|jump| proxy_command(jump, config.as_deref(), errors))
     else {
         return command;
     };
@@ -469,7 +477,7 @@ fn outliving(mut command: Command, errors: Errors) -> Command {
     command
 }
 
-fn proxy_command(jump: &str, errors: Errors) -> Option<String> {
+fn proxy_command(jump: &str, config: Option<&str>, errors: Errors) -> Option<String> {
     let stations = chain::split(jump);
     if stations.is_empty() || chain::first_wrong(&stations).is_some() {
         return None;
@@ -489,7 +497,11 @@ fn proxy_command(jump: &str, errors: Errors) -> Option<String> {
         } else {
             address.to_owned()
         };
-        let mut line = "ssh -o ControlMaster=no -o ControlPath=none".to_owned();
+        let mut line = "ssh".to_owned();
+        if let Some(config) = config {
+            line += &format!(" -F {}", shell_quote(&config.replace('%', "%%")));
+        }
+        line += " -o ControlMaster=no -o ControlPath=none";
         if let Some(inner) = &proxy {
             let inner = inner.replace('%', "%%");
             line += &format!(" -o {}", shell_quote(&format!("ProxyCommand={inner}")));
@@ -528,6 +540,32 @@ mod tests {
         assert_eq!(kept.argv[..2], ["env", "--ignore-signal=HUP"]);
         assert_eq!(kept.argv[2..], command.argv[..]);
         assert_eq!((kept.title, kept.env), (command.title, command.env));
+    }
+
+    #[test]
+    fn the_stations_read_the_configuration_of_lotse_as_well() {
+        let target = Target {
+            jump: Some("j1,j2".into()),
+            ..Target::alias("t")
+        };
+        let config = "/home/me/.config/lotse/ssh_config";
+        let command = ssh::command_with_config(&target, None, Some(config));
+        let argv = outliving(command, Errors::Terminal).argv;
+        assert_eq!(argv[..3], ["ssh", "-F", config]);
+        assert_eq!(
+            argv[argv.len() - 3],
+            "ProxyCommand=env --ignore-signal=HUP ssh -F '/home/me/.config/lotse/ssh_config' -o ControlMaster=no -o ControlPath=none -o 'ProxyCommand=ssh -F '\\''/home/me/.config/lotse/ssh_config'\\'' -o ControlMaster=no -o ControlPath=none -W '\\''[%%h]:%%p'\\'' j1' -W '[%h]:%p' j2 2>/dev/tty"
+        );
+        // A percent sign in the path is no token, also one station further in.
+        let odd = "/home/me/100%/ssh_config";
+        let command = ssh::command_with_config(&target, None, Some(odd));
+        let argv = outliving(command, Errors::Terminal).argv;
+        let proxy = &argv[argv.len() - 3];
+        assert!(
+            proxy.contains("-F '/home/me/100%%/ssh_config' -o ControlMaster=no")
+                && proxy.contains("/home/me/100%%%%/ssh_config"),
+            "{proxy}"
+        );
     }
 
     #[test]

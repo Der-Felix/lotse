@@ -1953,14 +1953,26 @@ impl NewSessionDialog {
                 return;
             };
             this.confirm.set(None);
-            if response == "add" {
-                this.save(input, Some(include));
-            } else {
-                this.set_busy(false);
+            match response {
+                "add" => this.save(input, Some(include)),
+                ONLY_IN_LOTSE => this.save_only_in_lotse(input),
+                _ => this.set_busy(false),
             }
         });
         self.confirm.set(Some(&dialog));
         dialog.present(Some(&self.dialog));
+    }
+
+    /// "Only in Lotse": ~/.ssh/config stays as it is, and the session is
+    /// saved for the ssh of Lotse alone.
+    fn save_only_in_lotse(self: &Rc<Self>, input: NewSession) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            match keep_ssh_config().await {
+                Ok(()) => this.save(input, None),
+                Err(reason) => this.fail(&reason),
+            }
+        });
     }
 
     fn fail(&self, reason: &str) {
@@ -2213,8 +2225,21 @@ pub fn config_question(
     dialog
 }
 
-/// Asks before ~/.ssh/config gets the Include line: answered with "add" or
-/// "cancel".
+/// The answer to the question about the Include line that leaves
+/// ~/.ssh/config as it is (decision 359).
+pub const ONLY_IN_LOTSE: &str = "lotse";
+
+/// After "Only in Lotse": stores the choice and hands Lotse's own ssh
+/// configuration to every ssh of Lotse (store::keep_ssh_config).
+pub async fn keep_ssh_config() -> Result<(), String> {
+    let config_dir = paths().config();
+    gio::spawn_blocking(move || store::keep_ssh_config(&config_dir))
+        .await
+        .unwrap_or_else(|_| Err(gettext("internal error")))
+}
+
+/// Asks before ~/.ssh/config gets the Include line: answered with "add",
+/// `ONLY_IN_LOTSE` or "cancel".
 pub fn include_question(include: &Include) -> adw::AlertDialog {
     {
         let body = match &include.backup {
@@ -2236,12 +2261,19 @@ pub fn include_question(include: &Include) -> adw::AlertDialog {
                 ("{backup}", &backup),
             ],
         );
+        let body = format!(
+            "{body}\n\n{}",
+            gettext(
+                "Or leave the file as it is: then only Lotse knows these sessions, ssh outside of Lotse does not. settings.toml keeps the choice (ssh_config_include).",
+            )
+        );
         let dialog = adw::AlertDialog::builder()
             .heading(gettext("Change the SSH Configuration?"))
             .body(body)
             .extra_child(&crate::help::link(crate::help::INCLUDE))
             .build();
         dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response(ONLY_IN_LOTSE, &gettext("Only in _Lotse"));
         dialog.add_response("add", &gettext("_Add Line"));
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("cancel"));

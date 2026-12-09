@@ -589,6 +589,11 @@ pub async fn start_on_launch() -> Vec<(Saved, String)> {
     if DONE.replace(true) {
         return Vec::new();
     }
+    // Before the first ssh: where ~/.ssh/config has no Include line, ssh
+    // reads the configuration of Lotse (decision 359). The window reports
+    // a failure when it reads the settings.
+    let config = platform::paths().config();
+    let _ = gio::spawn_blocking(move || lotse_core::store::apply_own_config(&config)).await;
     load(false).await;
     let mut failed = Vec::new();
     for saved in all_saved().into_iter().filter(|saved| saved.on_start) {

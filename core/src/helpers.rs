@@ -43,7 +43,15 @@ pub fn place_of(host: &Host) -> Option<Place> {
 
 /// `ssh -G`: what ssh would connect to, without connecting.
 pub fn resolve_arguments(target: &Target) -> Vec<String> {
+    resolve_arguments_with_config(target, crate::ssh::own_config().as_deref())
+}
+
+/// `resolve_arguments` with the configuration file of Lotse (`-F`), or none.
+pub fn resolve_arguments_with_config(target: &Target, config: Option<&str>) -> Vec<String> {
     let mut argv = vec!["ssh".to_owned(), "-G".to_owned()];
+    if let Some(config) = config {
+        argv.extend(["-F".to_owned(), config.to_owned()]);
+    }
     if let Some(user) = &target.user {
         argv.extend(["-l".to_owned(), user.clone()]);
     }
@@ -258,6 +266,21 @@ mod tests {
         assert_eq!(
             resolve_arguments(&target),
             ["ssh", "-G", "-l", "me", "-p", "2200", "--", "box"]
+        );
+        assert_eq!(
+            resolve_arguments_with_config(&target, Some("/c/ssh_config")),
+            [
+                "ssh",
+                "-G",
+                "-F",
+                "/c/ssh_config",
+                "-l",
+                "me",
+                "-p",
+                "2200",
+                "--",
+                "box"
+            ]
         );
     }
 

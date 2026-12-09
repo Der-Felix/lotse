@@ -117,9 +117,10 @@ cat > "$work/bin/ssh" <<'EOF'
 if [ -n "${LOTSE_TEST_SSHD:-}" ]; then
     exec /usr/bin/ssh -F "$LOTSE_TEST_SSHD/config" "$@"
 fi
-# Questions about the connection are not connections.
-case "$1 $3" in
-    "-G "*|"-F "*) printf '%s\n' "$*" >> "$LOTSE_TEST_SSH_LOG.questions"; exit 1 ;;
+# Questions about the connection are not connections: ssh -G, and ssh -F none
+# over a shared connection. A tab may start with -F (decision 359).
+case "$1 $2" in
+    "-G "*|"-F none") printf '%s\n' "$*" >> "$LOTSE_TEST_SSH_LOG.questions"; exit 1 ;;
 esac
 { printf '%s\n' "$@"; echo; } >> "$LOTSE_TEST_SSH_LOG"
 exec sleep 60
