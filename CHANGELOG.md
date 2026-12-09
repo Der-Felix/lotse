@@ -52,6 +52,8 @@ published; none of them was uploaded.
   F2 could still go to the terminal (issue #28).
 - The second pane of a split view no longer has a line of its own beside
   the one of the divider.
+- After saving a session the session tree stays where it was scrolled to
+  instead of jumping to the top (issue #31).
 
 ## [1.5.1] - 2026-12-09
 

@@ -5264,3 +5264,19 @@ of one number.
       once inside the tree. A real mouse was not used: the test starts the
       gesture of the tree directly. A probe showed that a click on a
       session row already took the keyboard before.
+
+371. **The session tree keeps its place when it is shown again.** GitHub
+    issue 31: after OK in "Edit Session" the list jumped to the top.
+    - Each change of the sessions builds a new model for the list, and GTK
+      starts a list with a new model at the top.
+    - With the same filter as before, the list goes back to where it was
+      scrolled to. GTK sets it to the top again as it lays the new rows
+      out and learns their height only then, so for 500 ms each change of
+      the size goes back to that place; scrolling by the user changes the
+      value, not the size, and is left alone. A shorter list ends at its
+      end. A new filter starts at the top, as before.
+    - Not kept: the selection and the row with the keyboard; the list is
+      new. Asked for was the place.
+    - Tests: the headings test scrolls a short window to the end, shows the
+      tree again and finds it there, and a filter at the top. Without the
+      repeated setting the list was at 0 in that test.
