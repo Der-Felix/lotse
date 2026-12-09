@@ -25,6 +25,16 @@ published; none of them was uploaded.
 - The keys of the shortcuts can be changed in `[shortcuts]` of
   settings.toml, for example `new-tab = "<Ctrl>t"`; "Keyboard Shortcuts"
   shows the keys in use (issue #20).
+- MultiExec shows its terminals side by side, all at once; "All at Once"
+  in its band goes back to one tab at a time (issue #25).
+- The MultiExec dialog has the "?" of the help at the top right, as the
+  other dialogs with a header do (issue #23).
+
+### Changed
+- MultiExec is marked more quietly: a plain band above the tabs with an
+  orange edge, a thin orange line around each of its terminals and the
+  orange edge of their tabs; the bar inside each terminal is gone
+  (issue #25).
 
 ### Fixed
 - The key Delete on several selected folders deleted only the first; it
@@ -37,6 +47,11 @@ published; none of them was uploaded.
   (issue #26).
 - The import and export dialogs have room below the header bar and at the
   end of their content (issue #27).
+- A click in the session tree brings the keyboard there also on a heading,
+  below the rows and for the menu of a row; before, keys such as Delete or
+  F2 could still go to the terminal (issue #28).
+- The second pane of a split view no longer has a line of its own beside
+  the one of the divider.
 
 ## [1.5.1] - 2026-12-09
 

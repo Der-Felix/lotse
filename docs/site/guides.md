@@ -152,8 +152,10 @@ More: [opening a file](file-browser.md#opening-a-file).
 1. Open a terminal tab for each server.
 2. Click **MultiExec** in the toolbar. Tick the terminals that take part,
    at least two, and click **Start MultiExec**.
-3. Type in one of them: it goes to all of them at once. An orange band
-   above the tabs and an orange frame show which ones take part.
+3. They are shown side by side. Type in one of them: it goes to all of
+   them at once. The band above the tabs and a thin orange line show
+   which ones take part; "All at Once" in the band shows one tab at a
+   time.
 4. **Stop MultiExec** in the band, or the button in the toolbar, ends it.
 
 ![The choice of terminals for MultiExec](pictures/guide-multiexec.png)

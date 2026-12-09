@@ -5189,3 +5189,78 @@ of one number.
       with its line and keeps the user's line when saving; a window test
       changes new-tab, removes split-vertical, reports an unknown name and
       keys GTK cannot read, and goes back to the defaults without the table.
+
+## MultiExec: help, quieter marks, tiles; the keyboard after a click in the tree (2026-12-09)
+
+368. **The MultiExec dialog is a dialog with a header; the RDP login stays
+    an alert.** GitHub issue 23 asks for the "?" in the MultiExec dialog
+    and the RDP login.
+    - An AdwAlertDialog has no header of its own (its child is an internal
+      AdwGizmo), so the "?" cannot go to the top right there; the link to
+      the help in the text is what it can have.
+    - The MultiExec chooser becomes an adw::Dialog with an AdwHeaderBar, as
+      the tunnels have: "Cancel" at the start, "Start MultiExec" (red) and
+      the "?" at the end, the terminals in a scrolled box. Enter starts
+      nothing: there is no default button, as there was no default response
+      before.
+    - The RDP login keeps its alert and its link: RdpTab answers its
+      responses ("login", "cancel") and the RDP tests drive it by them; a
+      header there would change both for one button.
+    - Tests: the MultiExec window test checks the "?" of the dialog, besides
+      what it checked before through the same helpers.
+
+369. **MultiExec: one band, a thin line, the tab edge; its terminals in
+    tiles.** GitHub issue 25 finds three loud marks, none of which can be
+    hidden, and asks to see all MultiExec terminals at once.
+    - The band above the tabs stays (it has the names and "Stop"), but
+      plain: the colours of the panels with an orange edge on the left. The
+      terminals get a 1 px orange outline instead of a 2 px red border, the
+      tabs keep the orange top edge but no orange text, and the bar inside
+      each terminal is gone. An outline, not a border, so the size of a
+      terminal does not change.
+    - "All at Once" in the band (on at each start): the terminals that take
+      part go into a grid of tiles, as many columns as rows or one more,
+      each with the name of its tab. As with the split view nothing is
+      detached: the content leaves its tab for the tile and comes back; the
+      tab shows a note meanwhile. The tiles are shown while one of their
+      tabs is selected, the panes for any other tab. Splitting, stopping
+      MultiExec or the end of one of its terminals ends the tiles.
+    - The tile that has the keyboard is the tab that is worked in
+      (active_page), for the status bar and the actions.
+    - The grid is not homogeneous; the tiles expand. A homogeneous grid with
+      spacing rounded a tile 2 px below its minimum.
+    - Found on the way: the second pane of the split view had a 1 px border
+      on its left or top side, after the orientation. Turning from one
+      above the other to side by side, GTK measured the pane with the old
+      style and gave the terminal 1 px less than its minimum (a GTK
+      warning, so a failed UI test). The border only doubled the line of
+      the divider, so it is gone. The hidden bar of MultiExec in each
+      terminal had made terminals wider than they needed and hid this.
+    - Tests: the MultiExec window test checks the tiles, that another tab
+      shows alone and one of theirs brings the tiles back, that "All at
+      Once" puts the contents back into their tabs, and finds the terminals
+      in the tiles for the rest; the split test passes without warnings.
+    - Not seen on a real screen: how the tiles look with many terminals
+      and how narrow a tile can become before the window grows.
+
+370. **A click in the session tree takes the keyboard there.** GitHub issue
+    28: after a click in the session list or its menu, shortcuts still went
+    to the terminal.
+    - GTK moves the keyboard to a row on a click only if the row can be
+      selected: a click on a heading, below the rows, or with the right
+      button for the menu left it where it was. Delete, F2 or Ctrl+F then
+      went to the terminal.
+    - A click gesture of the tree, in the capture phase and claiming
+      nothing, gives the keyboard to the clicked row, or to the last row
+      for a click below them, unless the tree has it already. A heading
+      passes it on to the next session as the arrows do (decision 362). It
+      happens before the row answers, so the menu of a row gives the
+      keyboard back to the row when it closes.
+    - The menus of the header bar keep GTK's way: closed, they give the
+      keyboard back to where it was, so that a menu does not take it from a
+      terminal.
+    - Tests: the headings test clicks from a field outside the tree on a
+      heading, on a session with the right button and below the rows, and
+      once inside the tree. A real mouse was not used: the test starts the
+      gesture of the tree directly. A probe showed that a click on a
+      session row already took the keyboard before.
