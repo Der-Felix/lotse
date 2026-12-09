@@ -33,6 +33,9 @@ published; none of them was uploaded.
   (`close-ended-tabs` in settings.toml, off by default) closes SSH, telnet,
   serial and RDP tabs after a regular end; after an error, a lost
   connection or a failed start the tab stays with what it says (issue #29).
+- "Offered as jump host" in the session dialog puts an SSH session first
+  in the lists of jump hosts and SSH gateways (`jump-hosts` in
+  sessions.toml; issue #30).
 
 ### Changed
 - MultiExec is marked more quietly: a plain band above the tabs with an

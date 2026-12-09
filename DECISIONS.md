@@ -5308,3 +5308,30 @@ of one number.
       (stays), and off again (stays).
     - Not tested: the RDP end, which needs the RDP test server, and the
       Windows exit code, which only the CI builds.
+
+## Sessions offered as jump hosts (2026-12-09)
+
+373. **Marked SSH sessions come first in the lists of jump hosts.** GitHub
+    issue 30 (the list of the jump hosts holds every SSH session; the
+    reporter wants to mark the ones that are jump hosts). Chosen by the
+    user on 2026-12-09: a box in the session dialog, the marked sessions
+    first, the others below.
+    - The mark lives in `sessions.toml` as `jump-hosts = [...]`, like the
+      favorites, so that it is the same for sessions of Lotse and hosts of
+      `~/.ssh/config`, and no file of ssh gets a line that is not ssh's.
+      Only SSH sessions count; another name or a value that is no list is
+      reported with its line, as for the favorites.
+    - "Offered as jump host" sits in the tab Bookmark beside "Favorite" and
+      is shown for SSH only. Saving a new session or one that exists adds
+      the alias or takes it out; a rename moves it, a delete removes it,
+      also for hosts of `~/.ssh/config` (`place_config_host`,
+      `delete_config_host`). `document::update` writes only on a change,
+      and the comments of the file stay.
+    - The lists of jump hosts and SSH gateways show the marked sessions in
+      the order of `jump-hosts`, then all others by name, as before.
+    - Tests: in the core the mark through dialog, rename, delete and a host
+      of `~/.ssh/config`, which keeps its file; the messages for a value
+      that is no list and for names that are no SSH session. The order as a
+      unit test; the dialog shows the box for SSH only and gives back what
+      it shows.
+    - Not tested: the list on a real screen.

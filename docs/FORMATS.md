@@ -139,6 +139,10 @@ means it here, and it is listed once in a folder.
 
     favorites = ["web1", "rdp:Office PC"]
 
+    # SSH sessions shown first in the lists of jump hosts and SSH gateways
+    # (since 1.5.2).
+    jump-hosts = ["bastion", "inner"]
+
     [[folder]]
     name = "Production"
     hosts = ["web1", "web2"]
@@ -154,7 +158,10 @@ means it here, and it is listed once in a folder.
     hosts = ["lab-router"]
 
 A name that matches no host, a folder without a name, or a list that is not a
-list is reported with its line; the rest of the file is used. Sessions made in
+list is reported with its line; the rest of the file is used. `jump-hosts`
+takes only SSH sessions; "Offered as jump host" in the "New session" dialog
+adds a session there or takes it out, and the entry follows a renamed
+session and goes with a deleted one. Sessions made in
 the "New session" dialog carry their folder themselves (see below) and need no
 entry here.
 
