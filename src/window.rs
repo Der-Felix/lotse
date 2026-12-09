@@ -11397,6 +11397,46 @@ mod tests {
         answer(None, "yes");
         wait_until("both deleted", || !has("fresher-copy") && !has(&copy));
         assert!(!file("fresher-copy").exists() && !file(&copy).exists());
+
+        // A folder deleted with its sessions, ticked in the question (GitHub
+        // issue 17); a host of ~/.ssh/config in it only moves up.
+        let dialog = window.new_session();
+        settle(100);
+        dialog.fill(&NewSession {
+            name: "doomed".into(),
+            host: "192.0.2.62".into(),
+            folder: "Gone".into(),
+            ..NewSession::default()
+        });
+        dialog.press_save();
+        wait_until("saved", || has("doomed") && has("Gone 1"));
+        menu(Some("web1"));
+        window.sessions.pick("move");
+        answer(Some("Gone"), "yes");
+        wait_until("moved", || has("Gone 2"));
+        menu(Some("Gone 2"));
+        window.sessions.pick("delete-folder");
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        assert!(
+            question.body().contains("~/.ssh/config"),
+            "{}",
+            question.body()
+        );
+        let check = question.extra_child().and_downcast::<gtk::CheckButton>();
+        let check = check.expect("check box");
+        assert!(!check.is_active());
+        check.set_active(true);
+        answer(None, "yes");
+        wait_until("folder and session gone", || {
+            !has("Gone 2") && !has("doomed")
+        });
+        assert!(!file("doomed").exists());
+        assert!(has("web1"));
+        assert_eq!(
+            std::fs::read(home.join(".ssh/config")).expect("config"),
+            expected
+        );
         window.window.close();
     }
 

@@ -46,6 +46,50 @@ fn names_of(hosts: &[Host]) -> String {
     listed(hosts.iter().map(|host| host.name().to_owned()).collect())
 }
 
+/// The check box of a question about deleting folders (GitHub issue 17):
+/// whether Lotse's own sessions in them go as well. Off at first; none
+/// where there are no such sessions.
+fn sessions_too(own: &[Host], several: bool) -> Option<gtk::CheckButton> {
+    if own.is_empty() {
+        return None;
+    }
+    let text = if several {
+        gettext(
+            "Delete the sessions in these folders as well: {names}. Saved tunnels of SSH sessions go with them; stored passwords stay in the password store.",
+        )
+    } else {
+        gettext(
+            "Delete the sessions in this folder as well: {names}. Saved tunnels of SSH sessions go with them; stored passwords stay in the password store.",
+        )
+    };
+    let label = gtk::Label::builder()
+        .label(text.replace("{names}", &names_of(own)))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    let check = gtk::CheckButton::builder().active(false).build();
+    check.set_child(Some(&label));
+    Some(check)
+}
+
+/// The sessions to delete with the folders: all of `own` if the box is
+/// ticked, else none.
+fn chosen(check: Option<&gtk::CheckButton>, own: &[Host]) -> Vec<Target> {
+    if check.is_some_and(gtk::CheckButton::is_active) {
+        own.iter().map(target_of).collect()
+    } else {
+        Vec::new()
+    }
+}
+
+/// Hosts of ~/.ssh/config are deleted only one by one (decision 291).
+fn config_hosts_stay(count: usize) -> String {
+    gettext(
+        "Hosts of ~/.ssh/config are never deleted with a folder; those in it move one folder up: {count}.",
+    )
+    .replace("{count}", &count.to_string())
+}
+
 /// Folders by their paths, as "Office/Floor 1".
 fn folder_names(folders: &[Vec<String>]) -> String {
     listed(folders.iter().map(|path| path.join("/")).collect())
@@ -522,18 +566,26 @@ pub fn run(
                 answer,
             ))
         }
-        Request::DeleteFolders { folders, hosts } => {
+        Request::DeleteFolders {
+            folders,
+            hosts,
+            inside,
+        } => {
             let heading = if hosts.is_empty() {
                 gettext("Delete {count} Folders?").replace("{count}", &folders.len().to_string())
             } else {
                 gettext("Delete the Selected Folders and Sessions?")
             };
-            let mut body = vec![
+            let folders_go = if inside.own.is_empty() {
                 gettext(
                     "These folders and the folders in them are deleted: {names}. No session in them is deleted: they move one folder up.",
                 )
-                .replace("{names}", &folder_names(&folders)),
-            ];
+            } else {
+                gettext(
+                    "These folders and the folders in them are deleted: {names}. The sessions in them move one folder up, unless they are deleted as well.",
+                )
+            };
+            let mut body = vec![folders_go.replace("{names}", &folder_names(&folders))];
             if !hosts.is_empty() {
                 body.push(
                     gettext(
@@ -542,29 +594,39 @@ pub fn run(
                     .replace("{names}", &names_of(&hosts)),
                 );
             }
+            if inside.others > 0 {
+                body.push(config_hosts_stay(inside.others));
+            }
+            let check = sessions_too(&inside.own, true);
             let targets: Vec<Target> = hosts.iter().map(target_of).collect();
-            let answer = move |_| {
-                let (targets, folders) = (targets.clone(), folders.clone());
-                change(
-                    &hooks,
-                    move |home, config| {
-                        // First the folders, while their sessions still
-                        // hold them; none lies in another
-                        // (sidebar::selected_folders). A session is found
-                        // by its name wherever it moved.
-                        for path in &folders {
-                            manage::delete_folder(home, config, path)?;
-                        }
-                        for target in &targets {
-                            manage::delete(home, config, target)?;
-                        }
-                        Ok(())
-                    },
-                    |()| None,
-                );
-            };
+            let answer = glib::clone!(
+                #[strong]
+                check,
+                move |_| {
+                    let mut targets = targets.clone();
+                    targets.extend(chosen(check.as_ref(), &inside.own));
+                    let folders = folders.clone();
+                    change(
+                        &hooks,
+                        move |home, config| {
+                            // First the folders, while their sessions still
+                            // hold them; none lies in another
+                            // (sidebar::selected_folders). A session is found
+                            // by its name wherever it moved.
+                            for path in &folders {
+                                manage::delete_folder(home, config, path)?;
+                            }
+                            for target in &targets {
+                                manage::delete(home, config, target)?;
+                            }
+                            Ok(())
+                        },
+                        |()| None,
+                    );
+                }
+            );
             let yes = gettext("_Delete");
-            Some(ask(
+            let dialog = ask(
                 parent,
                 &heading,
                 &body.join("\n\n"),
@@ -572,24 +634,59 @@ pub fn run(
                 true,
                 None,
                 answer,
-            ))
+            );
+            dialog.set_extra_child(check.as_ref());
+            Some(dialog)
         }
-        Request::DeleteFolder(path) => {
+        Request::DeleteFolder { path, inside } => {
             let name = path.last().cloned().unwrap_or_default();
             let heading = gettext("Delete the Folder {name}?").replace("{name}", &name);
-            let body = gettext(
-                "The folder and the folders in it are deleted. No session is deleted: they move one folder up.",
+            let mut body = vec![if inside.own.is_empty() {
+                gettext(
+                    "The folder and the folders in it are deleted. No session is deleted: they move one folder up.",
+                )
+            } else {
+                gettext(
+                    "The folder and the folders in it are deleted. The sessions in them move one folder up, unless they are deleted as well.",
+                )
+            }];
+            if inside.others > 0 && !inside.own.is_empty() {
+                body.push(config_hosts_stay(inside.others));
+            }
+            let check = sessions_too(&inside.own, false);
+            let answer = glib::clone!(
+                #[strong]
+                check,
+                move |_| {
+                    let path = path.clone();
+                    let targets = chosen(check.as_ref(), &inside.own);
+                    change(
+                        &hooks,
+                        move |home, config| {
+                            // First the folder, while its sessions still
+                            // hold it; then the sessions, by their names.
+                            manage::delete_folder(home, config, &path)?;
+                            for target in &targets {
+                                manage::delete(home, config, target)?;
+                            }
+                            Ok(())
+                        },
+                        |()| None,
+                    );
+                }
             );
-            let answer = move |_| {
-                let path = path.clone();
-                change(
-                    &hooks,
-                    move |home, config| manage::delete_folder(home, config, &path),
-                    |()| None,
-                );
-            };
             let yes = gettext("_Delete");
-            Some(ask(parent, &heading, &body, &yes, true, None, answer))
+            let dialog = ask(
+                parent,
+                &heading,
+                &body.join("\n\n"),
+                &yes,
+                true,
+                None,
+                answer,
+            );
+            dialog.set_extra_child(check.as_ref());
+            Some(dialog)
         }
     }
 }

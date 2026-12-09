@@ -37,6 +37,16 @@ enum Row {
     Node(Node),
 }
 
+/// What lies in folders that are to be deleted (GitHub issue 17): Lotse's
+/// own sessions, which the question offers to delete with them, and how many
+/// hosts of ~/.ssh/config, which move one folder up in any case
+/// (decision 291).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Inside {
+    pub own: Vec<Host>,
+    pub others: usize,
+}
+
 /// What the user asks for in the menu of a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
@@ -53,7 +63,10 @@ pub enum Request {
     /// With the folder that it is made in.
     NewFolder(Vec<String>),
     RenameFolder(Vec<String>),
-    DeleteFolder(Vec<String>),
+    DeleteFolder {
+        path: Vec<String>,
+        inside: Inside,
+    },
     /// Opens every session in the folder and its folders.
     OpenAll(Vec<String>),
     Ping(Host),
@@ -73,6 +86,8 @@ pub enum Request {
     DeleteFolders {
         folders: Vec<Vec<String>>,
         hosts: Vec<Host>,
+        /// Without the selected sessions.
+        inside: Inside,
     },
     /// Jump hosts and SSH gateways of a folder, a selection or all sessions,
     /// removed or replaced together: the sessions that Lotse may change,
@@ -800,6 +815,25 @@ impl Inner {
         all.iter().filter(|path| !inside(path)).cloned().collect()
     }
 
+    /// The sessions in these folders and the folders in them, but those in
+    /// `skip`: Lotse's own, and how many others.
+    fn inside(&self, folders: &[Vec<String>], skip: &[Host]) -> Inside {
+        let tree = self.tree.borrow();
+        let mut inside = Inside::default();
+        let mut seen: HashSet<String> = skip.iter().map(Host::key).collect();
+        for host in folders.iter().flat_map(|path| tree.hosts_in(path)) {
+            if !seen.insert(host.key()) {
+                continue;
+            }
+            if self.is_own(&host) {
+                inside.own.push(host);
+            } else {
+                inside.others += 1;
+            }
+        }
+        inside
+    }
+
     /// The key Delete: asks to delete what is selected, as its menu would.
     /// Returns whether there was something to delete.
     fn delete_selected(&self) -> bool {
@@ -816,8 +850,13 @@ impl Inner {
                 if !hosts.iter().all(|host| self.is_own(host)) {
                     return false;
                 }
+                let inside = self.inside(&folders, &hosts);
                 if let Some(handler) = &*self.on_request.borrow() {
-                    handler(Request::DeleteFolders { folders, hosts });
+                    handler(Request::DeleteFolders {
+                        folders,
+                        hosts,
+                        inside,
+                    });
                 }
                 return true;
             }
@@ -960,7 +999,10 @@ impl Inner {
             ("new-folder", Clicked::Folder(path)) => Request::NewFolder(path),
             ("new-folder", Clicked::Nothing) => Request::NewFolder(Vec::new()),
             ("rename-folder", Clicked::Folder(path)) => Request::RenameFolder(path),
-            ("delete-folder", Clicked::Folder(path)) => Request::DeleteFolder(path),
+            ("delete-folder", Clicked::Folder(path)) => {
+                let inside = self.inside(std::slice::from_ref(&path), &[]);
+                Request::DeleteFolder { path, inside }
+            }
             ("ping", Clicked::Host(host, _)) => Request::Ping(*host),
             ("check-port", Clicked::Host(host, _)) => Request::CheckPort(*host),
             ("log-in-as", Clicked::Host(host, _)) => {
@@ -1958,11 +2000,14 @@ mod tests {
             [
                 Request::DeleteHosts(two),
                 Request::Delete(one),
-                Request::DeleteFolder(path),
+                Request::DeleteFolder { path, inside },
             ] => {
                 assert_eq!(keys(two), ["rdp:desk", "rdp:loose"]);
                 assert_eq!(one.key(), "rdp:loose");
                 assert_eq!(path, &["Office".to_owned()]);
+                // What the question offers to delete with it (issue 17).
+                assert_eq!(keys(&inside.own), ["rdp:desk"]);
+                assert_eq!(inside.others, 0);
             }
             other => panic!("{other:?}"),
         }
@@ -1986,16 +2031,22 @@ mod tests {
                 Request::DeleteFolders {
                     folders: first,
                     hosts: none,
+                    inside: in_first,
                 },
                 Request::DeleteFolders {
                     folders: second,
                     hosts: some,
+                    inside: in_second,
                 },
             ] => {
                 assert_eq!(first, &[path("Databases"), path("Office")]);
                 assert!(none.is_empty());
+                // db1 is a host of ~/.ssh/config: it only moves up.
+                assert_eq!(keys(&in_first.own), ["rdp:desk"]);
+                assert_eq!(in_first.others, 1);
                 assert_eq!(second, &[path("Office")]);
                 assert_eq!(keys(some), ["rdp:loose"]);
+                assert_eq!(keys(&in_second.own), ["rdp:desk"]);
             }
             other => panic!("{other:?}"),
         }
