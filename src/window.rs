@@ -441,7 +441,7 @@ impl MainWindow {
         );
         let views = gtk::Stack::new();
         views.set_vexpand(true);
-        views.add_named(split.widget(), Some("tabs"));
+        views.add_named(split.root(), Some("tabs"));
         views.add_named(home.widget(), Some("home"));
         content.append(&views);
 
@@ -674,6 +674,7 @@ impl MainWindow {
                 call(&|this| {
                     this.set_fullscreen(false);
                     this.follow_split();
+                    this.follow_tiles();
                     this.follow_tab();
                     this.update_status();
                     if let Some(page) = this.tabs.selected_page() {
@@ -913,6 +914,14 @@ impl MainWindow {
         self.add_action("record", |this| this.toggle_recording());
         self.add_action("multi-exec", |this| {
             this.choose_multi();
+        });
+        let weak = Rc::downgrade(self);
+        self.multi_band.connect_tiles(move |on| {
+            if let Some(this) = weak.upgrade() {
+                if on != this.split.is_tiled() {
+                    this.set_tiles(on);
+                }
+            }
         });
         let weak = Rc::downgrade(self);
         self.multi_band.connect_stop(move || {
@@ -1441,6 +1450,11 @@ impl MainWindow {
         if self.split.is_active() {
             return self.split.page();
         }
+        // In the tiles of MultiExec: the tile with the keyboard.
+        let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
+        if let Some(page) = focus.and_then(|focus| self.split.tiled_page_of(&focus)) {
+            return Some(page);
+        }
         self.tabs.selected_page()
     }
 
@@ -1458,6 +1472,10 @@ impl MainWindow {
 
     /// Splits the view, changes how it is split, or ends the split.
     fn set_split(self: &Rc<Self>, orientation: Option<gtk::Orientation>) {
+        // A split ends the tiles of MultiExec, which goes on in tabs.
+        if orientation.is_some() && self.split.is_tiled() {
+            self.set_tiles(false);
+        }
         let Some(orientation) = orientation else {
             self.split.clear();
             return self.split_changed();
@@ -1509,6 +1527,20 @@ impl MainWindow {
             self.split.show(&page, orientation);
         }
         self.split_changed();
+    }
+
+    /// The selected tab changed: the tiles of MultiExec show for one of their
+    /// tabs, with the keyboard in its tile, and the panes for any other.
+    fn follow_tiles(&self) {
+        if !self.split.is_tiled() {
+            return;
+        }
+        let selected = self.tabs.selected_page();
+        if self.split.follow_selection(selected.as_ref()) {
+            if let Some(content) = selected.and_then(|page| self.split.content(&page)) {
+                self.focus_content(&content);
+            }
+        }
     }
 
     /// A tab is gone. If it was in the second pane, another one takes its place.
@@ -1733,6 +1765,40 @@ impl MainWindow {
             multi.iter().map(|page| page.title().to_string()).collect()
         };
         self.multi_band.show(&names);
+        // All at once, unless the band was set otherwise (GitHub issue 25).
+        self.multi_band.set_tiles(true);
+        self.set_tiles(true);
+    }
+
+    /// The terminals of MultiExec in tiles, or back in their tabs.
+    fn set_tiles(&self, on: bool) {
+        let pages = self.multi.borrow().clone();
+        if on && pages.len() >= 2 {
+            if self.split.page().is_some() {
+                self.split.clear();
+                self.split_changed();
+            }
+            self.strip.show_home(false);
+            // The selected tab is one of them, so that the tiles show.
+            let selected = self.tabs.selected_page();
+            if !selected.is_some_and(|page| pages.contains(&page)) {
+                self.tabs.set_selected_page(&pages[0]);
+            }
+            self.split.tile(&pages);
+            self.split
+                .follow_selection(self.tabs.selected_page().as_ref());
+        } else {
+            self.split.untile();
+        }
+        self.multi_band.set_tiles(on && self.split.is_tiled());
+        // The keyboard to the selected tab, in its tile or alone.
+        if let Some(content) = self
+            .tabs
+            .selected_page()
+            .and_then(|page| self.split.content(&page))
+        {
+            self.focus_content(&content);
+        }
     }
 
     /// A terminal was closed or its session has ended. If it took part, the
@@ -1746,9 +1812,13 @@ impl MainWindow {
     }
 
     fn stop_multi(&self) {
+        let tiled = self.split.is_tiled();
         self.mark_multi(false);
         self.multi.borrow_mut().clear();
         self.multi_band.show(&[]);
+        if tiled {
+            self.set_tiles(false);
+        }
     }
 
     fn mark_multi(&self, on: bool) {
@@ -6102,6 +6172,8 @@ mod tests {
             page
         };
         let (a, b, c) = (open("a"), open("b"), open("c"));
+        // The content of a tab, in its tab or in the tiles of MultiExec.
+        let shown = |page: &adw::TabPage| window.split.content(page).expect("content");
         let text = |page: &adw::TabPage| platform::text(&shown(page));
         let view = |page: &adw::TabPage| {
             let open = window.open.borrow();
@@ -6130,6 +6202,8 @@ mod tests {
         activate("win.multi-exec");
         let chooser = window.multi_chooser.borrow().upgrade().expect("chooser");
         assert_eq!(chooser.names(), ["Local", "a", "b", "c"]);
+        // The "?" at the top right, as in the tunnels (GitHub issue 23).
+        assert!(chooser.has_help_button());
         assert!(!chooser.can_start());
         assert_eq!(chooser.default_response().as_deref(), Some("cancel"));
         chooser.tick(1, true);
@@ -6149,6 +6223,32 @@ mod tests {
             "{band}"
         );
         assert!(marked(&a) && marked(&b) && !marked(&c));
+        // Both at once in tiles (GitHub issue 25); another tab shows alone,
+        // and one of the two brings the tiles back.
+        settle(200);
+        assert!(window.split.is_tiled() && window.multi_band.tiles_wanted());
+        let showing = || window.split.root().visible_child_name().map(String::from);
+        assert_eq!(showing().as_deref(), Some("tiles"));
+        let tiles = window.split.root().child_by_name("tiles").expect("tiles");
+        for page in [&a, &b] {
+            let content = window.split.content(page).expect("content");
+            assert!(content.is_ancestor(&tiles));
+        }
+        window.tabs.set_selected_page(&c);
+        settle(100);
+        assert_eq!(showing().as_deref(), Some("panes"));
+        window.tabs.set_selected_page(&b);
+        settle(100);
+        assert_eq!(showing().as_deref(), Some("tiles"));
+        // One tab at a time again, from the band; the rest of this test
+        // types into the tabs themselves.
+        window.multi_band.set_tiles(false);
+        settle(200);
+        assert!(!window.split.is_tiled());
+        assert_eq!(showing().as_deref(), Some("panes"));
+        // Each content is back in its own tab.
+        assert!(platform::text(&self::shown(&a)).contains("ready"));
+        assert!(marked(&a) && marked(&b));
         // The dialog shows what is on.
         let chooser = window.choose_multi().expect("chooser");
         assert!(chooser.can_start());
