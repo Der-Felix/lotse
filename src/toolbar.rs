@@ -465,6 +465,22 @@ pub fn title_bar() -> (gtk::WindowHandle, [gtk::WindowControls; 2]) {
     (gtk::WindowHandle::builder().child(&row).build(), controls)
 }
 
+/// A button layout of the desktop ("menu:minimize,maximize,close") without
+/// the window icon, "icon" or "menu": the title bar shows the icon of Lotse
+/// itself beside its name.
+pub fn without_window_icon(layout: &str) -> String {
+    layout
+        .split(':')
+        .map(|side| {
+            side.split(',')
+                .filter(|name| !matches!(name.trim(), "icon" | "menu"))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 /// The keyboard shortcuts in a dialog, two columns: keys and what they do.
 pub fn shortcuts_dialog() -> adw::Dialog {
     let list = gtk::ListBox::builder()
@@ -558,4 +574,24 @@ pub fn outer_size(widget: &gtk::Widget, parent: &impl IsA<gtk::Widget>) -> (i32,
         .compute_bounds(parent)
         .map(|b| (b.width().round() as i32, b.height().round() as i32))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_window_icon;
+
+    /// Windows says "menu", KDE Plasma "icon": either is the window icon,
+    /// which the title bar has already (GitHub issue 26).
+    #[test]
+    fn the_window_icon_is_left_out_of_the_buttons() {
+        for (desktop, ours) in [
+            ("menu:minimize,maximize,close", ":minimize,maximize,close"),
+            ("icon:minimize,maximize,close", ":minimize,maximize,close"),
+            ("appmenu:close", "appmenu:close"),
+            ("close,maximize,minimize:menu", "close,maximize,minimize:"),
+            (":close", ":close"),
+        ] {
+            assert_eq!(without_window_icon(desktop), ours, "{desktop}");
+        }
+    }
 }

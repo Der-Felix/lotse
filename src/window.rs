@@ -748,6 +748,16 @@ impl MainWindow {
         this.start_tunnels_on_launch();
         // Tunnels start and end without a tab as well: the status bar counts
         // them as they change.
+        // The window buttons follow the desktop as it changes.
+        if let Some(gtk_settings) = gtk::Settings::default() {
+            let weak = Rc::downgrade(&this);
+            gtk_settings.connect_gtk_decoration_layout_notify(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    let buttons = this.settings.borrow().window_buttons;
+                    this.apply_window_buttons(buttons);
+                }
+            });
+        }
         let weak = Rc::downgrade(&this);
         let seen = Cell::new(forwards::version());
         glib::timeout_add_local(Duration::from_millis(250), move || {
@@ -1237,15 +1247,30 @@ impl MainWindow {
         });
     }
 
+    /// The buttons at both ends of the title bar: those of the desktop, or
+    /// all three. Never the window icon, which Windows ("menu") and KDE
+    /// ("icon") put at the left: the title bar shows Lotse's own already
+    /// (GitHub issue 26).
+    fn apply_window_buttons(&self, buttons: WindowButtons) {
+        let layout = buttons.layout().map(str::to_owned).or_else(|| {
+            gtk::Settings::default()
+                .and_then(|s| s.gtk_decoration_layout())
+                .map(|layout| toolbar::without_window_icon(&layout))
+        });
+        for controls in &self.controls {
+            if controls.decoration_layout().as_deref() != layout.as_deref() {
+                controls.set_decoration_layout(layout.as_deref());
+            }
+        }
+    }
+
     fn apply_settings(&self, settings: &Settings) {
         theme::apply_scheme(settings.scheme);
         self.toolbar.set_size(settings.toolbar);
         self.window
             .change_action_state("toolbar", &settings.toolbar.name().to_variant());
         self.sessions.set_show_ssh_hosts(settings.show_ssh_hosts);
-        for controls in &self.controls {
-            controls.set_decoration_layout(settings.window_buttons.layout());
-        }
+        self.apply_window_buttons(settings.window_buttons);
         let buttons = settings.window_buttons.name().to_variant();
         self.window.change_action_state("window-buttons", &buttons);
         for session in self.open.borrow().iter() {
@@ -5098,7 +5123,10 @@ mod tests {
             let layout = |c: &gtk::WindowControls| c.decoration_layout().map(Into::into);
             window.controls.iter().map(layout).collect()
         };
-        assert_eq!(layouts(), [None, None]);
+        let system = gtk::Settings::default()
+            .and_then(|s| s.gtk_decoration_layout())
+            .map(|layout| toolbar::without_window_icon(&layout));
+        assert_eq!(layouts(), [system.clone(), system.clone()]);
         assert_eq!(stored.window_buttons, WindowButtons::System);
         activate("window-buttons", Some("all".to_variant()));
         settle(400);
@@ -5119,7 +5147,7 @@ mod tests {
         assert_eq!(stored.window_buttons, WindowButtons::All);
         activate("window-buttons", Some("system".to_variant()));
         settle(400);
-        assert_eq!(layouts(), [None, None]);
+        assert_eq!(layouts(), [system.clone(), system]);
 
         // Every button says what it does: with a text, or, where there is no
         // room for one, with a tooltip.
@@ -5199,8 +5227,8 @@ mod tests {
         assert!(row.last_child().as_ref() == Some(window.controls[1].upcast_ref()));
         assert!(title.next_sibling().as_ref() == Some(window.toolbar.widget().upcast_ref()));
         // GNOME puts close alone at the right, KDE Plasma with Breeze
-        // minimize, maximize and close at the right (and the window icon at
-        // the left, which the test program has none of).
+        // minimize, maximize and close at the right, and the window icon at
+        // the left, which Lotse leaves out: its title bar has its own.
         let settings = gtk::Settings::default().expect("settings");
         let before = settings.gtk_decoration_layout();
         let none: &[&str] = &[];
@@ -5208,6 +5236,12 @@ mod tests {
             ("appmenu:close", none, &["close"][..]),
             (
                 "icon:minimize,maximize,close",
+                none,
+                &["minimize", "maximize", "close"][..],
+            ),
+            // Windows: "menu" is the window icon as well (GitHub issue 26).
+            (
+                "menu:minimize,maximize,close",
                 none,
                 &["minimize", "maximize", "close"][..],
             ),
