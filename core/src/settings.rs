@@ -160,6 +160,9 @@ pub struct Settings {
     pub show_rail: bool,
     /// The quick-connect field above the session tree is shown.
     pub show_quick_connect: bool,
+    /// A tab closes when its session ends well: not after an error, and
+    /// never a tab whose session could not start (GitHub issue 29).
+    pub close_ended_tabs: bool,
     /// Keys of the user for shortcuts of the window, by the name of the
     /// shortcut: "<Ctrl>t", or "" for none (GitHub issue 20). Written only
     /// by the user; the program checks names and keys.
@@ -183,6 +186,7 @@ impl Default for Settings {
             ssh_config_include: true,
             show_rail: true,
             show_quick_connect: true,
+            close_ended_tabs: false,
             shortcuts: BTreeMap::new(),
         }
     }
@@ -207,6 +211,7 @@ const SSH_CONFIG_INCLUDE: &str = "ssh_config_include";
 /// Both can be hidden (GitHub issues 19 and 21).
 const SHOW_RAIL: &str = "show-rail";
 const SHOW_QUICK_CONNECT: &str = "show-quick-connect";
+const CLOSE_ENDED_TABS: &str = "close-ended-tabs";
 /// A table: [shortcuts].
 const SHORTCUTS: &str = "shortcuts";
 
@@ -286,6 +291,10 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .get(SHOW_QUICK_CONNECT)
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
+        close_ended_tabs: table
+            .get(CLOSE_ENDED_TABS)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
         shortcuts: table
             .get(SHORTCUTS)
             .and_then(|v| v.as_table())
@@ -394,6 +403,10 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
         let text = gettext("\"show-quick-connect\" must be true or false");
         note(SHOW_QUICK_CONNECT, &text);
     }
+    if table.get(CLOSE_ENDED_TABS).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"close-ended-tabs\" must be true or false");
+        note(CLOSE_ENDED_TABS, &text);
+    }
     match table.get(SHORTCUTS) {
         Some(toml::Value::Table(keys)) => {
             for (name, keys) in keys {
@@ -471,6 +484,10 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
             if !shown || table.contains_key(key) {
                 document::set(table, key, shown);
             }
+        }
+        let close = settings.close_ended_tabs;
+        if close || table.contains_key(CLOSE_ENDED_TABS) {
+            document::set(table, CLOSE_ENDED_TABS, close);
         }
         Ok(())
     };
@@ -640,6 +657,32 @@ mod tests {
             "{problems:?}"
         );
         assert!(load(&dir).expect("load").show_rail);
+    }
+
+    /// Ended tabs stay until the user says otherwise, which is written only
+    /// then (GitHub issue 29).
+    #[test]
+    fn ended_tabs_can_be_closed() {
+        let dir = crate::testdir::TestDir::new("set-close-ended");
+        let kept = load(&dir).expect("load");
+        assert!(!kept.close_ended_tabs);
+        save(&dir, &kept).expect("save");
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text().contains("close-ended"));
+        let closing = Settings {
+            close_ended_tabs: true,
+            ..Settings::default()
+        };
+        save(&dir, &closing).expect("save");
+        assert_eq!(load(&dir), Ok(closing));
+        assert!(text().contains("close-ended-tabs = true\n"));
+        fs::write(file(&dir), "close-ended-tabs = 1\n").expect("write");
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("close-ended-tabs"),
+            "{problems:?}"
+        );
+        assert!(!load(&dir).expect("load").close_ended_tabs);
     }
 
     #[test]

@@ -1176,6 +1176,18 @@ impl MainWindow {
             });
             self.window.add_action(&action);
         }
+        let close = gio::SimpleAction::new_stateful("close-ended-tabs", None, &false.to_variant());
+        let this = Rc::downgrade(self);
+        close.connect_activate(move |action, _| {
+            let on = action
+                .state()
+                .and_then(|s| s.get::<bool>())
+                .unwrap_or(false);
+            if let Some(this) = this.upgrade() {
+                this.change_settings(move |settings| settings.close_ended_tabs = !on);
+            }
+        });
+        self.window.add_action(&close);
         let notice = gio::SimpleAction::new_stateful("connection-notice", None, &true.to_variant());
         let this = Rc::downgrade(self);
         notice.connect_activate(move |action, _| {
@@ -1347,6 +1359,8 @@ impl MainWindow {
             .change_action_state("connection-notice", &notice);
         let load = settings.server_load.to_variant();
         self.window.change_action_state("server-load", &load);
+        let close = settings.close_ended_tabs.to_variant();
+        self.window.change_action_state("close-ended-tabs", &close);
         let editing = settings.edit_ssh_config.to_variant();
         self.window.change_action_state("edit-ssh-config", &editing);
         // Not while an RDP tab has the whole screen: it comes back after.
@@ -2366,7 +2380,7 @@ impl MainWindow {
                         return;
                     }
                     let ended = login.ended.clone();
-                    term.connect_ended(Box::new(move || ended.set(true)));
+                    term.connect_ended(Box::new(move |_| ended.set(true)));
                     let ended = login.ended.clone();
                     let command = gateway_link::login_command(&target, &link.gateway, &dir);
                     term.spawn(
@@ -2512,7 +2526,7 @@ impl MainWindow {
                     return;
                 }
                 let ended = login.ended.clone();
-                term.connect_ended(Box::new(move || ended.set(true)));
+                term.connect_ended(Box::new(move |_| ended.set(true)));
                 let ended = login.ended.clone();
                 term.spawn(
                     &command,
@@ -3715,6 +3729,7 @@ impl MainWindow {
             }
         };
         let offer = Rc::downgrade(&view);
+        let closing = Rc::downgrade(self);
         term.connect_ended(Box::new(glib::clone!(
             #[weak(rename_to = tabs)]
             self.tabs,
@@ -3724,9 +3739,14 @@ impl MainWindow {
             end,
             #[strong]
             term,
-            move || {
+            move |code| {
                 end();
-                if stays {
+                // Closed after a good end, if the user wants that (GitHub
+                // issue 29); after an error the tab stays with what it says.
+                let close = closing
+                    .upgrade()
+                    .is_some_and(|this| this.settings.borrow().close_ended_tabs);
+                if stays && !(close && ended_well(kind, code)) {
                     let text = gettext("Process ended. Close the tab to dismiss it.");
                     term.feed(format!("\r\n{text}\r\n").as_bytes());
                     if let Some(view) = offer.upgrade() {
@@ -3843,6 +3863,21 @@ impl MainWindow {
             if let (Some(this), Some(session)) = (this.upgrade(), session.upgrade()) {
                 session.running.set(false);
                 this.update_status();
+                // A good end closes the tab, if the user wants that (GitHub
+                // issue 29); after the handler, not inside the tab's call.
+                let well = ended.upgrade().is_some_and(|tab| tab.ended_well());
+                if well && this.settings.borrow().close_ended_tabs {
+                    let page = session.page.clone();
+                    let tabs = this.tabs.downgrade();
+                    glib::idle_add_local_once(move || {
+                        if let Some(tabs) = tabs.upgrade() {
+                            if (0..tabs.n_pages()).any(|i| tabs.nth_page(i) == page) {
+                                tabs.close_page(&page);
+                            }
+                        }
+                    });
+                    return;
+                }
                 // Through a gateway: whether it was the gateway that could not
                 // reach the desktop.
                 let link = session.gateway.clone().filter(|link| !link.is_closed());
@@ -4520,6 +4555,19 @@ impl LoadState {
 /// earlier attempt in the same tab), where that tells it. Not for a
 /// connection that is not shared: there it is not known whether it stood,
 /// and what a remote program wrote could be taken for ssh.
+/// Whether the session of a terminal tab ended well, by its exit code: ssh
+/// itself exits with 255 for its errors and a lost connection, else with
+/// the shell's status of the last command. Telnet and serial say so only
+/// with 0. Without a code (a signal) it did not. Only these terminals: the
+/// ssh of an SFTP tab ends by plan once the connection stands.
+fn ended_well(kind: Kind, code: Option<i32>) -> bool {
+    match (kind, code) {
+        (Kind::Ssh, Some(code)) => code != 255,
+        (Kind::Telnet | Kind::Serial, Some(code)) => code == 0,
+        _ => false,
+    }
+}
+
 fn explain_way(session: &Rc<Session>) {
     let jumps = session.jumps.borrow().clone();
     let Some(term) = session.terminal.clone() else {
@@ -5891,6 +5939,30 @@ mod tests {
         assert_eq!(window.tabs.n_pages(), count + 1);
         settle(1000);
         assert_eq!(window.tabs.n_pages(), count);
+
+        // With "close-ended-tabs" (GitHub issue 29) an SSH tab that ends
+        // well closes; one that ends as ssh does after an error stays.
+        activate("win.close-ended-tabs");
+        assert!(window.settings.borrow().close_ended_tabs);
+        let exits = |code: i32, alias: &str| {
+            let command = Command {
+                env: Vec::new(),
+                argv: ["sh", "-c", &format!("sleep 0.3; exit {code}")]
+                    .map(str::to_owned)
+                    .to_vec(),
+                title: alias.into(),
+            };
+            window.open_terminal(&command, Some(alias.into()));
+            let count = window.tabs.n_pages();
+            settle(1000);
+            count - window.tabs.n_pages()
+        };
+        assert_eq!(exits(0, "good"), 1);
+        assert_eq!(exits(1, "last-command"), 1);
+        assert_eq!(exits(255, "failed"), 0);
+        activate("win.close-ended-tabs");
+        assert!(!window.settings.borrow().close_ended_tabs);
+        assert_eq!(exits(0, "kept"), 0);
     }
 
     /// Answers the question before a paste of several lines.
@@ -10340,6 +10412,20 @@ mod tests {
         wait_until("defaults", || is("win.new-tab", "<Ctrl><Shift>t"));
         assert!(is("win.split::vertical", "<Ctrl><Shift>d"));
         window.window.close();
+    }
+
+    /// Which ends close a tab with "close-ended-tabs" (GitHub issue 29).
+    #[test]
+    fn a_session_ends_well_by_its_exit_code() {
+        assert!(ended_well(Kind::Ssh, Some(0)));
+        assert!(ended_well(Kind::Ssh, Some(130)));
+        assert!(!ended_well(Kind::Ssh, Some(255)));
+        assert!(!ended_well(Kind::Ssh, None));
+        assert!(ended_well(Kind::Telnet, Some(0)));
+        assert!(!ended_well(Kind::Telnet, Some(1)));
+        assert!(!ended_well(Kind::Serial, None));
+        assert!(!ended_well(Kind::Sftp, Some(0)));
+        assert!(!ended_well(Kind::Local, Some(0)));
     }
 
     fn rdp_window() -> Rc<MainWindow> {

@@ -493,6 +493,10 @@ fn settings_menu() -> gio::Menu {
         Some(&gettext("Server Load in the Status Bar")),
         Some("win.server-load"),
     );
+    terminal.append(
+        Some(&gettext("Close Tabs When Their Session Ends")),
+        Some("win.close-ended-tabs"),
+    );
     let reload = gio::Menu::new();
     reload.append(Some(&gettext("Refresh")), Some("win.reload-sessions"));
     let menu = gio::Menu::new();

@@ -102,8 +102,9 @@ pub trait Terminal {
 
     fn connect_directory_changed(&self, f: Box<dyn Fn(Option<Directory>)>);
 
-    /// Called when the process has ended, but not if it could not be started.
-    fn connect_ended(&self, f: Box<dyn Fn()>);
+    /// Called when the process has ended, but not if it could not be started,
+    /// with its exit code where it exited by itself (not by a signal).
+    fn connect_ended(&self, f: Box<dyn Fn(Option<i32>)>);
 
     /// Ends the process that was started, with the processes of its group,
     /// while it runs. Once it has ended, nothing is sent: what is left of

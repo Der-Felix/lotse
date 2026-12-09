@@ -345,6 +345,13 @@ fn directory(terminal: &vte4::Terminal) -> Option<Directory> {
     Directory::parse_claim(&terminal.current_directory_uri()?)
 }
 
+/// The exit code in the status that VTE reports, as waitpid gives it; none
+/// for a process ended by a signal.
+fn exit_code(status: i32) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(status).code()
+}
+
 impl Terminal for VteTerminal {
     fn spawn(&self, command: &Command, on_result: Box<dyn FnOnce(Result<(), String>)>) {
         let argv: Vec<&str> = command.argv.iter().map(String::as_str).collect();
@@ -575,8 +582,8 @@ impl Terminal for VteTerminal {
         });
     }
 
-    fn connect_ended(&self, f: Box<dyn Fn()>) {
-        self.with(|terminal| terminal.connect_child_exited(move |_, _status| f()));
+    fn connect_ended(&self, f: Box<dyn Fn(Option<i32>)>) {
+        self.with(|terminal| terminal.connect_child_exited(move |_, status| f(exit_code(status))));
     }
 
     fn end_process(&self) {
@@ -656,7 +663,7 @@ pub mod tests {
         let result = Rc::new(RefCell::new(None));
         let ended = Rc::new(Cell::new(0));
         let (r, e) = (result.clone(), ended.clone());
-        terminal.connect_ended(Box::new(move || e.set(e.get() + 1)));
+        terminal.connect_ended(Box::new(move |_| e.set(e.get() + 1)));
         terminal.spawn(
             &command,
             Box::new(move |outcome| *r.borrow_mut() = Some(outcome)),
