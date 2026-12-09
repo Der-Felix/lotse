@@ -5159,3 +5159,33 @@ of one number.
       true or false; the window test hides and shows both through the
       actions, checks the stored settings and Ctrl+Shift+L; the RDP test
       with fullscreen still passes.
+
+## Shortcuts for splitting, and keys of the user (2026-12-09)
+
+367. **Ctrl+Shift stays the default; [shortcuts] in settings.toml changes
+    any shortcut but F1.** GitHub issues 20 and 24; chosen by the user on
+    2026-12-09.
+    - The reporter of 20 wants Ctrl+T, Ctrl+Tab and no Shift. Shortcuts of
+      the application are taken before the terminal, RDP or VNC sees the
+      key, so Ctrl and a letter would no longer reach bash, vim or a
+      Windows server. The defaults keep Ctrl+Shift; each user can choose
+      otherwise and knows what it costs (shortcuts.md says so).
+    - Splitting (24) gets Ctrl+Shift+E (side by side) and Ctrl+Shift+D
+      (one above the other), on the actions `win.split::horizontal` and
+      `win.split::vertical`. Konsole's Ctrl+( and Ctrl+) can be set in
+      [shortcuts].
+    - The names in [shortcuts] are the actions without "win." and with "-"
+      for "::" (`toolbar::shortcut_name`). The core reads the table as
+      strings and never writes it, so the user's lines and comments stay;
+      the window checks names and keys (`gtk::accelerator_parse`), reports
+      the first that cannot be used as for other settings, and keeps the
+      default for it. "" removes the keys of a shortcut. They are set on
+      the application at the start and whenever the settings are read
+      (`toolbar::apply_shortcuts`); "Keyboard Shortcuts" shows the keys in
+      use, read back from the application.
+    - Ctrl and a number to choose a tab (also asked for in 20) is not done:
+      there is no action for it yet.
+    - Tests: the core reads the table, reports a value that is not text
+      with its line and keeps the user's line when saving; a window test
+      changes new-tab, removes split-vertical, reports an unknown name and
+      keys GTK cannot read, and goes back to the defaults without the table.

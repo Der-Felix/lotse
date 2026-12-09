@@ -20,6 +20,11 @@ published; none of them was uploaded.
 - "View" can hide the vertical tabs of the sidebar and the quick-connect
   field (`show-rail`, `show-quick-connect` in settings.toml); both are shown
   by default (issues #19, #21).
+- Ctrl+Shift+E and Ctrl+Shift+D split the view side by side and one above
+  the other (issue #24).
+- The keys of the shortcuts can be changed in `[shortcuts]` of
+  settings.toml, for example `new-tab = "<Ctrl>t"`; "Keyboard Shortcuts"
+  shows the keys in use (issue #20).
 
 ### Fixed
 - The key Delete on several selected folders deleted only the first; it

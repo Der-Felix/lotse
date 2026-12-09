@@ -114,6 +114,11 @@ purpose, because they could make it log secrets.
                                # Ctrl+Shift+L goes to that of the start
                                # page
 
+    [shortcuts]                # other keys for shortcuts of the window,
+    new-tab = "<Ctrl>t"        # by name (see the page on keyboard
+    split-vertical = ""        # shortcuts); "" for none. Read only,
+                               # never written by Lotse
+
 A value that is not understood counts as its default and is reported with its
 line.
 
