@@ -155,6 +155,10 @@ pub struct Settings {
     /// top of ~/.ssh/config, asked for once. False: ~/.ssh/config stays as it
     /// is, and every ssh of Lotse reads Lotse's own configuration (`-F`).
     pub ssh_config_include: bool,
+    /// The vertical tabs at the left (Sessions, Tools, Sftp) are shown.
+    pub show_rail: bool,
+    /// The quick-connect field above the session tree is shown.
+    pub show_quick_connect: bool,
 }
 
 impl Default for Settings {
@@ -172,6 +176,8 @@ impl Default for Settings {
             server_load: false,
             edit_ssh_config: true,
             ssh_config_include: true,
+            show_rail: true,
+            show_quick_connect: true,
         }
     }
 }
@@ -192,6 +198,9 @@ const SERVER_LOAD: &str = "server-load";
 const EDIT_SSH_CONFIG: &str = "edit_ssh_config";
 /// Named like edit_ssh_config.
 const SSH_CONFIG_INCLUDE: &str = "ssh_config_include";
+/// Both can be hidden (GitHub issues 19 and 21).
+const SHOW_RAIL: &str = "show-rail";
+const SHOW_QUICK_CONNECT: &str = "show-quick-connect";
 
 /// More than any screen is wide.
 const MAX_DIVIDER: i32 = 100_000;
@@ -259,6 +268,14 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .unwrap_or(true),
         ssh_config_include: table
             .get(SSH_CONFIG_INCLUDE)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        show_rail: table
+            .get(SHOW_RAIL)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        show_quick_connect: table
+            .get(SHOW_QUICK_CONNECT)
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
     })
@@ -352,6 +369,14 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
         let text = gettext("\"sftp_sidebar_auto\" must be true or false");
         note(SFTP_SIDEBAR_AUTO, &text);
     }
+    if table.get(SHOW_RAIL).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"show-rail\" must be true or false");
+        note(SHOW_RAIL, &text);
+    }
+    if table.get(SHOW_QUICK_CONNECT).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"show-quick-connect\" must be true or false");
+        note(SHOW_QUICK_CONNECT, &text);
+    }
     problems
 }
 
@@ -401,6 +426,14 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         let include = settings.ssh_config_include;
         if !include || table.contains_key(SSH_CONFIG_INCLUDE) {
             document::set(table, SSH_CONFIG_INCLUDE, include);
+        }
+        for (key, shown) in [
+            (SHOW_RAIL, settings.show_rail),
+            (SHOW_QUICK_CONNECT, settings.show_quick_connect),
+        ] {
+            if !shown || table.contains_key(key) {
+                document::set(table, key, shown);
+            }
         }
         Ok(())
     };
@@ -515,6 +548,33 @@ mod tests {
             problems.len() == 1 && problems[0].contains("connection-notice"),
             "{problems:?}"
         );
+    }
+
+    /// Rail and quick-connect field are shown until they are hidden, and
+    /// written only then (GitHub issues 19 and 21).
+    #[test]
+    fn rail_and_quick_connect_can_be_hidden() {
+        let dir = crate::testdir::TestDir::new("set-hide");
+        let shown = load(&dir).expect("load");
+        assert!(shown.show_rail && shown.show_quick_connect);
+        save(&dir, &shown).expect("save");
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text().contains("show-rail") && !text().contains("show-quick"));
+        let hidden = Settings {
+            show_rail: false,
+            show_quick_connect: false,
+            ..Settings::default()
+        };
+        save(&dir, &hidden).expect("save");
+        assert_eq!(load(&dir), Ok(hidden));
+        assert!(text().contains("show-rail = false\nshow-quick-connect = false\n"));
+        fs::write(file(&dir), "show-rail = 'no'\n").expect("write");
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("show-rail"),
+            "{problems:?}"
+        );
+        assert!(load(&dir).expect("load").show_rail);
     }
 
     #[test]

@@ -347,6 +347,11 @@ fn view_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let sidebar = gio::Menu::new();
     sidebar.append(Some(&gettext("Sidebar")), Some("win.sidebar-shown"));
+    sidebar.append(Some(&gettext("Sidebar Tabs")), Some("win.show-rail"));
+    sidebar.append(
+        Some(&gettext("Quick Connect Field")),
+        Some("win.show-quick-connect"),
+    );
     menu.append_section(None, &sidebar);
     let toolbar = gio::Menu::new();
     for (size, text) in [

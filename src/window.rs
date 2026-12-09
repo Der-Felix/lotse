@@ -342,6 +342,8 @@ pub struct MainWindow {
     /// The orientation that the Split button turns on.
     split_orientation: Cell<gtk::Orientation>,
     quick_entry: gtk::Entry,
+    /// The row of the quick-connect field, which can be hidden.
+    quick_bar: gtk::Box,
     suggestions: Suggestions,
     sessions: SessionList,
     toasts: adw::ToastOverlay,
@@ -595,6 +597,7 @@ impl MainWindow {
             toolbar,
             split_orientation: Cell::new(gtk::Orientation::Horizontal),
             quick_entry,
+            quick_bar: quick.clone(),
             suggestions,
             sessions,
             toasts,
@@ -927,8 +930,14 @@ impl MainWindow {
         self.add_action("new-session", |this| {
             this.new_session();
         });
-        // The field is in the view Sessions, which may be hidden.
+        // The field is in the view Sessions, which may be hidden. Without
+        // it, the field of the start page.
         self.add_action("quick-connect", |this| {
+            if !this.settings.borrow().show_quick_connect {
+                this.strip.show_home(true);
+                this.home.focus();
+                return;
+            }
             this.side.other.set("sessions");
             this.choose_sftp(false);
             this.quick_entry.grab_focus();
@@ -1143,6 +1152,25 @@ impl MainWindow {
             }
         });
         self.window.add_action(&auto);
+        // The rail and the quick-connect field can be hidden (GitHub issues
+        // 19 and 21).
+        for name in ["show-rail", "show-quick-connect"] {
+            let action = gio::SimpleAction::new_stateful(name, None, &true.to_variant());
+            let this = Rc::downgrade(self);
+            action.connect_activate(move |action, _| {
+                let on = action.state().and_then(|s| s.get::<bool>()).unwrap_or(true);
+                if let Some(this) = this.upgrade() {
+                    this.change_settings(move |settings| {
+                        if name == "show-rail" {
+                            settings.show_rail = !on;
+                        } else {
+                            settings.show_quick_connect = !on;
+                        }
+                    });
+                }
+            });
+            self.window.add_action(&action);
+        }
         let notice = gio::SimpleAction::new_stateful("connection-notice", None, &true.to_variant());
         let this = Rc::downgrade(self);
         notice.connect_activate(move |action, _| {
@@ -1312,6 +1340,17 @@ impl MainWindow {
         self.window.change_action_state("server-load", &load);
         let editing = settings.edit_ssh_config.to_variant();
         self.window.change_action_state("edit-ssh-config", &editing);
+        // Not while an RDP tab has the whole screen: it comes back after.
+        self.side
+            .rail
+            .root
+            .set_visible(settings.show_rail && !self.rdp_fullscreen.get());
+        self.quick_bar.set_visible(settings.show_quick_connect);
+        self.window
+            .change_action_state("show-rail", &settings.show_rail.to_variant());
+        let quick = settings.show_quick_connect.to_variant();
+        self.window
+            .change_action_state("show-quick-connect", &quick);
     }
 
     /// Applies a change at once and stores it on a worker thread.
@@ -3808,6 +3847,9 @@ impl MainWindow {
         for widget in &self.chrome {
             widget.set_visible(!on);
         }
+        // The rail only if it is not hidden by the user.
+        let rail = self.settings.borrow().show_rail;
+        self.side.rail.root.set_visible(!on && rail);
         self.sidebar.set_visible(!on && self.sidebar_before.get());
         let selected = self.tabs.selected_page();
         let tabs: Vec<_> = self
@@ -5438,6 +5480,38 @@ mod tests {
         assert_eq!(state(), Some(false));
         window.sidebar.set_visible(true);
         assert_eq!(state(), Some(true));
+
+        // The rail and the quick-connect field can be hidden, and are stored
+        // so (GitHub issues 19 and 21); Ctrl+Shift+L then goes to the field
+        // of the start page.
+        let shown = |name: &str| {
+            window
+                .window
+                .action_state(name)
+                .and_then(|v| v.get::<bool>())
+        };
+        assert!(window.side.rail.root.is_visible() && window.quick_bar.is_visible());
+        assert_eq!(shown("show-rail"), Some(true));
+        activate("show-rail", None);
+        activate("show-quick-connect", None);
+        settle(400);
+        assert!(!window.side.rail.root.is_visible() && !window.quick_bar.is_visible());
+        assert_eq!(shown("show-rail"), Some(false));
+        assert_eq!(shown("show-quick-connect"), Some(false));
+        let stored = settings::load(&glib::user_config_dir()).expect("settings");
+        assert!(!stored.show_rail && !stored.show_quick_connect);
+        activate("quick-connect", None);
+        settle(100);
+        assert!(window.strip.home_shown());
+        let field: gtk::Widget = window.home.entry().upcast();
+        let focus = gtk::prelude::GtkWindowExt::focus(&window.window).expect("focus");
+        assert!(focus == field || focus.is_ancestor(&field));
+        activate("show-rail", None);
+        activate("show-quick-connect", None);
+        settle(400);
+        assert!(window.side.rail.root.is_visible() && window.quick_bar.is_visible());
+        let stored = settings::load(&glib::user_config_dir()).expect("settings");
+        assert!(stored.show_rail && stored.show_quick_connect);
 
         // Help: the documentation first, with F1; no browser in the tests.
         let help = toolbar::menus().pop().expect("help menu");
