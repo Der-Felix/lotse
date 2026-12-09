@@ -8131,6 +8131,75 @@ mod tests {
         assert!(done.get());
     }
 
+    /// Run with: scripts/ui-test.sh. "Only in Lotse" (decision 359): a
+    /// session that only lotse_config.d knows logs in through two jump
+    /// hosts. The tab and every station of the way read Lotse's own
+    /// configuration through -F; ~/.ssh/config has no Include line for
+    /// lotse_config.d. The stand-in ssh puts the configuration of the test
+    /// servers first, and the -F of Lotse comes after it and wins, so the
+    /// stations are found only through Lotse's file, which includes
+    /// ~/.ssh/config, which here includes the one of the test servers.
+    #[test]
+    #[ignore = "needs a display and the local ssh servers"]
+    fn sshd_chain_only_in_lotse_logs_in_through_jump_hosts() {
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let servers = std::env::var("LOTSE_TEST_SSHD").expect("servers");
+        let ssh_config = home.join(".ssh/config");
+        let text = std::fs::read_to_string(&ssh_config).expect("config");
+        std::fs::write(&ssh_config, format!("Include {servers}/config\n{text}")).expect("write");
+        let sessions = home.join(".ssh/lotse_config.d");
+        std::fs::create_dir_all(&sessions).expect("dir");
+        std::fs::write(
+            sessions.join("onlylotse.conf"),
+            "# Managed by Lotse.\nHost onlylotse\n    Port 3403\n    ProxyJump c1,c2\n    \
+             LogLevel INFO\n    RemoteCommand echo ready; exec cat\n",
+        )
+        .expect("session");
+        let config_dir = paths().config();
+        let note = lotse_core::store::keep_ssh_config(&config_dir, platform::ssh_config_path)
+            .expect("only in Lotse");
+        assert_eq!(note, None);
+        let own = lotse_core::ssh::own_config().expect("own configuration");
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let (flag, own) = (flag.clone(), own.clone());
+            glib::spawn_future_local(async move {
+                let page = open_shared(&window, "onlylotse").await;
+                let command = {
+                    let open = window.open.borrow();
+                    let session = open.iter().find(|s| s.page == page).expect("tab");
+                    session.command.borrow().clone().expect("command")
+                };
+                let argv = &command.argv;
+                assert_eq!(argv[1..3], ["-F".to_owned(), own.clone()], "{argv:?}");
+                let proxy = argv
+                    .iter()
+                    .find(|a| a.starts_with("ProxyCommand=env --ignore-signal=HUP"))
+                    .expect("proxy");
+                assert!(proxy.contains(&format!("-F '{own}'")), "{proxy}");
+                assert_eq!(window.status_target.label(), "c1 → c2 → 127.0.0.1:3403");
+                close_tab(&window, &page);
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+        // The settings still say "Only in Lotse", ~/.ssh/config got no line.
+        let settings =
+            std::fs::read_to_string(config_dir.join("lotse/settings.toml")).expect("settings");
+        assert!(
+            settings.contains("ssh_config_include = false"),
+            "{settings}"
+        );
+        let after = std::fs::read_to_string(&ssh_config).expect("config");
+        assert!(!after.contains("lotse_config.d"), "{after}");
+    }
+
     /// Run with: scripts/ui-test.sh. What went wrong on the way through an
     /// SSH gateway is told apart: the gateway does not answer, it refuses
     /// the login, it cannot reach the desktop.
