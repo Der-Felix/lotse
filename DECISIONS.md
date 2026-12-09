@@ -4955,3 +4955,61 @@ of one number.
       folder alone (REUSE.toml).
     - release.sh stops if docs/graph/GRAPH_REPORT.md is not made from the
       version it releases.
+
+## SSH without the Include line (2026-12-09)
+
+359. **SSH sessions without the Include line: "Only in Lotse".**
+    GitHub issue #9, second part: importing SSH sessions without changing
+    ~/.ssh/config. The user's decisions of 2026-12-09: ssh is started with
+    `-F` and a configuration of Lotse, only when that is chosen, and the
+    file lies in ~/.config/lotse/.
+    - The question about the Include line has a third answer, "Only in
+      Lotse", in the "New session" dialog and in the import. It writes
+      `ssh_config_include = false` into settings.toml (that key alone) and
+      nothing into ~/.ssh/config. Cancel stays the default.
+    - With false, Lotse writes ~/.config/lotse/ssh_config (0600, through a
+      temporary file and rename, anew when it differs):
+      `Include ~/.ssh/lotse_config.d/*.conf`, `Include ~/.ssh/config` and
+      the configuration of the system (/etc/ssh/ssh_config; on Windows
+      %PROGRAMDATA%\ssh\ssh_config, written with "/"). The order is that of
+      the Include line at the top of ~/.ssh/config. Checked with OpenSSH
+      10.0 (Debian) and 9.5 (Windows): given -F, ssh skips the file of the
+      system unless it is included; an included file that does not exist
+      is no error; relative Include lines of ~/.ssh/config still mean
+      ~/.ssh; ssh hands -F on to the ssh of a -J by itself.
+    - `ssh::command` and `helpers::resolve_arguments` put `-F FILE` first.
+      What is made from the command of a tab keeps it: the SFTP login and
+      the own forwarding on Windows, `ssh -G` of both launchers. The
+      ProxyCommand that Lotse builds for jump hosts on Linux (decision 290)
+      gives every station `-F` as well, quoted for sh, with percent signs
+      doubled. Calls over a shared connection keep `-F none`.
+    - On Windows, OpenSSH writes the path of -F into the command for the
+      ssh of a jump host without quotes, and a space in it splits the path
+      (the second ssh: "hostname contains invalid characters"; OpenSSH 9.5).
+      `~` in -F is no way out: ssh does not expand it there, on neither
+      system, and `-o Include=` is refused on the command line. The user's
+      decision of 2026-12-09: a path with a space is given as its 8.3 short
+      name (GetShortPathNameW in `platform::ssh_config_path`, which
+      `store::apply_own_config` takes as an argument). Where the drive makes
+      no short names, the path stays, and the window says, when it reads
+      its settings, that sessions with jump hosts cannot be opened. Checked
+      on Windows: a unit test of the short name, and a jump through the
+      short name whose second ssh read the file. Linux gives the path as it
+      is; its ProxyCommand quotes it.
+    - Which file ssh reads is a value of the process (`ssh::set_own_config`),
+      set by `store::apply_own_config` from settings.toml before the first
+      ssh: when the window reads its settings, before the tunnels of the
+      start and before `lotse --connect`. The window writes its settings
+      as a whole; while the value is set it writes
+      `ssh_config_include = false`, so that an older state in the window
+      does not undo the answer.
+    - true, the default, changes nothing: no -F, the question as before.
+      Back to the Include line: true or no line; the next SSH session that
+      is saved asks again.
+    - ssh outside of Lotse (local terminals, scp, rsync) does not know the
+      sessions of Lotse then; the dialog and the documents say so.
+    - The stand-in ssh of the UI tests took every call that began with -F
+      for a question about the connection; now only `ssh -G` and
+      `ssh -F none`. A UI test answers "Only in Lotse" and checks the
+      files, the settings after another change of the window and the -F
+      of the tab.
