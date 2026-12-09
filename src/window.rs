@@ -1059,6 +1059,27 @@ impl MainWindow {
             Some(gtk::NamedAction::new("win.documentation")),
         ));
         self.window.add_controller(help);
+        // Ctrl+F filters the session tree while the keyboard is not in a
+        // tab: there it belongs to the server, to bash, less, vim or the
+        // search of Windows (GitHub issue 16). After the tab has had the
+        // key, as F1.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
+        keys.set_name(Some("filter-sessions"));
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, state| {
+            let mods = state & gtk::accelerator_get_default_mod_mask();
+            let find = mods == gtk::gdk::ModifierType::CONTROL_MASK
+                && matches!(key, gtk::gdk::Key::f | gtk::gdk::Key::F);
+            match weak.upgrade() {
+                Some(this) if find && !this.keyboard_in_tab() => {
+                    this.filter_sessions();
+                    glib::Propagation::Stop
+                }
+                _ => glib::Propagation::Proceed,
+            }
+        });
+        self.window.add_controller(keys);
         self.add_action("shortcuts", |this| {
             toolbar::shortcuts_dialog().present(Some(&this.window));
         });
@@ -1344,6 +1365,26 @@ impl MainWindow {
     }
 
     /// Collapses or expands the sidebar.
+    /// Whether the keyboard is in what a tab shows (terminal, RDP, VNC,
+    /// the file browser of a tab), not on the start page or around the tabs.
+    fn keyboard_in_tab(&self) -> bool {
+        if self.strip.home_shown() {
+            return false;
+        }
+        let Some(focus) = gtk::prelude::GtkWindowExt::focus(&self.window) else {
+            return false;
+        };
+        focus.is_ancestor(&self.views) || focus == *self.views.upcast_ref::<gtk::Widget>()
+    }
+
+    /// The session tree is shown and its filter takes the keyboard.
+    fn filter_sessions(&self) {
+        self.sidebar.set_visible(true);
+        self.side.other.set("sessions");
+        self.choose_sftp(false);
+        self.sessions.focus_filter();
+    }
+
     fn set_sidebar_shown(&self, shown: bool) {
         self.sidebar.set_visible(shown);
     }
@@ -10019,6 +10060,61 @@ mod tests {
             assert!(Instant::now() < end, "timeout: {what}");
             settle(20);
         }
+    }
+
+    /// Run with: scripts/ui-test.sh. Ctrl+F filters the session tree, but
+    /// only while the keyboard is not in a tab (GitHub issue 16).
+    #[test]
+    #[ignore = "needs a display"]
+    fn ctrl_f_filters_the_tree_only_outside_the_tabs() {
+        let window = rdp_window();
+        settle(300);
+        let controllers = window.window.observe_controllers();
+        let keys = (0..controllers.n_items())
+            .filter_map(|i| {
+                controllers
+                    .item(i)
+                    .and_downcast::<gtk::EventControllerKey>()
+            })
+            .find(|k| k.name().as_deref() == Some("filter-sessions"))
+            .expect("controller");
+        let press = |key: gtk::gdk::Key| -> bool {
+            let ctrl = gtk::gdk::ModifierType::CONTROL_MASK;
+            keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &ctrl])
+        };
+        let in_filter = || {
+            let entry: gtk::Widget = window.sessions.filter_entry().clone().upcast();
+            gtk::prelude::GtkWindowExt::focus(&window.window)
+                .is_some_and(|focus| focus == entry || focus.is_ancestor(&entry))
+        };
+        // In the terminal of the start: the key is the shell's.
+        wait_until("terminal", || window.selected_terminal().is_some());
+        window.selected_terminal().expect("terminal").grab_focus();
+        settle(200);
+        assert!(window.keyboard_in_tab());
+        assert!(!press(gtk::gdk::Key::f));
+        assert!(!in_filter());
+        // In the quick-connect field beside the tree: the filter.
+        window.quick_entry.grab_focus();
+        settle(100);
+        assert!(!window.keyboard_in_tab());
+        assert!(press(gtk::gdk::Key::f));
+        settle(100);
+        assert!(in_filter());
+        // The tree hidden behind the tools and the sidebar closed: both
+        // come back.
+        window.side.tools.emit_clicked();
+        window.set_sidebar_shown(false);
+        settle(100);
+        assert!(press(gtk::gdk::Key::F));
+        settle(100);
+        assert!(window.sidebar.is_visible() && window.side.sessions.is_active());
+        assert!(in_filter());
+        // Ctrl+Shift+F stays the search in the terminal.
+        let shift = gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK;
+        let found = keys.emit_by_name::<bool>("key-pressed", &[&gtk::gdk::Key::F, &0_u32, &shift]);
+        assert!(!found);
+        window.window.close();
     }
 
     fn rdp_window() -> Rc<MainWindow> {

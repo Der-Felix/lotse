@@ -163,6 +163,8 @@ struct Inner {
     /// "New session" and the import, in the empty state of an empty tree.
     first_steps: gtk::Box,
     tree: RefCell<Tree>,
+    /// The field of the filter above the tree.
+    filter_entry: gtk::SearchEntry,
     filter: RefCell<String>,
     show_ssh_hosts: Cell<bool>,
     /// Aliases with a running process in some tab.
@@ -266,6 +268,9 @@ impl SessionList {
             .build();
         // Beside the filter: open and close all folders (GitHub issue 11).
         filter.set_hexpand(true);
+        // Typed in the tree, letters go into the filter (GitHub issue 16);
+        // the keys of the tree (arrows, Enter, Delete, menu) stay its own.
+        filter.set_key_capture_widget(Some(&list));
         let fold_button = |icon: &str, tip: String| {
             gtk::Button::builder()
                 .icon_name(icon)
@@ -294,6 +299,7 @@ impl SessionList {
             empty_button,
             first_steps,
             tree: RefCell::default(),
+            filter_entry: filter.clone(),
             filter: RefCell::default(),
             show_ssh_hosts: Cell::new(false),
             running: RefCell::default(),
@@ -410,6 +416,19 @@ impl SessionList {
 
     pub fn widget(&self) -> &gtk::Box {
         &self.0.root
+    }
+
+    #[cfg(test)]
+    pub fn filter_entry(&self) -> &gtk::SearchEntry {
+        &self.0.filter_entry
+    }
+
+    /// Ctrl+F outside the tabs: the filter takes the keyboard, with what it
+    /// holds selected (GitHub issue 16).
+    pub fn focus_filter(&self) {
+        let entry = &self.0.filter_entry;
+        entry.grab_focus();
+        entry.select_region(0, -1);
     }
 
     /// Runs when the user picks something from the menu of a row.
@@ -1888,6 +1907,9 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+        // Letters typed in the tree go into its filter (GitHub issue 16).
+        let capture = list.0.filter_entry.key_capture_widget();
+        assert!(capture.as_ref() == Some(list.0.list.upcast_ref()));
         // Ctrl+A and a range with Shift leave the headings out (GitHub
         // issue 22); they never count.
         let model = list.0.list.model().expect("selection");
