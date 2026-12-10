@@ -5739,3 +5739,21 @@ of one number.
       on: the tab closes; idle timeout: the tab stays with its reason). It
       fails without the change with FreeRDP's text of the logoff.
     - Not tested: a real Windows server; its logoff sends the same reason.
+
+391. **The session tree is back in place before its first frame.** GitHub
+    issue 31, reopened: after OK in "Edit Session" the list was back where
+    it was (decision 371), but it jumped to the top and back first.
+    - Measured after each paint: the first frame after the new model was
+      at the top (0), the next ones in place. GTK lays a new model out from
+      its first row; the correction came in an idle callback, after that
+      frame was drawn.
+    - The place is now set again in the layout of the first three frames
+      (the `layout` signal of the frame clock, after GTK's own): GTK lays
+      the list out again within the same frame, before it is drawn. Three
+      frames are too few for scrolling by the user to come in between. The
+      correction on each change of the size, for 500 ms, stays.
+    - Not chosen: keeping the model and changing only the rows that
+      changed. It would avoid the new layout altogether, but needs a
+      comparison of the whole tree and its folders; the frame is enough.
+    - Test: the headings test records the place after each paint while the
+      list is shown again; without the change it records `[0, 72, 72]`.

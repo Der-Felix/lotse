@@ -14,6 +14,8 @@ published; none of them was uploaded.
 - An RDP session that the user logs off or disconnects on the server ends
   regularly: with "Close Tabs When Their Session Ends" its tab closes, else
   it says that the connection has ended (GitHub issue 29).
+- After saving a session the session tree no longer flashes at the top
+  before it is back where it was scrolled to (GitHub issue 31).
 
 ## [1.7.0] - 2026-12-10
 

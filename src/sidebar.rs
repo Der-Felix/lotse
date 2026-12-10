@@ -170,6 +170,9 @@ pub struct SessionList(Rc<Inner>);
 
 /// The name of the clicks that bring the keyboard into the tree.
 const KEYBOARD_TO_TREE: &str = "keyboard-to-tree";
+/// The first frames after a new model, in whose layout the list gets its
+/// place back; too few for scrolling by the user to come in between.
+const LAYOUT_FRAMES: u32 = 3;
 
 /// The arrows of the list move the focus and select the row.
 const FOCUS_AND_SELECT: gtk::ListScrollFlags =
@@ -1386,12 +1389,28 @@ impl Inner {
         };
         reach(&adjustment);
         let changed = adjustment.connect_changed(reach);
-        let weak = adjustment.downgrade();
-        glib::idle_add_local_once(move || {
-            if let Some(adjustment) = weak.upgrade() {
-                reach(&adjustment);
-            }
-        });
+        // GTK lays the new model out from the top and would draw one frame
+        // there before an idle callback could correct it (GitHub issue 31):
+        // set the place again in the layout of the first frames, before they
+        // are drawn. GTK lays out again within the same frame.
+        if let Some(clock) = self.list.frame_clock() {
+            let weak = adjustment.downgrade();
+            let frames = Cell::new(0);
+            let handler: Rc<RefCell<Option<glib::SignalHandlerId>>> = Rc::default();
+            let own = handler.clone();
+            let id = clock.connect_layout(move |clock| {
+                if let Some(adjustment) = weak.upgrade() {
+                    reach(&adjustment);
+                }
+                frames.set(frames.get() + 1);
+                if frames.get() >= LAYOUT_FRAMES {
+                    if let Some(id) = own.take() {
+                        clock.disconnect(id);
+                    }
+                }
+            });
+            handler.replace(Some(id));
+        }
         let weak = adjustment.downgrade();
         glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
             if let Some(adjustment) = weak.upgrade() {
@@ -2073,7 +2092,30 @@ mod tests {
         let end = adjustment.upper() - adjustment.page_size();
         adjustment.set_value(end);
         settle();
+        // Not one frame elsewhere on the way (GitHub issue 31): GTK lays a
+        // new model out from the top.
+        let painted = Rc::new(RefCell::new(Vec::new()));
+        let clock = list.0.list.frame_clock().expect("clock");
+        let id = clock.connect_after_paint(glib::clone!(
+            #[strong]
+            painted,
+            #[strong]
+            adjustment,
+            move |_| painted.borrow_mut().push(adjustment.value())
+        ));
         list.0.show(sessions::load(&home, &home.join(".config")));
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_millis(600) {
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        clock.disconnect(id);
+        let painted = painted.take();
+        assert!(!painted.is_empty());
+        assert!(
+            painted.iter().all(|value| (value - end).abs() < 1.0),
+            "{painted:?} of {end}"
+        );
         settle();
         assert!(
             (adjustment.value() - end).abs() < 1.0,
