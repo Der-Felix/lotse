@@ -58,6 +58,7 @@ GPL (GPL-3.0-or-later).
 - [Known limits](limits.md): what Lotse does not do, and what is not tested.
 
 Lotse runs on Linux; it is built and tested on Debian 13 (trixie) on
-amd64. macOS and Windows are planned, not ported. The source is at
+amd64. Windows is a preview ([installation](installation.md#windows-preview));
+macOS is planned, not ported. The source is at
 [github.com/Der-Felix/lotse](https://github.com/Der-Felix/lotse); bugs go
 to its [issues](https://github.com/Der-Felix/lotse/issues).

@@ -200,7 +200,7 @@ small console program `lotse-line.exe` (`line/`, Windows only) runs telnet
 and serial sessions in their terminal and must lie next to it (DECISIONS
 341).
 
-    scripts\windows-bundle.ps1 [-Out DIR] [-Docs DIR]
+    scripts\windows-bundle.ps1 [-Out DIR] [-Docs DIR] [-Installer]
 
 builds the release and lays out `lotse-VERSION-windows-x86_64\` with `bin\`
 (both programs and every DLL of MSYS2 that they and the image loaders load,
@@ -214,7 +214,21 @@ their versions in `share\doc\lotse\third-party.txt`) and makes a zip of it:
 the download for GitHub. `-Docs` takes the pages that `scripts/build-site.py`
 built; without them F1 opens the website. Windows has its own OpenSSH
 (`ssh.exe`, an optional feature that Windows 10 1803 and later install by
-default); the bundle has none.
+default); the bundle has none. `lotse.exe` carries the icon of Lotse and its
+version: `build.rs` draws the icon from the application symbol with
+`rsvg-convert` and links it in with `windres`, both of MSYS2.
+
+`-Installer` also makes `lotse-VERSION-windows-x86_64-setup.exe` from the
+same folder with NSIS (`makensis` of the MSYS2 package
+`mingw-w64-ucrt-x86_64-nsis`; the script is `packaging\windows\lotse.nsi`).
+The setup installs for the user who runs it, without administrator rights,
+into `%LOCALAPPDATA%\Programs\Lotse`, with an entry in the Start menu and
+under the installed apps. Its uninstaller removes the files that the setup
+put there, by a list made from the bundle, and the folders that are empty
+after that; never a folder with all in it, and not the settings. A setup of
+a later version first runs the uninstaller of the earlier one, so that no
+file of it stays behind. The bundle names the commit it was built from in
+`share\doc\lotse\source.txt`, which `scripts/release.sh -W` checks.
 
 `-Msix -IdentityName NAME -Publisher CN=... -PublisherName NAME` also lays
 out and packs an MSIX for the Microsoft Store with `makeappx` of the Windows
@@ -224,8 +238,8 @@ redirection of writes to `%APPDATA%` (`unvirtualizedResources`, a restricted
 capability that the Store asks a reason for), so that the settings are the
 same as with the zip.
 
-Not yet: an installer as a setup `.exe` (NSIS or Inno Setup), an icon in
-the `.exe` itself, and signing of the zip.
+Not yet: a signature for code (Authenticode) on the programs and the
+setup, so SmartScreen warns before their first start.
 
 ## CI
 

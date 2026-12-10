@@ -16,8 +16,9 @@ this per feature. The list below names the most important points.
 ## Limits
 
 
-- **Linux only.** There is no macOS or Windows build yet (see
-  [the plan for them](https://github.com/Der-Felix/lotse/blob/main/docs/PORTING.md)).
+- **Linux first.** Windows is a preview, tried on Windows Server 2025 only
+  ([installation](installation.md#windows-preview)); macOS is not ported
+  yet (see [the plan](https://github.com/Der-Felix/lotse/blob/main/docs/PORTING.md)).
 - **Debian 13 (trixie) on amd64** is the system Lotse is built and tested
   on. Other distributions, other Debian releases and arm64 are not tested.
 - **Test coverage.** See "How far it is tested" above. In particular not tested: a

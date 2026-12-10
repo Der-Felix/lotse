@@ -5484,3 +5484,42 @@ of one number.
       checked: the question of Lotse itself in the running program, for the
       reason above.
 
+## The Windows download (2026-12-10)
+
+379. **Windows files in the release: a setup made with NSIS and the zip,
+    built on the Windows machine and signed with the rest.** The user's
+    request of 2026-12-10 ("Jetzt direkt umsetzen").
+    - Built on the Windows machine of the port from a checkout of the tag
+      (`scripts/windows-bundle.ps1 -Installer`), not in the CI of GitHub:
+      so the files go into the `SHA256SUMS` that the key of the release
+      signs, as the Debian packages do, and nothing that a runner built
+      without that check reaches the Release. `scripts/release.sh -W DIR`
+      takes them; the zip names its commit (`share/doc/lotse/source.txt`),
+      and another commit, or changes not committed, stop the run.
+    - NSIS, not Inno Setup: NSIS is packaged in MSYS2 UCRT64 (3.13) next to
+      the rest of the toolchain and in Debian main (3.11); Inno Setup is in
+      neither. MSI (msitools) was not taken: it needs a table of every file
+      with its own GUIDs, for no gain here. NSIS is needed only to build
+      the setup, not by Lotse.
+    - The setup installs for the user who runs it into
+      `%LOCALAPPDATA%\Programs\Lotse`, without administrator rights
+      (`RequestExecutionLevel user`, the uninstall entry under HKCU). One
+      user on the machine is the common case, and no UAC prompt is needed;
+      for all users of a machine the zip can be unpacked anywhere.
+    - The uninstaller removes the files of a list that the bundle script
+      writes from the bundle itself, and then only folders that are empty
+      (`RMDir` without `/r`): the classic fault of NSIS scripts, `RMDir /r
+      $INSTDIR`, would delete everything when someone chose a folder such
+      as the desktop. Settings, sessions and passwords stay. A later setup
+      first runs the uninstaller of the version before, so that no file of
+      it is left over.
+    - The icon of `lotse.exe`: `build.rs` draws it on Windows from the
+      application symbol with `rsvg-convert` (PNG images at 16 to 256
+      pixels in an ICO) and links it with `windres` as a resource with the
+      version, both of MSYS2; no crate. GDK takes the first icon of the
+      program for its windows, so the taskbar shows it too. The setup has
+      the same icon, which the bundle script finds through the messages of
+      cargo (`build-script-executed`, its `out_dir`).
+    - Not done: a signature for code (Authenticode). It needs a certificate
+      that is bought; without it SmartScreen warns before the first start,
+      which the installation page says.

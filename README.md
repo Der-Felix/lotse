@@ -62,9 +62,10 @@ From source, with the Rust of Debian 13 (rustc 1.85, no rustup):
     cd lotse
     cargo run
 
-Windows: a preview that builds from the source with MSYS2
-([docs/PACKAGING.md](docs/PACKAGING.md)); there is no download yet. macOS is
-planned, not ported ([docs/PORTING.md](docs/PORTING.md)).
+Windows: a preview, as a setup program and a zip in the releases after
+1.5.2 ([installation](https://der-felix.github.io/lotse/installation.html)),
+or built from the source with MSYS2 ([docs/PACKAGING.md](docs/PACKAGING.md)).
+macOS is planned, not ported ([docs/PORTING.md](docs/PORTING.md)).
 
 ## Code map
 

@@ -274,6 +274,27 @@ folders of step 14 are gone by then, or take new names), 11, 13 and 14.
 The run checks the published repository before it signs anything and
 keeps every earlier package in it.
 
+## The Windows files
+
+A release can carry the Windows files: the setup program and the zip. They
+are built on a Windows machine with the environment of docs/PACKAGING.md
+("Windows") and NSIS (`mingw-w64-ucrt-x86_64-nsis`), from a checkout of the
+tag with nothing changed in it:
+
+    git worktree add ..\lotse-vVERSION vVERSION
+    cd ..\lotse-vVERSION
+    scripts\windows-bundle.ps1 -Installer -Out DIR
+
+`DIR` then holds `lotse-VERSION-windows-x86_64.zip` and
+`lotse-VERSION-windows-x86_64-setup.exe`. Give the folder to the release as
+`scripts/release.sh -W DIR` (on the machine of the release, a copy of it).
+The run reads the commit that the zip names (`share/doc/lotse/source.txt`)
+and stops if it is not the commit of the tag or if the working tree had
+changes; then both files go into SHA256SUMS, its signature and the Release,
+and the release notes say how to install them. Without `-W` the Release
+has the Debian packages only. The workflow of Gitea has no Windows runner
+and makes no Windows files.
+
 ## With the runner of Gitea
 
 Later, a runner of Gitea makes the release on a tag. Once:

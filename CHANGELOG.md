@@ -10,6 +10,14 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- Windows: a setup program, `lotse-VERSION-windows-x86_64-setup.exe`, and a
+  zip, `lotse-VERSION-windows-x86_64.zip`, in the release, both in the
+  signed `SHA256SUMS`. The setup installs for the own user without
+  administrator rights, with an entry in the Start menu, and its
+  uninstaller removes only what it installed. `lotse.exe` has the icon of
+  Lotse and its version.
+
 ### Security
 - Windows: opening a file of a server by double click no longer gives
   scripts such as `.cmd`, `.js` or `.vbs` to their program, which would
