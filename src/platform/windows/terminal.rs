@@ -135,7 +135,7 @@ impl Fonts {
         // The generic name finds no font with fixed width on Windows.
         let family = regular.family().map(|f| f.to_lowercase());
         if family.is_none() || family.as_deref() == Some("monospace") {
-            regular.set_family("Consolas");
+            regular.set_family(crate::theme::monospace_family());
         }
         if regular.size() <= 0 {
             regular.set_size(11 * pango::SCALE);

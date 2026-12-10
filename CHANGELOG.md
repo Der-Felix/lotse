@@ -10,6 +10,12 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Changed
+- Windows: fields with text of fixed width (quick connect, the path of the
+  file browser, addresses on the start page) and the terminals take
+  Cascadia Mono, or Consolas where it is missing, instead of Courier New.
+  A font chosen for the terminals stays.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added

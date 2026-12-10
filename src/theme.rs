@@ -22,7 +22,7 @@ pub fn install() {
         crate::icons::watch_theme(&display);
     }
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(CSS);
+    provider.load_from_string(&stylesheet(monospace_family()));
     if let Some(display) = gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
             &display,
@@ -30,6 +30,62 @@ pub fn install() {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     }
+}
+
+/// The font with fixed width for fields and terminals. Elsewhere the generic
+/// name; Pango on Windows makes Courier New of it, so there the first of the
+/// fonts made for the screen that is installed (decision 381). Call it on
+/// the main thread.
+pub fn monospace_family() -> &'static str {
+    #[cfg(windows)]
+    {
+        use gtk::prelude::*;
+        static FAMILY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+        FAMILY.get_or_init(|| {
+            let installed: Vec<String> = gtk::Label::new(None)
+                .pango_context()
+                .font_map()
+                .map(|map| {
+                    map.list_families()
+                        .iter()
+                        .map(|family| family.name().to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            windows_monospace(&installed)
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        "monospace"
+    }
+}
+
+/// Cascadia Mono comes with Windows 11 and Windows Terminal, Consolas with
+/// every Windows since Vista.
+#[cfg(any(windows, test))]
+fn windows_monospace(installed: &[String]) -> &'static str {
+    ["Cascadia Mono", "Consolas"]
+        .into_iter()
+        .find(|wanted| {
+            installed
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(wanted))
+        })
+        .unwrap_or("Consolas")
+}
+
+/// The stylesheet with this font for the fields of fixed width, and for the
+/// class `monospace` of libadwaita, unless it is the generic name.
+fn stylesheet(monospace: &str) -> String {
+    const GENERIC: &str = "font-family: monospace;";
+    let mut css = CSS.to_owned();
+    if monospace != "monospace" {
+        let family = format!("font-family: \"{monospace}\";");
+        css = css.replace(GENERIC, &family);
+        css.push_str(&format!("\n.monospace {{ {family} }}\n"));
+    }
+    css
 }
 
 pub fn apply_scheme(scheme: Scheme) {
@@ -104,6 +160,21 @@ mod tests {
         assert_eq!(colors.count(), 16);
         assert_eq!(color(&look.foreground), gdk::RGBA::parse("#cfd4dc").ok());
         assert_eq!(color(&look.background), gdk::RGBA::parse("#0f1115").ok());
+    }
+
+    #[test]
+    fn fields_of_fixed_width_get_a_font_of_windows() {
+        assert_eq!(stylesheet("monospace"), CSS);
+        assert!(CSS.matches("font-family: monospace;").count() >= 5);
+        let windows = stylesheet("Consolas");
+        assert!(!windows.contains("monospace;"), "{windows}");
+        assert!(windows.contains(".quick-connect entry { font-family: \"Consolas\"; }"));
+        assert!(windows.ends_with("\n.monospace { font-family: \"Consolas\"; }\n"));
+        let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let both = names(&["Arial", "Consolas", "cascadia mono"]);
+        assert_eq!(windows_monospace(&both), "Cascadia Mono");
+        assert_eq!(windows_monospace(&names(&["Consolas"])), "Consolas");
+        assert_eq!(windows_monospace(&[]), "Consolas");
     }
 
     #[test]

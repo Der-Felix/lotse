@@ -5547,3 +5547,29 @@ of one number.
       Without the change it failed here ("in use by forwards::tests"), with
       it it passed five times in a row. Not checked: the run on GitHub,
       which needs a push.
+
+## Fonts on Windows (2026-12-10)
+
+381. **On Windows the fields of fixed width and the terminals take Cascadia
+    Mono, or Consolas.** The user's remark of 2026-12-10 that the font on
+    Windows bothers them; asked what, they named all four points offered:
+    Courier New in fields, a soft and thin interface, the font of the
+    terminal and the size (382).
+    - The stylesheet asks for `monospace`, which Pango on Windows makes
+      Courier New of: thin, with serifs, made for print. `theme.rs` now
+      replaces that name on Windows with the first installed of Cascadia
+      Mono (Windows 11, Windows Terminal) and Consolas (every Windows since
+      Vista), found once through the font map of Pango, and sets it also
+      for the class `monospace` of libadwaita. The terminal of Windows,
+      which took Consolas for the generic name, takes the same font. A font
+      that the user chose stays. Linux and macOS keep the generic name.
+    - The soft and thin look was measured on the pixels of the screen, with
+      a test instance of the installed 1.6.0 beside the user's: GTK on
+      Windows takes hinting (`hintfull`) and the order of the subpixels
+      from the system already, and on this server without OpenGL it draws
+      with Cairo anyway, so neither these settings nor `GSK_RENDERER=cairo`
+      changed a pixel. Weights between the cuts of Segoe UI Variable (450,
+      500) Pango does not take. ClearType itself GTK 4 does not draw. So
+      nothing is changed for it; the text size of 382 is what helps.
+    - Not checked: a Windows without Cascadia Mono (it is installed here),
+      and a machine whose GTK draws with OpenGL.
