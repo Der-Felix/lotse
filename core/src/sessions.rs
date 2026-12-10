@@ -84,6 +84,7 @@ impl Host {
         self.name().to_lowercase().contains(filter)
             || also.iter().any(|a| a.to_lowercase().contains(filter))
             || address.is_some_and(|a| a.to_lowercase().contains(filter))
+            || self.describe().to_lowercase().contains(filter)
     }
 }
 
@@ -149,13 +150,21 @@ impl Tree {
         Some(Host::Plain(plain.clone()))
     }
 
-    /// Hosts and folders matching `filter` (substring of alias or host name).
+    /// Hosts and folders matching `filter`: a part of the name, the further
+    /// names, the address with user and port, or the comment of the user
+    /// (GitHub issue 37), without regard to case.
     pub fn filtered(&self, filter: &str) -> Tree {
         let filter = filter.trim().to_lowercase();
         if filter.is_empty() {
             return self.clone();
         }
-        let hit = |host: &Host| host.matches(&filter);
+        let hit = |host: &Host| {
+            host.matches(&filter)
+                || self
+                    .extras
+                    .get(&host.key())
+                    .is_some_and(|extras| extras.comment.to_lowercase().contains(&filter))
+        };
         Tree {
             favorites: self.favorites.iter().filter(|h| hit(h)).cloned().collect(),
             jump_hosts: self.jump_hosts.clone(),
@@ -1087,6 +1096,34 @@ mod tests {
         assert_eq!(fixture().filtered("192.0.2.10").favorites.len(), 1);
         assert!(fixture().filtered("nothing").is_empty());
         assert_eq!(fixture().filtered("desk").favorites.len(), 1);
+    }
+
+    /// The filter finds a session also by its user, its port and the
+    /// comment of the user (GitHub issue 37).
+    #[test]
+    fn filter_reads_user_port_and_comment() {
+        let names = |tree: Tree| -> Vec<String> {
+            tree.favorites.iter().map(|h| h.name().to_owned()).collect()
+        };
+        assert_eq!(names(fixture().filtered("ADMIN@")), ["web1", "rds1"]);
+        assert_eq!(names(fixture().filtered("admin@192.0.2.10")), ["web1"]);
+        assert_eq!(names(fixture().filtered(":2222")), ["web1"]);
+        let mut tree = fixture();
+        assert!(tree.filtered("rack 7").is_empty());
+        let comment = Extras {
+            comment: "Backup server in Rack 7".into(),
+            ..Extras::default()
+        };
+        tree.extras.insert("rds1".into(), comment);
+        let rds = tree
+            .favorites
+            .iter()
+            .find(|h| h.name() == "rds1")
+            .expect("rds1");
+        let key = rds.key();
+        let comment = tree.extras.remove("rds1").expect("comment");
+        tree.extras.insert(key, comment);
+        assert_eq!(names(tree.filtered("rack 7")), ["rds1"]);
     }
 
     #[test]

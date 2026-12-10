@@ -24,6 +24,8 @@ published; none of them was uploaded.
 - The filter of the session tree keeps its room above when the
   quick-connect field is hidden, and the room above and between the two
   fields is the same (GitHub issue 32).
+- The filter of the session tree also finds sessions by their user, port
+  and the comment written for them (GitHub issue 37).
 
 ## [1.6.0] - 2026-12-10
 

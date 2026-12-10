@@ -5607,3 +5607,12 @@ of one number.
       filter and the tree have them.
     - Test: the window test measures the field and the filter from the
       top of the pane, with and without the quick-connect field.
+
+384. **The filter reads the user, the port and the comment as well.** GitHub
+    issue 37 asks for the comment. Before, it read the name, further names
+    of a Host line and the address.
+    - Now also the text the tree shows as the address of a session
+      (`user@host:port`), so a user or a port finds its sessions, and the
+      comment of the user from sessions.toml. All without regard to case,
+      as before.
+    - Test: `filter_reads_user_port_and_comment` in core.
