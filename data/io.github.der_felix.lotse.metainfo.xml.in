@@ -55,6 +55,18 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.7.0" date="2026-12-10">
+      <description>
+        <ul>
+          <li>A text size for the window, in View</li>
+          <li>F2 in the session tree renames a folder or edits a session</li>
+          <li>Keyboard Shortcuts names each shortcut and opens settings.toml with all of them</li>
+          <li>The session filter also finds sessions by user, port and comment</li>
+          <li>The questions of RDP, VNC and FTP connections have their help at the top right</li>
+          <li>Windows: Cascadia Mono or Consolas for text of fixed width and the terminals</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-10">
       <description>
         <p>Windows:</p>

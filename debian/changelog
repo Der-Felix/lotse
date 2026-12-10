@@ -1,3 +1,20 @@
+lotse (1.7.0-1) trixie; urgency=medium
+
+  * New upstream version 1.7.0.
+    - A text size for the window (View, Text size), stored in
+      settings.toml.
+    - Session tree: F2 renames a folder or edits a session; the filter
+      also finds sessions by user, port and comment; the first arrow
+      from the filter selects the row; the same room above and between
+      the fields of the pane.
+    - Keyboard Shortcuts shows the name of each shortcut and opens
+      settings.toml with all of them as comments.
+    - The certificate and login questions of RDP, VNC and FTP have the
+      help at the top right.
+    - Windows: Cascadia Mono or Consolas instead of Courier New.
+
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Thu, 10 Dec 2026 11:34:45 +0100
+
 lotse (1.6.0-1) trixie; urgency=medium
 
   * New upstream version 1.6.0.

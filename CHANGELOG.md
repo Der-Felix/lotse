@@ -10,6 +10,8 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-10
+
 ### Added
 - A text size for the window: View, Text size (90 to 150 percent), stored
   as `text-size` in `settings.toml`. The terminals keep their own font.

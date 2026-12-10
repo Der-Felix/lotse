@@ -2,7 +2,7 @@
 
 # Architecture
 
-State: 2026-12-10, version 1.6.0. This describes what is in the tree on
+State: 2026-12-10, version 1.7.0. This describes what is in the tree on
 Linux; the Windows port (a preview, decisions 317 to 342) is in
 docs/PORTING.md and docs/PACKAGING.md, as is macOS. Decisions and
 their reasons are in DECISIONS.md, cited here as "decision N". What was tested

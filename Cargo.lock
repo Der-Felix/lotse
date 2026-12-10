@@ -774,7 +774,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lotse"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "alacritty_terminal",
  "gtk4",
@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "lotse-core"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "libc",
  "toml",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "lotse-line"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
