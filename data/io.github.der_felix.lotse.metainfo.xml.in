@@ -55,6 +55,16 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.6.0" date="2026-12-10">
+      <description>
+        <p>Windows:</p>
+        <ul>
+          <li>A setup program and a zip in the release, both in the signed checksums; the program has its icon</li>
+          <li>A double click on a file of a server opens only documents with their program and asks for any other type</li>
+          <li>The terminal starts ssh by its full path; names of devices are refused for downloads</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.5.2" date="2026-12-09">
       <description>
         <p>Sessions and tabs:</p>

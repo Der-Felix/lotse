@@ -10,6 +10,8 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-10
+
 ### Added
 - Windows: a setup program, `lotse-VERSION-windows-x86_64-setup.exe`, and a
   zip, `lotse-VERSION-windows-x86_64.zip`, in the release, both in the

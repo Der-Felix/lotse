@@ -15,7 +15,7 @@ Not tested: other Debian releases, Ubuntu and other distributions, arm64
 The automated tests run under Xvfb against servers on 127.0.0.1; see
 [Known limits](limits.md) for what they do not cover.
 
-**Windows 10 or later, 64 bit**, is a preview: the releases after 1.5.2
+**Windows 10 or later, 64 bit**, is a preview: since 1.6.0 the releases
 have a setup program and a zip (see [Windows](#windows-preview) below). It
 is built with the GTK of MSYS2 and was tried on Windows Server 2025 only.
 
@@ -68,14 +68,14 @@ in step 1 above, check and install:
     gpg --dearmor < /etc/apt/keyrings/lotse-archive-keyring.asc > lotse-key.gpg
     gpgv --keyring ./lotse-key.gpg SHA256SUMS.asc SHA256SUMS
     sha256sum -c --ignore-missing SHA256SUMS
-    sudo apt install ./lotse_1.5.2-1_amd64.deb
+    sudo apt install ./lotse_1.6.0-1_amd64.deb
 
 A package installed this way is not updated by apt; use the repository for
 that.
 
 ## Windows (preview)
 
-The releases after 1.5.2 have two files for Windows:
+Since 1.6.0 the releases have two files for Windows:
 
 - `lotse-VERSION-windows-x86_64-setup.exe` installs Lotse for your own user,
   without administrator rights, into `%LOCALAPPDATA%\Programs\Lotse`, with an

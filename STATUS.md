@@ -2,6 +2,23 @@
 
 # Status
 
+## Release preparation of 1.6.0
+
+The Windows download (DECISIONS 379): a setup program made with NSIS and
+the zip, built on the Windows machine from the commit of the tag and signed
+with the rest; the icon and the version in `lotse.exe`. Three fixes for
+Windows from the code review of 2026-12-09 (DECISIONS 378): files of a
+server opened by double click, ssh by its full path, names of devices. The
+CI on GitHub passes again (DECISIONS 376, 377).
+
+Tested in Debian 13 under WSL 2: 86 unit tests of the app, 255 of the core;
+the UI tests run in the build of the release. On Windows Server 2025:
+clippy and the unit tests, the setup (installed without a dialog, installed
+over itself, uninstalled, Lotse started from it without MSYS2) and a start
+of the installed Lotse. Not checked: the pages of the setup with the mouse,
+Windows 10 and 11, the question of Lotse when a file is opened (on Windows
+the sidebar offers no file browser yet).
+
 ## Release preparation of 1.5.2
 
 1.5.1 was prepared but not released; it is part of 1.5.2. On top of it
