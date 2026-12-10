@@ -14888,6 +14888,65 @@ mod tests {
         settle(200);
     }
 
+    /// A logoff on the server is a regular end: with "close-ended-tabs" the
+    /// tab closes, without it the tab says the connection has ended. An idle
+    /// timeout keeps the tab and its reason (GitHub issue 29).
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_a_logoff_ends_regularly() {
+        let window = rdp_window();
+        let (logoff, idle) = (69, 68);
+        let open = |tab: &Rc<RdpTab>| {
+            wait_until("image", || tab.texture().is_some());
+            settle(300);
+            assert!(tab.reached());
+        };
+        // The start page, if it is a page.
+        let base = window.tabs.n_pages();
+        let pages = || window.tabs.n_pages() - base;
+
+        // Off: the tab stays, without an error.
+        let tab = log_in(&window, "once");
+        open(&tab);
+        tab.tap(logoff);
+        wait_until("end", || tab.message_text().is_some());
+        assert!(logged("end c 1"), "{:?}", server_log());
+        assert_eq!(
+            tab.message_text().as_deref(),
+            Some("The connection has ended.")
+        );
+        assert!(tab.ended_well());
+        assert_eq!(pages(), 1);
+        window
+            .tabs
+            .close_page(&window.tabs.selected_page().expect("page"));
+        settle(200);
+
+        // On: the tab closes.
+        WidgetExt::activate_action(&window.window, "win.close-ended-tabs", None).expect("action");
+        assert!(window.settings.borrow().close_ended_tabs);
+        let tab = log_in(&window, "once");
+        open(&tab);
+        assert_eq!(pages(), 1);
+        tab.tap(logoff);
+        wait_until("closed", || pages() == 0);
+
+        // An idle timeout is no regular end: the tab stays with its reason.
+        let tab = log_in(&window, "once");
+        open(&tab);
+        tab.tap(idle);
+        wait_until("end", || tab.message_text().is_some());
+        assert!(logged("end 3 1"), "{:?}", server_log());
+        settle(300);
+        assert_eq!(pages(), 1);
+        assert!(!tab.ended_well());
+        let text = tab.message_text().expect("text");
+        assert_ne!(text, "The connection has ended.");
+        WidgetExt::activate_action(&window.window, "win.close-ended-tabs", None).expect("action");
+        window.window.close();
+        settle(200);
+    }
+
     /// Off: the channel is not even opened.
     #[test]
     #[ignore = "needs a display, the worker binary and the RDP test server"]

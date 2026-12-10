@@ -787,7 +787,18 @@ static void remember_error(lotse_rdp* rdp)
 {
 	if (rdp->refused || rdp->redirect_refused)
 		return; /* by the user, who knows why, or with a reason of our own */
-	const UINT32 code = freerdp_get_last_error(&rdp->context->common.context);
+	rdpContext* context = &rdp->context->common.context;
+	/* The user logged off or disconnected on the server: a regular end, not an
+	 * error, whatever the closed connection added to it (GitHub issue 29). */
+	switch (freerdp_error_info(context->instance))
+	{
+		case ERRINFO_LOGOFF_BY_USER:
+		case ERRINFO_RPC_INITIATED_DISCONNECT_BY_USER:
+			return;
+		default:
+			break;
+	}
+	const UINT32 code = freerdp_get_last_error(context);
 	switch (code)
 	{
 		case FREERDP_ERROR_SUCCESS:

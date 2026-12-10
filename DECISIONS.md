@@ -5717,3 +5717,25 @@ of one number.
       `versions_are_read_by_their_numbers`,
       `the_last_version_is_written_and_read_again` in core; the window test
       `news_are_shown_once_after_an_update`.
+
+390. **A logoff on the RDP server is a regular end.** GitHub issue 29,
+    reopened: with "Close Tabs When Their Session Ends" (decision 372) an
+    RDP tab still stayed with "The disconnection was initiated by the user
+    logging off their session on the server."
+    - Windows tells the client why the session ends (Set Error Info PDU).
+      FreeRDP keeps that as its last error, so the worker sent it as an
+      error, and an error keeps the tab.
+    - The worker now reads the reason itself (`freerdp_error_info`, which
+      later errors of the closed connection do not overwrite) and sends no
+      error for a logoff by the user (`ERRINFO_LOGOFF_BY_USER`) and a
+      disconnect by the user on the server
+      (`ERRINFO_RPC_INITIATED_DISCONNECT_BY_USER`). The tab says "The
+      connection has ended." or closes. Other reasons, such as an idle
+      timeout, a logoff by an administrator or another connection taking
+      the session over, stay errors with their text.
+    - The RDP test server ends a session as a logoff with F3 and as an
+      idle timeout with F2.
+    - Test: `rdp_control_a_logoff_ends_regularly` (switch off: the text;
+      on: the tab closes; idle timeout: the tab stays with its reason). It
+      fails without the change with FreeRDP's text of the logoff.
+    - Not tested: a real Windows server; its logoff sends the same reason.

@@ -3,7 +3,8 @@
  * clipboard, input reports and redirection. F9, F10, F7 and F8 make it copy a
  * text, a long text, something that is neither text nor a picture, and paste
  * text. F6 and F4 make it copy a picture and a picture with a header that lies,
- * F5 makes it paste a picture. Listens on 127.0.0.1 only, requires NLA.
+ * F5 makes it paste a picture. F3 ends the session as a user's logoff does,
+ * F2 as an idle timeout does. Listens on 127.0.0.1 only, requires NLA.
  *
  * Usage: rdp-test-server PORT CERT KEY SAM [redirect]
  *
@@ -48,6 +49,8 @@ typedef struct
 	UINT32 asked;
 	bool active;
 	UINT32 new_width, new_height;
+	/* Why the server is to end the session, as Windows tells it; 0 for not. */
+	UINT32 end_reason;
 } client;
 
 #define REPORT(...)          \
@@ -200,6 +203,8 @@ static BOOL on_key(rdpInput* input, UINT16 flags, UINT8 code)
 {
 	if (!(flags & KBD_FLAGS_RELEASE) && code >= 0x3e && code <= 0x44)
 		copy_or_paste((client*)input->context, code);
+	if (!(flags & KBD_FLAGS_RELEASE) && (code == 0x3d || code == 0x3c))
+		((client*)input->context)->end_reason = code == 0x3d ? ERRINFO_LOGOFF_BY_USER : ERRINFO_IDLE_TIMEOUT;
 	REPORT("key %02x %s%s%s", code, (flags & KBD_FLAGS_RELEASE) ? "up" : "down",
 	       (flags & KBD_FLAGS_EXTENDED) ? " extended" : "",
 	       (flags & KBD_FLAGS_EXTENDED1) ? " extended1" : "");
@@ -341,6 +346,12 @@ static DWORD WINAPI serve(LPVOID arg)
 		}
 		if (c->active && !c->clip && WTSVirtualChannelManagerIsChannelJoined(c->vcm, "cliprdr"))
 			open_clipboard(c);
+		if (c->end_reason)
+		{
+			freerdp_set_error_info(peer->context->rdp, c->end_reason);
+			REPORT("end %x %d", c->end_reason, freerdp_send_error_info(peer->context->rdp));
+			break;
+		}
 		if (c->new_width)
 		{
 			freerdp_settings_set_uint32(s, FreeRDP_DesktopWidth, c->new_width);

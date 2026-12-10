@@ -10,6 +10,11 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Fixed
+- An RDP session that the user logs off or disconnects on the server ends
+  regularly: with "Close Tabs When Their Session Ends" its tab closes, else
+  it says that the connection has ended (GitHub issue 29).
+
 ## [1.7.0] - 2026-12-10
 
 ### Added
