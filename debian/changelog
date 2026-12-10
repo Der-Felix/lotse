@@ -1,6 +1,8 @@
 lotse (1.7.0-1) trixie; urgency=medium
 
   * New upstream version 1.7.0.
+    - After an update, the window says once what is new; Help, What's
+      New shows it again.
     - A text size for the window (View, Text size), stored in
       settings.toml.
     - Session tree: F2 renames a folder or edits a session; the filter

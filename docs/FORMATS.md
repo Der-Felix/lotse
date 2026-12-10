@@ -50,6 +50,7 @@ database.
 | `~/.cache/lotse/drag/` | yes | yes | Files dragged out of the SFTP browser, removed after a day. |
 | `~/.cache/lotse/open/` | yes | yes | Files opened from the file browser, removed with their tab. |
 | `~/.local/state/lotse/recent.toml` | yes | yes | The sessions opened last, for the start page. |
+| `~/.local/state/lotse/version.toml` | yes | yes | The version that ran last, for the note of what is new after an update. |
 | `$XDG_RUNTIME_DIR/lotse/` | yes | yes | Control sockets of shared SSH connections and a lock file. |
 | `~/.config/lotse/sessions.d/*.toml` | yes | yes | Telnet, serial, SFTP, FTP, FTPS and VNC sessions. No passwords. |
 | `~/.config/lotse/ftp_known_hosts.toml` | yes | yes | Fingerprints of accepted FTPS certificates. |
@@ -764,5 +765,9 @@ session, and the lines of the file that were left out or changed.
   12, as `sessions = ["web1", "rdp:Office PC"]` (the keys of the tree).
   Lotse writes it, mode 0600; without it the start page shows no tiles.
   Sessions that are gone stay in the file but are not shown.
+- `$XDG_STATE_HOME/lotse/version.toml`: the version of Lotse that ran last,
+  as `last-version = "1.7.0"`. A newer version says once what is new since
+  then. Without the file, a start after an earlier version (its settings,
+  sessions or state are there) counts as an update, any other as the first.
 - `$XDG_RUNTIME_DIR/lotse/`: control sockets of the shared ssh connections and
   a lock file.

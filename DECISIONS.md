@@ -5694,3 +5694,26 @@ of one number.
       header, that the text has no "Documentation" link any more, and that
       a certificate question closed without an answer means no trust; the
       RDP, VNC and FTP tests answer through the same responses.
+
+389. **After an update, the window says once what is new.** The user asked
+    for it before 1.7.0, as phones show it.
+    - The version that ran last is kept in `version.toml` of the state
+      folder (not configuration, as `recent.toml`). At the first window of
+      a run, off the main thread: news of the versions after it, up to this
+      one, in one dialog; then this version is noted. Nothing at a first
+      start, the same version again or after a newer one.
+    - Versions before 1.7.0 noted none: where settings, sessions, RDP
+      profiles or state of Lotse are there, the start counts as an update
+      from an older version, else as the first.
+    - The news are a short list per version in `src/news.rs`, with the same
+      English lines as the release notes of the metainfo, so that one
+      translation serves both; the line for Windows only on Windows. "All
+      Changes" links to CHANGELOG.md on GitHub. Help, What's New shows the
+      news of the newest version at any time.
+    - Not in the tests by itself (each window test would see it); the
+      window test calls it. A setting to turn it off comes with the
+      preferences window (plan for 1.8).
+    - Tests: `news_are_due_after_an_update_only`,
+      `versions_are_read_by_their_numbers`,
+      `the_last_version_is_written_and_read_again` in core; the window test
+      `news_are_shown_once_after_an_update`.

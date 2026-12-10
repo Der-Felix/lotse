@@ -4,8 +4,8 @@
 
 ## Release preparation of 1.7.0
 
-GitHub issues 32 to 37 (DECISIONS 383 to 388), a text size for the window
-(382) and fonts of fixed width on Windows (381); the port check of the
+GitHub issues 32 to 37 (DECISIONS 383 to 388), a note of what is new
+after an update (389), a text size for the window (382) and fonts of fixed width on Windows (381); the port check of the
 tunnels waits while a child holds the port (380). Issue 1 waits for its
 reporter.
 

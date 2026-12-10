@@ -36,6 +36,7 @@ src/import_dialog.rs
 src/main.rs
 src/multi_exec.rs
 src/new_session.rs
+src/news.rs
 src/opened.rs
 src/platform/linux/line.rs
 src/platform/linux/ssh.rs

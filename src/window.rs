@@ -58,6 +58,8 @@ thread_local! {
     static WINDOWS: RefCell<Vec<Weak<MainWindow>>> = RefCell::default();
     /// A signal asked for the end.
     static ENDING: Cell<bool> = const { Cell::new(false) };
+    /// What is new was looked for, once a run (decision 389).
+    static NEWS_CHECKED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Shows the window, or opens one unless the program is about to end.
@@ -744,6 +746,9 @@ impl MainWindow {
         this.load_settings();
         this.sessions.reload();
         this.load_recent();
+        // Not in the tests, which look for it themselves.
+        #[cfg(not(test))]
+        this.check_news();
         ssh_masters::start_up();
         this.start_tunnels_on_launch();
         // Tunnels start and end without a tab as well: the status bar counts
@@ -1112,6 +1117,9 @@ impl MainWindow {
         });
         self.add_action("about", |this| {
             toolbar::about_dialog().present(Some(&this.window));
+        });
+        self.add_action("whats-new", |this| {
+            crate::news::dialog(&crate::news::VERSIONS[..1]).present(Some(&this.window));
         });
         self.add_action("ssh-keygen", |this| this.generate_key());
         self.add_action("import-mobaxterm", |this| {
@@ -2888,6 +2896,51 @@ impl MainWindow {
         }
         self.follow_tab();
         self.update_status();
+    }
+
+    /// Once a run, in its first window: what is new since the version that
+    /// ran last, after an update (decision 389).
+    #[cfg_attr(test, allow(dead_code))]
+    fn check_news(self: &Rc<Self>) {
+        if !NEWS_CHECKED.replace(true) {
+            self.show_news(env!("CARGO_PKG_VERSION"));
+        }
+    }
+
+    /// Notes `current` as the version that ran last and shows the news since
+    /// the one before, if there are any.
+    fn show_news(self: &Rc<Self>, current: &'static str) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let (state, config) = (Self::state_dir(), paths().config());
+            let due = gio::spawn_blocking(move || {
+                let last = lotse_core::news::read(&state);
+                let used = lotse_core::news::used_before(&config, &state);
+                let due =
+                    lotse_core::news::due(crate::news::VERSIONS, last.as_deref(), used, current);
+                if last.as_deref() != Some(current) {
+                    // Not written: the note comes again at the next start.
+                    let _ = lotse_core::news::write(&state, current);
+                }
+                due
+            });
+            let due = due.await.unwrap_or_default();
+            let Some(this) = weak.upgrade() else { return };
+            if due.is_empty() {
+                return;
+            }
+            let dialog = crate::news::dialog(&due);
+            if this.window.is_mapped() {
+                dialog.present(Some(&this.window));
+                return;
+            }
+            let pending = RefCell::new(Some(dialog));
+            this.window.connect_map(move |window| {
+                if let Some(dialog) = pending.take() {
+                    dialog.present(Some(window));
+                }
+            });
+        });
     }
 
     /// Where the sessions opened last are kept.
@@ -5798,6 +5851,62 @@ mod tests {
             shown.close();
             settle(200);
         }
+        settle(200);
+        window.window.close();
+        settle(200);
+    }
+
+    /// After an update the window says once what is new, also coming from a
+    /// version that noted none; not at a first start, not twice. Help has
+    /// it as well (decision 389).
+    #[test]
+    #[ignore = "needs a display"]
+    fn news_are_shown_once_after_an_update() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(500);
+        let state = MainWindow::state_dir();
+        let version = lotse_core::news::file(&state);
+        // The test home has sessions: an update from a version that noted
+        // none (a first start is a test of the core).
+        let _ = std::fs::remove_file(&version);
+        let title = || {
+            window
+                .window
+                .visible_dialog()
+                .map(|d| d.title().to_string())
+        };
+        assert!(lotse_core::news::used_before(&paths().config(), &state));
+        window.show_news("1.7.0");
+        wait_until("news", || title().is_some());
+        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.7.0"));
+        let dialog = window.window.visible_dialog().expect("dialog");
+        let texts = format!("{:?}", texts_below(dialog.upcast_ref()));
+        assert!(texts.contains("F2 in the session tree"), "{texts}");
+        dialog.force_close();
+        settle(200);
+        let noted = std::fs::read_to_string(&version).expect("version");
+        assert!(noted.contains("last-version = \"1.7.0\""), "{noted}");
+        // The same version again: nothing.
+        window.show_news("1.7.0");
+        settle(500);
+        assert_eq!(title(), None);
+        // Under Help, at any time.
+        WidgetExt::activate_action(&window.window, "win.whats-new", None).expect("action");
+        settle(300);
+        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.7.0"));
+        window
+            .window
+            .visible_dialog()
+            .expect("dialog")
+            .force_close();
         settle(200);
         window.window.close();
         settle(200);

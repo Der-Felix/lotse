@@ -27,7 +27,8 @@ sidebar next to the tabs, and a status bar.
 The toolbar has one button per function, each with a colored symbol and its
 text: **Session** (the dialog for a new session), **Tools**, **View**,
 **Split**, **MultiExec**, **Tunneling**, **Settings** and, at the right,
-**Help** (this documentation with F1, keyboard shortcuts, about Lotse).
+**Help** (this documentation with F1, keyboard shortcuts, what is new,
+about Lotse). After an update, Lotse says once what is new in the version.
 Split and MultiExec stay pressed while two tabs are shown or while input
 goes to several terminals; pressed again, they end it. "View" sets the
 sidebar, whether its vertical tabs and the quick-connect field are shown

@@ -58,6 +58,7 @@
     <release version="1.7.0" date="2026-12-10">
       <description>
         <ul>
+          <li>After an update, a note of what is new; again under Help, What's New</li>
           <li>A text size for the window, in View</li>
           <li>F2 in the session tree renames a folder or edits a session</li>
           <li>Keyboard Shortcuts names each shortcut and opens settings.toml with all of them</li>

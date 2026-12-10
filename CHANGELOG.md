@@ -13,6 +13,9 @@ published; none of them was uploaded.
 ## [1.7.0] - 2026-12-10
 
 ### Added
+- After an update, the window says once what is new in the version; Help,
+  What's New shows it again. The version that ran last is kept in
+  `version.toml` of the state folder.
 - A text size for the window: View, Text size (90 to 150 percent), stored
   as `text-size` in `settings.toml`. The terminals keep their own font.
 - F2 in the session tree renames the selected folder, or opens "Edit" of

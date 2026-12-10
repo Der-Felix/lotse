@@ -517,6 +517,7 @@ fn help_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     menu.append(Some(&gettext("Documentation")), Some("win.documentation"));
     menu.append(Some(&gettext("Keyboard Shortcuts")), Some("win.shortcuts"));
+    menu.append(Some(&gettext("What's New")), Some("win.whats-new"));
     menu.append(Some(&gettext("About Lotse")), Some("win.about"));
     menu
 }

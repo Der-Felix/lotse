@@ -26,6 +26,7 @@ mod import_dialog;
 mod io;
 mod multi_exec;
 mod new_session;
+mod news;
 mod opened;
 mod platform;
 mod question;
