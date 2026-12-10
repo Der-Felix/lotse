@@ -26,6 +26,9 @@ fn main() {
     compile_icons();
     let linux = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "linux");
     let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows");
+    if windows {
+        windows_resources();
+    }
     let (mut packages, mut sources) = (PACKAGES.to_vec(), SOURCES.to_vec());
     if linux {
         packages.extend(LINUX_PACKAGES);
@@ -138,6 +141,105 @@ fn compile_icons() {
         .arg("--target")
         .arg(out.join("lotse.gresource"))
         .arg(&xml));
+}
+
+/// The application symbol.
+const APP_ICON: &str = "data/icons/hicolor/scalable/apps/io.github.der_felix.lotse.svg";
+/// The sizes Windows asks an icon for, at 100 to 200 percent.
+const ICON_SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
+
+/// Windows: the icon of the program and its version, linked into lotse.exe.
+/// Explorer, the Start menu and the taskbar show that icon. It is drawn from
+/// the application symbol by rsvg-convert and kept as OUT_DIR/lotse.ico,
+/// where scripts/windows-bundle.ps1 takes it for the setup program.
+fn windows_resources() {
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set by cargo"));
+    let rsvg = tool_or("RSVG_CONVERT", "rsvg-convert");
+    let mut images = Vec::new();
+    for size in ICON_SIZES {
+        let png = out.join(format!("icon-{size}.png"));
+        run(command(&rsvg)
+            .args(["-w", &size.to_string(), "-h", &size.to_string(), "-o"])
+            .arg(&png)
+            .arg(APP_ICON));
+        let data = std::fs::read(&png)
+            .unwrap_or_else(|e| fail(&format!("cannot read {}: {e}", png.display())));
+        images.push((size, data));
+    }
+    let ico = out.join("lotse.ico");
+    std::fs::write(&ico, icon_file(&images))
+        .unwrap_or_else(|e| fail(&format!("cannot write {}: {e}", ico.display())));
+
+    let version = env::var("CARGO_PKG_VERSION").expect("cargo sets the version");
+    let number = ["MAJOR", "MINOR", "PATCH"]
+        .map(|part| env::var(format!("CARGO_PKG_VERSION_{part}")).expect("cargo sets it"))
+        .join(",");
+    // windres reads backslashes in strings as escapes; it takes slashes.
+    let icon_path = ico.display().to_string().replace('\\', "/");
+    let rc = format!(
+        r#"1 ICON "{icon_path}"
+1 VERSIONINFO
+FILEVERSION {number},0
+PRODUCTVERSION {number},0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Lotse"
+      VALUE "FileVersion", "{version}"
+      VALUE "InternalName", "lotse"
+      VALUE "OriginalFilename", "lotse.exe"
+      VALUE "ProductName", "Lotse"
+      VALUE "ProductVersion", "{version}"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+"#
+    );
+    let script = out.join("lotse.rc");
+    std::fs::write(&script, rc)
+        .unwrap_or_else(|e| fail(&format!("cannot write {}: {e}", script.display())));
+    let object = out.join("lotse-resources.o");
+    run(command(&tool("WINDRES", "windres"))
+        .args(["-O", "coff", "-i"])
+        .arg(&script)
+        .arg("-o")
+        .arg(&object));
+    // Only the program: the tests and lotse-line need no icon.
+    println!("cargo::rustc-link-arg-bins={}", object.display());
+}
+
+/// An ICO file of PNG images, each (size in pixels, PNG data). Windows reads
+/// PNG in an icon since Vista.
+fn icon_file(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let count = u16::try_from(images.len()).expect("few images");
+    let mut file = Vec::new();
+    file.extend(0u16.to_le_bytes());
+    file.extend(1u16.to_le_bytes());
+    file.extend(count.to_le_bytes());
+    let mut offset = 6 + 16 * u32::from(count);
+    for (size, data) in images {
+        // 256 is written as 0.
+        let side = u8::try_from(*size).unwrap_or(0);
+        let length = u32::try_from(data.len()).expect("an image under 4 GB");
+        file.extend([side, side, 0, 0]);
+        file.extend(1u16.to_le_bytes());
+        file.extend(32u16.to_le_bytes());
+        file.extend(length.to_le_bytes());
+        file.extend(offset.to_le_bytes());
+        offset += length;
+    }
+    for (_, data) in images {
+        file.extend(data);
+    }
+    file
 }
 
 /// A tool that produces no machine code: the native one serves any target.
