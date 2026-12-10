@@ -8,7 +8,7 @@
 # on the Dev-VM. docs/RELEASING.md describes the whole way.
 #
 # Usage: scripts/release.sh [-u] [-B] [-d BUILD_DIR] [-T] [-P] [-p PATTERN_FILE]
-#                           [-g GITHUB_URL] [-K OLD_KEY_FILE] [-E DEB_DIR] KEY_ID WORK_DIR
+#                           [-g GITHUB_URL] [-K OLD_KEY_FILE] [-E DEB_DIR] [-W WINDOWS_DIR] KEY_ID WORK_DIR
 #
 #   KEY_ID     fingerprint (40 hex digits) of the signing key; it must be the
 #              key of packaging/lotse-archive-keyring.asc, and its secret
@@ -39,6 +39,11 @@
 #              before, with the packages of the earlier releases from DIR
 #              (copies that you trust): only after a key was exposed
 #              (docs/RELEASING.md, "Replacing the key")
+#   -W DIR     add the Windows files of this version from DIR to the
+#              Release: lotse-VERSION-windows-x86_64.zip and
+#              lotse-VERSION-windows-x86_64-setup.exe, made by
+#              scripts/windows-bundle.ps1 -Installer from the commit of the
+#              tag (the zip names its commit; another one stops the run)
 #
 # Every run that gets that far shows, before anything is pushed, what goes
 # to GitHub: the commits and every file of main with its size, every file of
@@ -91,10 +96,11 @@ pattern_file=
 github=https://github.com/Der-Felix/lotse.git
 old_key=
 anew=
+windows=
 # Out of the environment, so that no other program sees it.
 token=${GH_PUBLISH_TOKEN:-}
 unset GH_PUBLISH_TOKEN
-while getopts uBd:TPp:g:K:E: opt; do
+while getopts uBd:TPp:g:K:E:W: opt; do
     case $opt in
         u) sign=no ;;
         B) build_only=yes ;;
@@ -105,6 +111,7 @@ while getopts uBd:TPp:g:K:E: opt; do
         g) github=$OPTARG ;;
         K) old_key=$OPTARG ;;
         E) anew=$OPTARG ;;
+        W) windows=$OPTARG ;;
         *) usage ;;
     esac
 done
@@ -141,6 +148,10 @@ fi
 if [ -n "$anew" ]; then
     [ -d "$anew" ] || die "no such folder: $anew"
     anew=$(readlink -f -- "$anew")
+fi
+if [ -n "$windows" ]; then
+    [ -d "$windows" ] || die "no such folder: $windows"
+    windows=$(readlink -f -- "$windows")
 fi
 if [ -n "$from" ]; then
     [ -d "$from" ] || die "no such folder: $from"
@@ -197,6 +208,23 @@ elif [ "$publish" = yes ]; then
     die "there is no tag $tag on the commit that is checked out"
 else
     echo "$me: warning: no tag $tag yet" >&2
+fi
+if [ -n "$windows" ]; then
+    win_name=$package-$upstream-windows-x86_64
+    win_zip=$windows/$win_name.zip
+    win_setup=$windows/$win_name-setup.exe
+    for file in "$win_zip" "$win_setup"; do
+        [ -f "$file" ] || die "$windows has no ${file##*/}"
+    done
+    # scripts/windows-bundle.ps1 writes the commit it built into the bundle.
+    built=$(python3 -c 'import sys, zipfile
+names = {n.replace("\\", "/"): n for n in zipfile.ZipFile(sys.argv[1]).namelist()}
+print(zipfile.ZipFile(sys.argv[1]).read(names[sys.argv[2]]).decode().strip())' \
+        "$win_zip" "$win_name/share/doc/lotse/source.txt") ||
+        die "${win_zip##*/} names no commit (share/doc/lotse/source.txt)"
+    [ "$built" = "Lotse $upstream, built from the commit $head." ] ||
+        die "${win_zip##*/} is not built from $head: $built"
+    echo "Windows: ${win_zip##*/} and ${win_setup##*/}, built from $head"
 fi
 # What is published as main must be on main here (in the workflow: the main
 # of Gitea, as cloned).
@@ -377,9 +405,12 @@ frame "Release files"
 release=$work/release
 mkdir -p -- "$release"
 cp -- "$deb" "$dbgsym" "$release/"
+[ -z "$windows" ] || cp -- "$win_zip" "$win_setup" "$release/"
 (
     cd -- "$release"
-    sha256sum -- "${deb##*/}" "${dbgsym##*/}" > SHA256SUMS
+    set -- "${deb##*/}" "${dbgsym##*/}"
+    [ -z "$windows" ] || set -- "$@" "${win_zip##*/}" "${win_setup##*/}"
+    sha256sum -- "$@" > SHA256SUMS
     sha256sum --check --strict SHA256SUMS
 )
 if [ "$sign" = yes ]; then
@@ -402,6 +433,14 @@ fi
     echo "Debian 13 (trixie) on amd64: from the APT repository, see"
     echo "https://der-felix.github.io/lotse/installation.html, or this package with"
     echo "\`sudo apt install ./${deb##*/}\` after checking SHA256SUMS and its signature."
+    if [ -n "$windows" ]; then
+        echo
+        echo "Windows 10 or later, 64 bit: \`${win_setup##*/}\` installs Lotse for your"
+        echo "own user, without administrator rights; \`${win_zip##*/}\` is the"
+        echo "same as a folder to unpack (Lotse is lotse.exe in its folder bin). Neither is signed"
+        echo "with a certificate for code, so Windows SmartScreen warns before the first"
+        echo "start. SSH needs the OpenSSH client of Windows (an optional feature)."
+    fi
     if [ -n "$fingerprint" ]; then
         echo
         echo "The repository and SHA256SUMS are signed with the key $fingerprint."
@@ -600,6 +639,8 @@ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
     GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic" \
     git -C "$pages" push "$github" gh-pages:gh-pages
+set -- "$release/${deb##*/}" "$release/${dbgsym##*/}"
+[ -z "$windows" ] || set -- "$@" "$release/${win_zip##*/}" "$release/${win_setup##*/}"
 GH_PUBLISH_TOKEN=$token python3 scripts/github-release.py "$slug" "$tag" "$release/release-notes.md" \
-    "$release/${deb##*/}" "$release/${dbgsym##*/}" "$release/SHA256SUMS" "$release/SHA256SUMS.asc"
+    "$@" "$release/SHA256SUMS" "$release/SHA256SUMS.asc"
 echo "Published $tag."
