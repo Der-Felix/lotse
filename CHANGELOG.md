@@ -20,6 +20,11 @@ published; none of them was uploaded.
   Cascadia Mono, or Consolas where it is missing, instead of Courier New.
   A font chosen for the terminals stays.
 
+### Fixed
+- The filter of the session tree keeps its room above when the
+  quick-connect field is hidden, and the room above and between the two
+  fields is the same (GitHub issue 32).
+
 ## [1.6.0] - 2026-12-10
 
 ### Added

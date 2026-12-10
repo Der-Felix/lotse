@@ -5594,3 +5594,16 @@ of one number.
     - Checked on Windows: the sizes 100, 125 and 150 from the file, and the
       change from the menu, which wrote `text-size = 125`; unit tests for
       the scaling and for reading, writing and wrong values.
+
+## Issues 32 to 37 (2026-12-10)
+
+383. **The sessions pane has 6 pixels above its first field and between
+    the fields.** GitHub issue 32: with the quick-connect field hidden, the
+    filter touched the toolbar; with it shown, there were 8 pixels above
+    it and 4 below (measured on the pixels of 1.6.0).
+    - The room above is now the padding of the pane (`.session-pane`), not
+      of the quick-connect row, so it stays when that row is hidden; the
+      row keeps 6 pixels below it. The sides stay at 8 pixels, as the
+      filter and the tree have them.
+    - Test: the window test measures the field and the filter from the
+      top of the pane, with and without the quick-connect field.

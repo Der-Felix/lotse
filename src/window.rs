@@ -5659,10 +5659,29 @@ mod tests {
         };
         assert!(window.side.rail.root.is_visible() && window.quick_bar.is_visible());
         assert_eq!(shown("show-rail"), Some(true));
+        // 6 pixels above the first field and between the two, with or
+        // without the quick-connect field (GitHub issue 32).
+        let pane = window.sessions.widget();
+        // From the top of the pane's border box; GTK counts from its
+        // content box.
+        let edge = pane.compute_bounds(pane).expect("bounds").y();
+        let top = |widget: &gtk::Widget| {
+            let bounds = widget.compute_bounds(pane).expect("bounds");
+            (
+                (bounds.y() - edge).round() as i32,
+                bounds.height().round() as i32,
+            )
+        };
+        let filter: gtk::Widget = window.sessions.filter_entry().clone().upcast();
+        let quick: gtk::Widget = window.quick_entry.clone().upcast();
+        let (quick_y, quick_height) = top(&quick);
+        assert_eq!(quick_y, 6);
+        assert_eq!(top(&filter).0, quick_y + quick_height + 6);
         activate("show-rail", None);
         activate("show-quick-connect", None);
         settle(400);
         assert!(!window.side.rail.root.is_visible() && !window.quick_bar.is_visible());
+        assert_eq!(top(&filter).0, 6);
         assert_eq!(shown("show-rail"), Some(false));
         assert_eq!(shown("show-quick-connect"), Some(false));
         let stored = settings::load(&glib::user_config_dir()).expect("settings");

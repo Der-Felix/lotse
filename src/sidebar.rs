@@ -307,6 +307,9 @@ impl SessionList {
         filter_bar.append(&expand_all);
         filter_bar.append(&collapse_all);
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        // The room above the first row is the pane's, so that it stays when
+        // the quick-connect field above the filter is hidden.
+        root.add_css_class("session-pane");
         root.append(&filter_bar);
         root.append(&stack);
         root.append(&problems);

@@ -93,7 +93,10 @@ window.lotse.light {
    both schemes; nothing here paints them. */
 
 /* Quick connect, above the session tree */
-.quick-connect { padding: 8px 8px 4px; }
+/* 6 px above the first row of the sessions pane and between its rows
+   (GitHub issue 32). */
+.session-pane { padding-top: 6px; }
+.quick-connect { padding: 0 8px 6px; }
 .quick-connect entry, .filter { min-height: 26px; background: var(--input); border: 1px solid var(--input-border); border-radius: 4px; box-shadow: none; outline: none; color: var(--text); padding: 0 8px; }
 .quick-connect entry { font-family: monospace; }
 .quick-connect entry:focus-within, .filter:focus-within { border-color: var(--accent); }
