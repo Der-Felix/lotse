@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the Windows bundle of Lotse from the GTK stack of MSYS2 UCRT64:
 # a folder with bin\lotse.exe, bin\lotse-line.exe, the DLLs they need and
-# the data of GTK (share, lib), and a zip of it for GitHub. With -Msix it
-# also lays out an MSIX package and packs it with makeappx of the Windows
-# SDK (unsigned: the Store signs what it publishes).
+# the data of GTK (share, lib), and a zip of it for GitHub. With -Installer
+# it also makes the setup program from it with NSIS
+# (packaging/windows/lotse.nsi). With -Msix it also lays out an MSIX package
+# and packs it with makeappx of the Windows SDK (unsigned: the Store signs
+# what it publishes).
 #
 # Needs: Rust 1.85.1 for x86_64-pc-windows-gnu, MSYS2 with the packages of
 # the Windows job in .github/workflows/ci.yml, and the environment that
-# docs/PORTING.md describes (gcc and pkg-config of UCRT64 on the PATH).
+# docs/PORTING.md describes (gcc and pkg-config of UCRT64 on the PATH); for
+# -Installer also mingw-w64-ucrt-x86_64-nsis.
 #
-#   scripts\windows-bundle.ps1 [-Out DIR] [-Docs DIR]
+#   scripts\windows-bundle.ps1 [-Out DIR] [-Docs DIR] [-Installer]
 #   scripts\windows-bundle.ps1 -Msix -IdentityName NAME -Publisher CN=... -PublisherName NAME
 #
 # -Docs is a folder with the built pages of the documentation
@@ -21,6 +24,7 @@ param(
     [string]$Prefix = 'C:\msys64\ucrt64',
     [string]$Out = '',
     [string]$Docs = '',
+    [switch]$Installer,
     [switch]$Msix,
     [string]$IdentityName = '',
     [string]$Publisher = '',
@@ -53,6 +57,10 @@ foreach ($tool in @($ldd, $pacman, "$Prefix\bin\glib-compile-schemas.exe", "$Pre
         Stop-Bundle "Missing: $tool (MSYS2 with the UCRT64 packages of the Windows CI job)."
     }
 }
+$makensis = "$Prefix\bin\makensis.exe"
+if ($Installer -and -not (Test-Path $makensis)) {
+    Stop-Bundle "Missing: $makensis (the MSYS2 package mingw-w64-ucrt-x86_64-nsis)."
+}
 if ($Msix -and (-not $IdentityName -or -not $Publisher -or -not $PublisherName)) {
     Stop-Bundle '-Msix needs -IdentityName, -Publisher and -PublisherName (from Partner Center).'
 }
@@ -61,12 +69,25 @@ $env:PATH = "$Prefix\bin;$env:PATH"
 # The program, both binaries, as a release build.
 Push-Location $repo
 try {
-    Invoke-Checked 'cargo' @('build', '--locked', '--release', '--workspace')
+    # The messages of cargo as JSON (its warnings and errors still go to the
+    # console): the build script of Lotse names its OUT_DIR, where it left
+    # the icon of the program.
+    $messages = cargo build --locked --release --workspace --message-format=json-render-diagnostics
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Bundle "cargo build failed (exit code $LASTEXITCODE)."
+    }
     $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
 } finally {
     Pop-Location
 }
 $version = ($metadata.packages | Where-Object { $_.name -eq 'lotse' }).version
+$icon = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
+    Where-Object { $_.reason -eq 'build-script-executed' -and $_.out_dir } |
+    ForEach-Object { Join-Path $_.out_dir 'lotse.ico' } |
+    Where-Object { Test-Path $_ } | Select-Object -Last 1
+if (-not $icon) {
+    Stop-Bundle 'The build script of Lotse left no lotse.ico.'
+}
 $target = $metadata.target_directory
 $release = Join-Path $target 'release'
 if (-not $Out) {
@@ -140,6 +161,15 @@ foreach ($language in $languages) {
 # The documentation, if it was built.
 $doc = New-Item -ItemType Directory -Force "$root\share\doc\lotse"
 Copy-Item "$repo\LICENSE", "$repo\README.md" $doc
+# The commit it was built from: scripts/release.sh -W checks it.
+$commit = git -C $repo rev-parse HEAD
+if (git -C $repo status --porcelain) {
+    Write-Host '###### Warning: the working tree has changes that are not committed.'
+    $source = "Lotse $version, built from the commit $commit with changes that are not committed."
+} else {
+    $source = "Lotse $version, built from the commit $commit."
+}
+Set-Content "$doc\source.txt" $source
 if ($Docs) {
     Copy-Item -Recurse $Docs "$doc\html"
 } else {
@@ -175,6 +205,47 @@ Set-Content "$doc\third-party.txt" (@(
 $zip = "$root.zip"
 Compress-Archive -Path $root -DestinationPath $zip
 Write-Host "###### $zip"
+
+if ($Installer) {
+    # Two lists for packaging/windows/lotse.nsi, made from the bundle itself:
+    # what the setup puts where, and the same as what the uninstaller removes.
+    $lists = Join-Path $Out "$name-setup"
+    if (Test-Path $lists) {
+        Stop-Bundle "$lists exists already. Remove it, or choose another -Out."
+    }
+    New-Item -ItemType Directory $lists | Out-Null
+    function ConvertTo-Nsis([string]$Text) {
+        $Text.Replace('$', '$$').Replace('"', '$\"')
+    }
+    $folders = @($root) + @(Get-ChildItem -Recurse -Directory $root | ForEach-Object FullName) | Sort-Object
+    $files = [System.Collections.Generic.List[string]]::new()
+    $remove = [System.Collections.Generic.List[string]]::new()
+    $size = 0
+    foreach ($folder in $folders) {
+        $relative = $folder.Substring($root.Length)
+        $inside = @(Get-ChildItem -File $folder)
+        if ($inside.Count -gt 0) {
+            $files.Add("SetOutPath `"`$INSTDIR$(ConvertTo-Nsis $relative)`"")
+        }
+        foreach ($file in $inside) {
+            $files.Add("File `"$(ConvertTo-Nsis $file.FullName)`"")
+            $remove.Add("Delete `"`$INSTDIR$(ConvertTo-Nsis "$relative\$($file.Name)")`"")
+            $size += $file.Length
+        }
+    }
+    # The folders after their files, the deepest first; RMDir removes only
+    # an empty one.
+    foreach ($folder in ($folders | Where-Object { $_ -ne $root } | Sort-Object -Descending)) {
+        $remove.Add("RMDir `"`$INSTDIR$(ConvertTo-Nsis $folder.Substring($root.Length))`"")
+    }
+    Set-Content -Encoding utf8BOM "$lists\files.nsh" $files
+    Set-Content -Encoding utf8BOM "$lists\remove.nsh" $remove
+    $setup = "$root-setup.exe"
+    Invoke-Checked $makensis @('-V2', "-DVERSION=$version", "-DOUTFILE=$setup", "-DICON=$icon",
+        "-DFILES=$lists\files.nsh", "-DREMOVE=$lists\remove.nsh",
+        "-DSIZE=$([math]::Ceiling($size / 1024))", "$repo\packaging\windows\lotse.nsi")
+    Write-Host "###### $setup"
+}
 
 if (-not $Msix) {
     exit 0
