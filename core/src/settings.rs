@@ -540,8 +540,11 @@ pub fn with_shortcuts(config_dir: &Path, defaults: &[(String, String)]) -> Resul
         if document.contains_key(SHORTCUTS) {
             return Ok(());
         }
+        // An empty line before it, also below the header of a new file.
         let mut text = document.to_string();
-        if !text.is_empty() && !text.ends_with("\n\n") {
+        if text.is_empty() {
+            text.push('\n');
+        } else if !text.ends_with("\n\n") {
             text.push_str(if text.ends_with('\n') { "\n" } else { "\n\n" });
         }
         text.push_str(&format!("[{SHORTCUTS}]\n"));
@@ -712,7 +715,10 @@ mod tests {
         // No file yet: the header, then the table.
         let path = with_shortcuts(&dir, &defaults).expect("offer");
         let text = fs::read_to_string(&path).expect("read");
-        assert!(text.starts_with(HEADER), "{text}");
+        assert!(
+            text.starts_with(&format!("{HEADER}\n[shortcuts]\n")),
+            "{text}"
+        );
         assert!(
             text.contains("\n[shortcuts]\n# Other keys")
                 && text.ends_with("# new-tab = \"<Ctrl><Shift>t\"\n# find = \"<Ctrl><Shift>f\"\n"),
