@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.2</span>
+  <span class="version">1.6.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -46,6 +46,9 @@ from the repository has not been tested yet.</p>
 <a href="https://github.com/Der-Felix/lotse/blob/main/docs/PACKAGING.md">the notes on packaging</a>).
 The automated tests run under Xvfb against servers on 127.0.0.1; see
 <a href="limits.html">Known limits</a> for what they do not cover.</p>
+<p><strong>Windows 10 or later, 64 bit</strong>, is a preview: since 1.6.0 the releases
+have a setup program and a zip (see <a href="#windows-preview">Windows</a> below). It
+is built with the GTK of MSYS2 and was tried on Windows Server 2025 only.</p>
 <h2 id="from-the-apt-repository">From the APT repository</h2>
 <p>The repository gets every release and keeps the older ones. It is signed;
 apt checks the signature with the key that you put into
@@ -93,10 +96,31 @@ in step 1 above, check and install:</p>
 <pre><code>gpg --dearmor &lt; /etc/apt/keyrings/lotse-archive-keyring.asc &gt; lotse-key.gpg
 gpgv --keyring ./lotse-key.gpg SHA256SUMS.asc SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-sudo apt install ./lotse_1.5.2-1_amd64.deb
+sudo apt install ./lotse_1.6.0-1_amd64.deb
 </code></pre>
 <p>A package installed this way is not updated by apt; use the repository for
 that.</p>
+<h2 id="windows-preview">Windows (preview)</h2>
+<p>Since 1.6.0 the releases have two files for Windows:</p>
+<ul>
+<li><code>lotse-VERSION-windows-x86_64-setup.exe</code> installs Lotse for your own user,
+  without administrator rights, into <code>%LOCALAPPDATA%\Programs\Lotse</code>, with an
+  entry in the Start menu and under the installed apps of the settings. A
+  later version installs over it.</li>
+<li><code>lotse-VERSION-windows-x86_64.zip</code> is the same as a folder to unpack
+  anywhere; Lotse is <code>lotse.exe</code> in its folder <code>bin</code>.</li>
+</ul>
+<p>Both are in <code>SHA256SUMS</code>. To check one, compare its hash with the line
+there (and the signature of <code>SHA256SUMS</code> with gpg, as above):</p>
+<pre><code>Get-FileHash lotse-VERSION-windows-x86_64-setup.exe
+</code></pre>
+<p>Neither is signed with a certificate for code: on the first start, Windows
+SmartScreen says "Windows protected your PC"; "More info", then "Run anyway".</p>
+<p>SSH needs the OpenSSH client of Windows ("OpenSSH Client" under the optional
+features of the settings; current Windows 10 and 11 have it). On Windows the
+terminal, the file browser and every tunnel log in on their own: OpenSSH for
+Windows cannot share one connection. Passwords are kept in the Credential
+Manager of Windows.</p>
 <h2 id="build-from-source">Build from source</h2>
 <p>Build dependencies (Debian 13):</p>
 <pre><code>sudo apt install rustc cargo meson ninja-build pkgconf gettext \
@@ -129,6 +153,9 @@ has the details.</p>
 asking) stays there, and saved passwords stay in the password store of the
 desktop. Remove them by hand if you no longer want them; see
 <a href="configuration.html">the configuration files</a>.</p>
+<p>On Windows: Lotse under the installed apps of the settings, then
+"Uninstall" (or delete the folder of the zip). The sessions and settings
+stay in <code>%APPDATA%\lotse\</code>, the passwords in the Credential Manager.</p>
 </main>
 </div>
 <footer>Lotse is free software under the GPL (GPL-3.0-or-later). This site has no scripts, no fonts or files from other servers, and no tracking.</footer>

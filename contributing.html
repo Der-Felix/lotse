@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.5.2</span>
+  <span class="version">1.6.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -74,8 +74,8 @@ scripts/ui-test.sh
 <p>They need <code>xvfb</code>, <code>dbus</code>, <code>openssh-server</code>, <code>openssh-sftp-server</code>,
 <code>procps</code> and <code>breeze-icon-theme</code> (the symbols are checked with Adwaita,
 Breeze and without any icon theme). Some also need <code>python3-pyftpdlib</code>,
-<code>socat</code>, <code>tigervnc-standalone-server</code>, <code>tigervnc-tools</code> and the locale
-<code>de_DE.UTF-8</code>. Two measure the layout in pixels and need a font as on a
+<code>socat</code>, <code>tigervnc-standalone-server</code>, <code>tigervnc-tools</code>, <code>iputils-ping</code>
+and the locale <code>de_DE.UTF-8</code>. Two measure the layout in pixels and need a font as on a
 desktop (<code>fonts-noto-core</code>): with DejaVu alone the session dialog is wider.
 Without a graphics card, set <code>GSK_RENDERER=cairo</code>, or the test with 50 000
 files exceeds its limit while GTK draws with OpenGL in software. Each test
