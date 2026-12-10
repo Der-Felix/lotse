@@ -5616,3 +5616,17 @@ of one number.
       comment of the user from sessions.toml. All without regard to case,
       as before.
     - Test: `filter_reads_user_port_and_comment` in core.
+
+385. **F2 in the tree: "Rename Folder…" for a folder, "Edit…" for a
+    session.** GitHub issue 36 asks for F2 to rename a folder or a session.
+    - A folder had "Rename Folder…" in its menu; F2 opens it. A session has
+      no question of its own for the name: its name is in the dialog
+      "Edit Session", with the rest, and a rename there changes the keys of
+      sessions.toml as an edit does. So F2 opens that dialog, which now
+      starts on the name with all of it selected; the menu entry "Edit…"
+      does the same. A host of ~/.ssh/config opens its own dialog, whose
+      name stays (decision 291), so it starts as before.
+    - Not for several rows at once, as with the menu.
+    - Tests: the key test of the tree (one folder, one session, a host of
+      ~/.ssh/config, two rows) and the window test of the tree menu (the
+      dialog starts on the name).

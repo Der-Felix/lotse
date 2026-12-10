@@ -11624,6 +11624,8 @@ mod tests {
         });
         let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
         assert!(!dialog.kind_can_change());
+        // It starts on the name, for F2 in the tree (GitHub issue 36).
+        wait_until("on the name", || dialog.focus_on_name());
         let shown = dialog.shown();
         assert_eq!(
             (shown.name.as_str(), shown.host.as_str()),

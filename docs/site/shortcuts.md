@@ -65,6 +65,7 @@ In the session tree:
 |---|---|
 | Ctrl+click, Shift+click | Select several sessions |
 | Enter | Open the selected sessions |
+| F2 | Rename the selected folder; for a session, open "Edit" on its name |
 | Delete | Delete the selected sessions and folders (after a question) |
 | Ctrl+A | Select all sessions and folders |
 | Menu, Shift+F10 | Open the menu of the selection |

@@ -13,6 +13,8 @@ published; none of them was uploaded.
 ### Added
 - A text size for the window: View, Text size (90 to 150 percent), stored
   as `text-size` in `settings.toml`. The terminals keep their own font.
+- F2 in the session tree renames the selected folder, or opens "Edit" of
+  the selected session with the keyboard on its name (GitHub issue 36).
 
 ### Changed
 - Windows: fields with text of fixed width (quick connect, the path of the

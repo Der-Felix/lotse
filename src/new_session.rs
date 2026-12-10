@@ -373,6 +373,9 @@ impl NewSessionDialog {
             tile.set_sensitive(false);
         }
         this.secure.set_sensitive(false);
+        // On the name, all of it selected: F2 in the tree comes here to
+        // rename (GitHub issue 36).
+        this.dialog.set_focus(Some(&this.name));
         this
     }
 
@@ -388,6 +391,8 @@ impl NewSessionDialog {
         this.config_host.replace(Some(found));
         this.show_config_note(None);
         this.apply_read_only();
+        // The name of such a host stays; the dialog starts as it would.
+        this.dialog.set_focus(None::<&gtk::Widget>);
         this.check();
         this
     }
@@ -2398,6 +2403,14 @@ impl NewSessionDialog {
         let tab = self.tab(ADVANCED).expect("tab");
         let front = self.pages.visible_child_name().as_deref() == Some(ADVANCED);
         (tab.is_visible(), front)
+    }
+
+    /// Whether the keyboard is in the field of the name.
+    pub fn focus_on_name(&self) -> bool {
+        let name: &gtk::Widget = self.name.upcast_ref();
+        self.dialog
+            .focus()
+            .is_some_and(|focus| focus == *name || focus.is_ancestor(name))
     }
 
     pub fn kind_can_change(&self) -> bool {

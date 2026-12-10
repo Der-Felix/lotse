@@ -655,6 +655,15 @@ impl Inner {
                     glib::Propagation::Proceed
                 };
             }
+            // F2: rename a folder, or edit a session in the dialog with
+            // the keyboard on its name (GitHub issue 36).
+            if plain && key == gtk::gdk::Key::F2 {
+                return if inner.rename_selected() {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                };
+            }
             if plain && matches!(key, gtk::gdk::Key::Delete | gtk::gdk::Key::KP_Delete) {
                 return if inner.delete_selected() {
                     glib::Propagation::Stop
@@ -892,6 +901,24 @@ impl Inner {
 
     /// The key Delete: asks to delete what is selected, as its menu would.
     /// Returns whether there was something to delete.
+    /// One folder: "Rename Folder…"; one session: "Edit…", whose dialog
+    /// starts on the name. Nothing for more than one.
+    fn rename_selected(&self) -> bool {
+        let hosts = self.selected_hosts();
+        let folders = self.selected_folders();
+        let (clicked, action) = match (folders.as_slice(), hosts.as_slice()) {
+            ([], [host]) => (Clicked::Host(Box::new(host.clone()), Vec::new()), "edit"),
+            ([folder], []) => (Clicked::Folder(folder.clone()), "rename-folder"),
+            _ => return false,
+        };
+        self.prepare(clicked);
+        if !self.actions.is_action_enabled(action) {
+            return false;
+        }
+        self.request(action);
+        true
+    }
+
     fn delete_selected(&self) -> bool {
         let hosts = self.selected_hosts();
         let folders = self.selected_folders();
@@ -2215,6 +2242,29 @@ mod tests {
                 assert_eq!(second, &[path("Office")]);
                 assert_eq!(keys(some), ["rdp:loose"]);
                 assert_eq!(keys(&in_second.own), ["rdp:desk"]);
+            }
+            other => panic!("{other:?}"),
+        }
+        // F2: one folder is renamed, one session edited; not several
+        // (GitHub issue 36). db1 is a host of ~/.ssh/config: its own dialog.
+        requests.borrow_mut().clear();
+        list.select("Office 1");
+        assert!(list.press_key(gtk::gdk::Key::F2));
+        list.select("loose");
+        assert!(list.press_key(gtk::gdk::Key::F2));
+        list.select("db1");
+        assert!(list.press_key(gtk::gdk::Key::F2));
+        list.select_also("loose");
+        assert!(!list.press_key(gtk::gdk::Key::F2));
+        match &requests.borrow()[..] {
+            [
+                Request::RenameFolder(folder),
+                Request::Edit(one),
+                Request::EditConfig(alias),
+            ] => {
+                assert_eq!(folder, &path("Office"));
+                assert_eq!(one.key(), "rdp:loose");
+                assert_eq!(alias, "db1");
             }
             other => panic!("{other:?}"),
         }
