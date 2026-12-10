@@ -12,7 +12,7 @@ Four classes for Lotse:
 
 - **There**: in Lotse 1.4, with the limits named in docs/site/limits.md.
 - **Later**: worth having and possible within the rules of the project
-  (CLAUDE.md); not built yet.
+  (CLAUDE.md); not built yet. [ROADMAP.md](../ROADMAP.md) lists them.
 - **Not needed on Linux**: MobaXterm brings it because Windows lacks it, or
   Linux has it already.
 - **Not planned**: excluded by the rules of the project or obsolete; it would

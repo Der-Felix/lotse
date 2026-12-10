@@ -30,7 +30,8 @@ the same pages from `/usr/share/doc/lotse/html`.
 - **Plain text configuration**: TOML and ssh configuration. Passwords only
   in the system's password store, never in a file.
 
-[Lotse and MobaXterm, feature by feature](docs/FEATURES.md).
+[Lotse and MobaXterm, feature by feature](docs/FEATURES.md); what is planned:
+[ROADMAP.md](ROADMAP.md).
 
 ## Install
 
