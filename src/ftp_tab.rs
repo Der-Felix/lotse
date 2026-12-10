@@ -21,6 +21,7 @@ use crate::ftp::{Client, ConnectError, Params};
 use crate::i18n::gettext;
 use crate::io;
 use crate::platform::{self, paths};
+use crate::question::{Look, Question};
 use crate::rdp::dialogs::{self, Trust};
 use crate::rdp::session::Certificate;
 use crate::sftp;
@@ -46,7 +47,7 @@ pub struct FtpTab {
     ftp: RefCell<Ftp>,
     state: Cell<State>,
     /// The question that is open, for the tests and to close it with the tab.
-    question: glib::WeakRef<adw::AlertDialog>,
+    question: glib::WeakRef<Question>,
     on_change: RefCell<Option<Box<dyn Fn()>>>,
     closed: Cell<bool>,
     /// The login under way, ended with the tab.
@@ -170,7 +171,7 @@ impl FtpTab {
         self.changed();
     }
 
-    fn ask(&self, dialog: &adw::AlertDialog) {
+    fn ask(&self, dialog: &Question) {
         self.question.set(Some(dialog));
         dialog.present(Some(&self.root));
     }
@@ -186,22 +187,21 @@ impl FtpTab {
             return;
         }
         let place = place(&self.ftp.borrow());
-        let dialog = adw::AlertDialog::builder()
-            .heading(gettext("Connect Without Encryption?"))
-            .body(
-                gettext(
-                    "FTP sends the password and all files readable over the network to {place}. Anybody on the way can read and change them. Use FTPS or SFTP where the server offers it.",
-                )
-                .replace("{place}", &place),
+        // A question of the tab as the others, with its "?" (GitHub issue 35).
+        let dialog = Question::new(&gettext("Connect Without Encryption?"), crate::help::FTP);
+        dialog.set_body(
+            &gettext(
+                "FTP sends the password and all files readable over the network to {place}. Anybody on the way can read and change them. Use FTPS or SFTP where the server offers it.",
             )
-            .build();
+            .replace("{place}", &place),
+        );
         dialog.add_response("cancel", &gettext("_Cancel"));
         dialog.add_response("connect", &gettext("Connect _Unencrypted"));
-        dialog.set_response_appearance("connect", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
+        dialog.set_response_look("connect", Look::Destructive);
+        dialog.set_default_response("cancel");
         dialog.set_close_response("cancel");
         let weak = Rc::downgrade(self);
-        dialog.connect_response(None, move |_, response| {
+        dialog.connect_response(move |_, response| {
             let Some(this) = live(&weak) else { return };
             if response == "connect" {
                 this.find_password();
@@ -453,7 +453,7 @@ fn place(ftp: &Ftp) -> String {
 
 #[cfg(test)]
 impl FtpTab {
-    pub fn question(&self) -> Option<adw::AlertDialog> {
+    pub fn question(&self) -> Option<Question> {
         self.question.upgrade()
     }
 

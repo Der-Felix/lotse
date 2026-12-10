@@ -5251,20 +5251,31 @@ mod tests {
             issuer: String::new(),
         };
         let known = lotse_core::rdp::known::Known::New;
-        for topic in [help::CERTIFICATES, help::FTP] {
-            let dialog = crate::rdp::dialogs::certificate(&question, &known, topic, |_| {});
+        // A "?" in the header, not the word in the text (GitHub issue 35).
+        let in_header = |dialog: &crate::question::Question, topic: help::Topic| {
             dialog.present(Some(&window.window));
             settle(200);
-            assert_eq!(help::tests::topic_in(&dialog), Some(topic));
+            assert_eq!(help::tests::topic_in(dialog), Some(topic));
+            let button = dialog.help_button().expect("?");
+            assert!(button.ancestor(adw::HeaderBar::static_type()).is_some());
+            assert!(button.label().is_none());
+            assert!(!format!("{:?}", texts_below(dialog.upcast_ref())).contains("Documentation"));
             dialog.force_close();
+        };
+        for topic in [help::CERTIFICATES, help::FTP] {
+            let answered = Rc::new(Cell::new(None));
+            let sink = answered.clone();
+            let dialog = crate::rdp::dialogs::certificate(&question, &known, topic, move |trust| {
+                sink.set(Some(trust));
+            });
+            in_header(&dialog, topic);
+            // Closed without an answer: no trust, as Cancel.
+            assert_eq!(answered.get(), Some(crate::rdp::dialogs::Trust::No));
         }
         for topic in [help::PASSWORDS, help::VNC, help::FTP] {
             let dialog =
                 crate::rdp::dialogs::login("desk:3389", None, None, false, true, topic, |_| {});
-            dialog.present(Some(&window.window));
-            settle(200);
-            assert_eq!(help::tests::topic_in(&dialog), Some(topic));
-            dialog.force_close();
+            in_header(&dialog, topic);
         }
         // The one line in ~/.ssh/config: its own section.
         let include = lotse_core::store::include_needed(&glib::home_dir())
@@ -5947,13 +5958,13 @@ mod tests {
 
     fn heading(tab: &RdpTab) -> String {
         let heading = tab.dialog().and_then(|d| d.heading());
-        heading.map(String::from).unwrap_or_default()
+        heading.unwrap_or_default()
     }
 
     fn respond(tab: &RdpTab, response: &str) {
         let dialog = tab.dialog().expect("dialog");
-        dialog.emit_by_name::<()>("response", &[&response]);
-        dialog.force_close();
+        assert!(dialog.is_response_enabled(response), "{response}");
+        dialog.respond(response);
         settle(50);
     }
 
@@ -7239,9 +7250,7 @@ mod tests {
 
     /// Like `respond`, inside a future: without waiting for the dialog to go.
     fn answer(tab: &RdpTab, response: &str) {
-        let dialog = tab.dialog().expect("dialog");
-        dialog.emit_by_name::<()>("response", &[&response]);
-        dialog.force_close();
+        tab.dialog().expect("dialog").respond(response);
     }
 
     /// Makes these aliases sessions of the tree, as a gateway must be one: the
@@ -14047,7 +14056,12 @@ mod tests {
         settle(50);
     }
 
-    fn ftp_question(tab: &FtpTab, heading: &str) -> adw::AlertDialog {
+    fn answer_asked(question: &crate::question::Question, response: &str) {
+        question.respond(response);
+        settle(50);
+    }
+
+    fn ftp_question(tab: &FtpTab, heading: &str) -> crate::question::Question {
         wait_until(heading, || {
             tab.question()
                 .is_some_and(|q| q.heading().as_deref() == Some(heading))
@@ -14064,7 +14078,7 @@ mod tests {
             .expect("save")
             .set_active(save);
         let body = question.body().to_string();
-        answer_question(&question, "login");
+        answer_asked(&question, "login");
         body
     }
 
@@ -14090,7 +14104,7 @@ mod tests {
         let warning = ftp_question(&tab, "Connect Without Encryption?");
         assert_eq!(warning.default_response().as_deref(), Some("cancel"));
         assert!(warning.body().contains("me@127.0.0.1:3406"));
-        answer_question(&warning, "cancel");
+        answer_asked(&warning, "cancel");
         wait_until("stopped", || tab.state() == FtpState::Stopped);
         assert!(
             tab.status_text().contains("would not be encrypted"),
@@ -14098,7 +14112,7 @@ mod tests {
             tab.status_text()
         );
         tab.start();
-        answer_question(
+        answer_asked(
             &ftp_question(&tab, "Connect Without Encryption?"),
             "connect",
         );
@@ -14119,7 +14133,7 @@ mod tests {
         assert!(!window.terminal_pages().contains(&page));
         // The saved password is used next time; the warning stays.
         let again = open_ftp_address(&window, "ftp://me@127.0.0.1:3406");
-        answer_question(
+        answer_asked(
             &ftp_question(&again, "Connect Without Encryption?"),
             "connect",
         );
@@ -14141,7 +14155,7 @@ mod tests {
             .to_ascii_lowercase();
         assert!(shown.contains(&expected), "{}", question.body());
         assert_eq!(question.default_response().as_deref(), Some("no"));
-        answer_question(&question, "always");
+        answer_asked(&question, "always");
         wait_until("secure", || secure.state() == FtpState::Connected);
         wait_until("secure listing", || {
             secure.browser().names() == ["sub dir", "one.txt"]

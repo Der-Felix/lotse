@@ -88,7 +88,7 @@ pub struct RdpTab {
     again: gtk::Button,
     profile: RefCell<Option<Profile>>,
     /// The question that is open at the moment.
-    dialog: RefCell<Option<adw::AlertDialog>>,
+    dialog: RefCell<Option<crate::question::Question>>,
     /// Host and port of the certificate accepted last.
     verified: RefCell<Option<(String, u16)>>,
     /// The keyring was asked already in this connection.
@@ -1120,7 +1120,7 @@ impl RdpTab {
         self.attempt.get() == attempt && self.session.borrow().is_some()
     }
 
-    fn show_dialog(&self, dialog: adw::AlertDialog) {
+    fn show_dialog(&self, dialog: crate::question::Question) {
         // In a background tab it waits until the tab is shown, so that it does
         // not take the keyboard away from another one.
         if self.stack.is_mapped() {
@@ -1676,7 +1676,7 @@ impl RdpTab {
     }
 
     #[cfg(test)]
-    pub fn dialog(&self) -> Option<adw::AlertDialog> {
+    pub fn dialog(&self) -> Option<crate::question::Question> {
         self.dialog.borrow().clone()
     }
 

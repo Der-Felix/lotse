@@ -25,6 +25,10 @@ published; none of them was uploaded.
   file browser, addresses on the start page) and the terminals take
   Cascadia Mono, or Consolas where it is missing, instead of Courier New.
   A font chosen for the terminals stays.
+- The questions of RDP, VNC and FTP connections (certificate, login,
+  connecting without encryption) have the "?" at the top right, as the
+  other dialogs, instead of a "Documentation" link in their text (GitHub
+  issue 35).
 
 ### Fixed
 - The filter of the session tree keeps its room above when the

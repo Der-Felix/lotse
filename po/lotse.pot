@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.6.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-10 10:56+0100\n"
+"POT-Creation-Date: 2026-12-10 11:15+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -238,7 +238,7 @@ msgstr ""
 msgid "Port"
 msgstr ""
 
-#: core/src/import.rs:141 core/src/ssh.rs:235 src/rdp/dialogs.rs:135
+#: core/src/import.rs:141 core/src/ssh.rs:235 src/rdp/dialogs.rs:133
 #: src/stations.rs:45 src/tree_actions.rs:200
 msgid "User"
 msgstr ""
@@ -1026,8 +1026,8 @@ msgstr ""
 #: src/askpass.rs:824 src/export_dialog.rs:230 src/ftp_tab.rs:198
 #: src/helpers.rs:539 src/import_dialog.rs:274 src/multi_exec.rs:149
 #: src/new_session.rs:487 src/new_session.rs:1390 src/new_session.rs:2241
-#: src/new_session.rs:2300 src/opened.rs:501 src/rdp/dialogs.rs:82
-#: src/rdp/dialogs.rs:174 src/tree_actions.rs:140 src/tree_actions.rs:765
+#: src/new_session.rs:2300 src/opened.rs:501 src/rdp/dialogs.rs:80
+#: src/rdp/dialogs.rs:167 src/tree_actions.rs:140 src/tree_actions.rs:765
 #: src/tunnel_dialog.rs:391 src/tunnel_editor.rs:292 src/window.rs:1901
 #: src/window.rs:2692 src/window.rs:2963
 msgid "_Cancel"
@@ -1263,23 +1263,23 @@ msgstr ""
 msgid "The file exists already."
 msgstr ""
 
-#: src/ftp_tab.rs:75 src/tree_actions.rs:193
+#: src/ftp_tab.rs:76 src/tree_actions.rs:193
 msgid "_Connect"
 msgstr ""
 
-#: src/ftp_tab.rs:161
+#: src/ftp_tab.rs:162
 msgid "Connecting…"
 msgstr ""
 
-#: src/ftp_tab.rs:163
+#: src/ftp_tab.rs:164
 msgid "Not Connected"
 msgstr ""
 
-#: src/ftp_tab.rs:190
+#: src/ftp_tab.rs:191
 msgid "Connect Without Encryption?"
 msgstr ""
 
-#: src/ftp_tab.rs:193
+#: src/ftp_tab.rs:194
 msgid ""
 "FTP sends the password and all files readable over the network to {place}. "
 "Anybody on the way can read and change them. Use FTPS or SFTP where the "
@@ -1496,7 +1496,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/home.rs:63 src/sidebar.rs:254 src/toolbar.rs:214
+#: src/home.rs:63 src/sidebar.rs:260 src/toolbar.rs:214
 msgid "New session"
 msgstr ""
 
@@ -1510,7 +1510,7 @@ msgid ""
 "connect above."
 msgstr ""
 
-#: src/home.rs:96 src/rail.rs:223 src/sidebar.rs:258 src/toolbar.rs:399
+#: src/home.rs:96 src/rail.rs:223 src/sidebar.rs:264 src/toolbar.rs:399
 msgid "Import from MobaXterm…"
 msgstr ""
 
@@ -1638,11 +1638,11 @@ msgstr ""
 msgid "Folder created: {folder}"
 msgstr ""
 
-#: src/main.rs:116
+#: src/main.rs:117
 msgid "Open the session of this name, as the session tree names it"
 msgstr ""
 
-#: src/main.rs:117
+#: src/main.rs:118
 msgid "NAME"
 msgstr ""
 
@@ -1711,7 +1711,7 @@ msgstr ""
 msgid "A serial line of this computer"
 msgstr ""
 
-#: src/new_session.rs:94 src/sidebar.rs:1671
+#: src/new_session.rs:94 src/sidebar.rs:1690
 msgid "No symbol"
 msgstr ""
 
@@ -2044,7 +2044,7 @@ msgstr ""
 msgid "Terminal"
 msgstr ""
 
-#: src/new_session.rs:1017 src/sidebar.rs:1695
+#: src/new_session.rs:1017 src/sidebar.rs:1714
 msgid "Network"
 msgstr ""
 
@@ -2462,75 +2462,75 @@ msgstr ""
 msgid "Export Sessions…"
 msgstr ""
 
-#: src/rdp/dialogs.rs:47
+#: src/rdp/dialogs.rs:48
 msgid "The Certificate Has Changed"
 msgstr ""
 
-#: src/rdp/dialogs.rs:49
+#: src/rdp/dialogs.rs:50
 msgid "Unknown Certificate"
 msgstr ""
 
-#: src/rdp/dialogs.rs:53
+#: src/rdp/dialogs.rs:54
 msgid ""
 "The server {place} shows another certificate than before. Somebody may be "
 "intercepting the connection. Continue only if you know why it changed."
 msgstr ""
 
-#: src/rdp/dialogs.rs:57
+#: src/rdp/dialogs.rs:58
 msgid ""
 "You connect to {place} for the first time. Compare the fingerprint with the "
 "one on the server."
 msgstr ""
 
-#: src/rdp/dialogs.rs:68
+#: src/rdp/dialogs.rs:69
 msgid "Fingerprint (SHA-256):"
 msgstr ""
 
-#: src/rdp/dialogs.rs:72
+#: src/rdp/dialogs.rs:73
 msgid "Previous fingerprint:"
 msgstr ""
 
-#: src/rdp/dialogs.rs:75
+#: src/rdp/dialogs.rs:76
 msgid "Issued to:"
 msgstr ""
 
-#: src/rdp/dialogs.rs:76
+#: src/rdp/dialogs.rs:77
 msgid "Issued by:"
 msgstr ""
 
-#: src/rdp/dialogs.rs:83
+#: src/rdp/dialogs.rs:81
 msgid "Connect _Once"
 msgstr ""
 
-#: src/rdp/dialogs.rs:84
+#: src/rdp/dialogs.rs:82
 msgid "_Trust and Connect"
 msgstr ""
 
-#: src/rdp/dialogs.rs:140
+#: src/rdp/dialogs.rs:138
 msgid "Domain (optional)"
 msgstr ""
 
-#: src/rdp/dialogs.rs:146
+#: src/rdp/dialogs.rs:144
 msgid "Password"
 msgstr ""
 
-#: src/rdp/dialogs.rs:150
+#: src/rdp/dialogs.rs:148
 msgid "Save in the keyring"
 msgstr ""
 
-#: src/rdp/dialogs.rs:165
+#: src/rdp/dialogs.rs:160
 msgid "The server refused the last login. Password for {place}:"
 msgstr ""
 
-#: src/rdp/dialogs.rs:167
+#: src/rdp/dialogs.rs:162
 msgid "Password for {place}:"
 msgstr ""
 
-#: src/rdp/dialogs.rs:170
+#: src/rdp/dialogs.rs:164
 msgid "Log In"
 msgstr ""
 
-#: src/rdp/dialogs.rs:175
+#: src/rdp/dialogs.rs:168
 msgid "_Log In"
 msgstr ""
 
@@ -3042,87 +3042,87 @@ msgstr ""
 msgid "Open {count} Sessions"
 msgstr ""
 
-#: src/sidebar.rs:227
+#: src/sidebar.rs:233
 msgid "Filter …"
 msgstr ""
 
-#: src/sidebar.rs:249 src/toolbar.rs:478
+#: src/sidebar.rs:255 src/toolbar.rs:478
 msgid "Show hosts from ~/.ssh/config"
 msgstr ""
 
-#: src/sidebar.rs:285
+#: src/sidebar.rs:291
 msgid "Configuration problems (see tooltip)"
 msgstr ""
 
-#: src/sidebar.rs:302
+#: src/sidebar.rs:308
 msgid "Expand All Folders"
 msgstr ""
 
-#: src/sidebar.rs:303
+#: src/sidebar.rs:309
 msgid "Collapse All Folders"
 msgstr ""
 
-#: src/sidebar.rs:1245
+#: src/sidebar.rs:1264
 msgid ""
 "No sessions yet, and no hosts in ~/.ssh/config. Create a session, or take "
 "yours over from MobaXterm."
 msgstr ""
 
-#: src/sidebar.rs:1247
+#: src/sidebar.rs:1266
 msgid ""
 "No sessions yet. Create one, take yours over from MobaXterm, or show the "
 "hosts of ~/.ssh/config."
 msgstr ""
 
-#: src/sidebar.rs:1256
+#: src/sidebar.rs:1275
 msgid "No matches."
 msgstr ""
 
-#: src/sidebar.rs:1282
+#: src/sidebar.rs:1301
 msgid "Favorites"
 msgstr ""
 
-#: src/sidebar.rs:1289
+#: src/sidebar.rs:1308
 msgid "User sessions"
 msgstr ""
 
-#: src/sidebar.rs:1297
+#: src/sidebar.rs:1316
 msgid "SSH configuration"
 msgstr ""
 
-#: src/sidebar.rs:1691
+#: src/sidebar.rs:1710
 msgid "Linux"
 msgstr ""
 
-#: src/sidebar.rs:1692
+#: src/sidebar.rs:1711
 msgid "Windows"
 msgstr ""
 
-#: src/sidebar.rs:1693
+#: src/sidebar.rs:1712
 msgid "Database"
 msgstr ""
 
-#: src/sidebar.rs:1694
+#: src/sidebar.rs:1713
 msgid "Web"
 msgstr ""
 
-#: src/sidebar.rs:1696
+#: src/sidebar.rs:1715
 msgid "Container"
 msgstr ""
 
-#: src/sidebar.rs:1697
+#: src/sidebar.rs:1716
 msgid "Star"
 msgstr ""
 
-#: src/sidebar.rs:1729 src/tunnel_dialog.rs:197
+#: src/sidebar.rs:1748 src/tunnel_dialog.rs:197
 msgid "Running"
 msgstr ""
 
-#: src/sidebar.rs:1824
+#: src/sidebar.rs:1843
 msgid "Configured: {target}"
 msgstr ""
 
-#: src/sidebar.rs:1829
+#: src/sidebar.rs:1848
 msgid "Also named: {names}"
 msgstr ""
 

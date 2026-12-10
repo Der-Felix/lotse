@@ -28,6 +28,7 @@ mod multi_exec;
 mod new_session;
 mod opened;
 mod platform;
+mod question;
 mod rail;
 mod rdp;
 mod remote_ops;

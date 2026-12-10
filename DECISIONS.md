@@ -5667,3 +5667,27 @@ of one number.
       first Down from the field, after Down over a heading, and none after
       a click on a heading. A real second key press cannot be sent in the
       tests; checked by hand on Windows.
+
+388. **The questions of the connections get a header with the "?".**
+    GitHub issue 35 asks again (after issue 23, decision 368) for the "?"
+    in the RDP certificate and login questions instead of the link
+    "Documentation".
+    - Decision 368 kept them as AdwAlertDialog because RdpTab and the
+      tests answer them by named responses. A small dialog of Lotse's own
+      (`question::Question`, an AdwDialog) keeps exactly that: buttons
+      named as responses, a "response" signal with the name, the close
+      response when it is closed without an answer (Escape, the tab
+      closed), a default response for Enter, a response that can be
+      disabled. So RdpTab, the FTP tab and the tests answer it as before.
+    - Its header has the title and the "?" at the end, no close button
+      (the answers are the buttons, as in an alert); text, fields and
+      buttons below, as an alert shows them. Always floating, never a
+      sheet at the bottom of a small window.
+    - The same for the questions that share these dialogs: VNC login, FTP
+      login and certificate, and the FTP question about connecting without
+      encryption, which gets the "?" of FTP. Other questions stay alerts:
+      they have no help link.
+    - Tests: the dialog test checks for each topic that the "?" is in the
+      header, that the text has no "Documentation" link any more, and that
+      a certificate question closed without an answer means no trust; the
+      RDP, VNC and FTP tests answer through the same responses.

@@ -8,6 +8,7 @@ use super::proto::MAX_SHORT;
 use super::secret::Secret;
 use super::session::Certificate;
 use crate::i18n::gettext;
+use crate::question::{Look, Question};
 
 /// SHA-256 as pairs of digits, eight to a line.
 fn grouped(fingerprint: &str) -> String {
@@ -39,7 +40,7 @@ pub fn certificate(
     known: &Known,
     help: crate::help::Topic,
     answer: impl FnOnce(Trust) + 'static,
-) -> adw::AlertDialog {
+) -> Question {
     let host = question.host.replace(char::is_control, " ");
     let place = format!("{}:{}", limited(&host), question.port);
     let changed = matches!(known, Known::Changed(_));
@@ -74,23 +75,20 @@ pub fn certificate(
     let line = |text: &str| text.replace(char::is_control, " ");
     field(gettext("Issued to:"), &line(&question.subject));
     field(gettext("Issued by:"), &line(&question.issuer));
-    let dialog = adw::AlertDialog::builder()
-        .heading(heading)
-        .body(body)
-        .extra_child(&crate::help::link(help))
-        .build();
+    let dialog = Question::new(&heading, help);
+    dialog.set_body(&body);
     dialog.add_response("no", &gettext("_Cancel"));
     dialog.add_response("once", &gettext("Connect _Once"));
     dialog.add_response("always", &gettext("_Trust and Connect"));
     if changed {
         for response in ["once", "always"] {
-            dialog.set_response_appearance(response, adw::ResponseAppearance::Destructive);
+            dialog.set_response_look(response, Look::Destructive);
         }
     }
-    dialog.set_default_response(Some("no"));
+    dialog.set_default_response("no");
     dialog.set_close_response("no");
     let answer = std::cell::Cell::new(Some(answer));
-    dialog.connect_response(None, move |_, response| {
+    dialog.connect_response(move |_, response| {
         if let Some(answer) = answer.take() {
             answer(match response {
                 "once" => Trust::Once,
@@ -129,7 +127,7 @@ pub fn login(
     can_save: bool,
     help: crate::help::Topic,
     answer: impl FnOnce(Option<Login>) + 'static,
-) -> adw::AlertDialog {
+) -> Question {
     let needs_user = user.is_some();
     let user_row = adw::EntryRow::builder()
         .title(gettext("User"))
@@ -158,23 +156,18 @@ pub fn login(
     list.append(&domain_row);
     list.append(&password_row);
     list.append(&save_row);
-    let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    extra.append(&list);
-    extra.append(&crate::help::link(help));
     let body = if failed {
         gettext("The server refused the last login. Password for {place}:")
     } else {
         gettext("Password for {place}:")
     };
-    let dialog = adw::AlertDialog::builder()
-        .heading(gettext("Log In"))
-        .body(body.replace("{place}", place))
-        .extra_child(&extra)
-        .build();
+    let dialog = Question::new(&gettext("Log In"), help);
+    dialog.set_body(&body.replace("{place}", place));
+    dialog.set_extra_child(Some(&list));
     dialog.add_response("cancel", &gettext("_Cancel"));
     dialog.add_response("login", &gettext("_Log In"));
-    dialog.set_response_appearance("login", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("login"));
+    dialog.set_response_look("login", Look::Suggested);
+    dialog.set_default_response("login");
     dialog.set_close_response("cancel");
 
     let check = {
@@ -222,7 +215,7 @@ pub fn login(
         password_row.upcast_ref()
     }));
     let answer = std::cell::Cell::new(Some(answer));
-    dialog.connect_response(None, move |_, response| {
+    dialog.connect_response(move |_, response| {
         let login = (response == "login").then(|| {
             let (user, domain) = if windows {
                 split_user(&user_row.text(), &domain_row.text())
