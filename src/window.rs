@@ -5258,6 +5258,10 @@ mod tests {
             assert_eq!(help::tests::topic_in(dialog), Some(topic));
             let button = dialog.help_button().expect("?");
             assert!(button.ancestor(adw::HeaderBar::static_type()).is_some());
+            // The keyboard starts on the answer for Enter or on the field,
+            // never on the "?".
+            let focus = dialog.focus().expect("focus");
+            assert!(focus != *button.upcast_ref::<gtk::Widget>() && !focus.is_ancestor(&button));
             assert!(button.label().is_none());
             assert!(!format!("{:?}", texts_below(dialog.upcast_ref())).contains("Documentation"));
             dialog.force_close();

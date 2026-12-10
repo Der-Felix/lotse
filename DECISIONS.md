@@ -5682,7 +5682,10 @@ of one number.
     - Its header has the title and the "?" at the end, no close button
       (the answers are the buttons, as in an alert); text, fields and
       buttons below, as an alert shows them. Always floating, never a
-      sheet at the bottom of a small window.
+      sheet at the bottom of a small window. The keyboard starts on the
+      button of the default answer (or the field the question gives it),
+      as in an alert, not on the "?", where Enter would open the help
+      instead of answering (seen on Windows, then tested).
     - The same for the questions that share these dialogs: VNC login, FTP
       login and certificate, and the FTP question about connecting without
       encryption, which gets the "?" of FTP. Other questions stay alerts:

@@ -194,8 +194,12 @@ impl Question {
     }
 
     /// The button that Enter presses, in a field that activates the default.
+    /// It also starts with the keyboard, as in an alert, not on the "?";
+    /// a field given the focus later keeps it.
     pub fn set_default_response(&self, id: &str) {
-        self.set_default_widget(self.button(id).as_ref());
+        let button = self.button(id);
+        self.set_default_widget(button.as_ref());
+        self.set_focus(button.as_ref());
         self.imp().default_response.replace(Some(id.to_owned()));
     }
 
