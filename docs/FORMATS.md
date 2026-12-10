@@ -84,6 +84,11 @@ purpose, because they could make it log secrets.
     toolbar = "large"          # "large" (default): symbols of 32 pixels
                                # above their text; "compact": 16 pixels
                                # beside it. One word, as the user named it
+    text-size = 100            # the text of the window in percent of its
+                               # size in the stylesheet, 75 to 200; the
+                               # menu offers 90, 100, 110, 125 and 150.
+                               # The terminals have their own font.
+                               # Written once it was changed
     connection-notice = true   # true (default): an SSH tab first shows a
                                # notice framed with "#": target, user,
                                # file browser, shared connection, jump

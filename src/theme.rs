@@ -2,6 +2,8 @@
 //! Stylesheet and color scheme. VTE does not read CSS, so the terminal colors
 //! are taken from the `--term-*` variables of the same stylesheet.
 
+use std::cell::Cell;
+
 use gtk::{gdk, gio, glib};
 
 use crate::settings::{Scheme, TerminalColors};
@@ -21,15 +23,32 @@ pub fn install() {
         gtk::IconTheme::for_display(&display).add_resource_path(ICONS);
         crate::icons::watch_theme(&display);
     }
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(&stylesheet(monospace_family()));
-    if let Some(display) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-    }
+    PROVIDER.with(|(provider, size)| {
+        provider.load_from_string(&stylesheet(monospace_family(), size.get()));
+        if let Some(display) = gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+    });
+}
+
+thread_local! {
+    /// The stylesheet as installed, and the size of its text in percent.
+    static PROVIDER: (gtk::CssProvider, Cell<u32>) =
+        (gtk::CssProvider::new(), Cell::new(crate::settings::TEXT_SIZE));
+}
+
+/// Loads the stylesheet again with the text at this size, in percent of
+/// the sizes in the file (decision 382).
+pub fn set_text_size(percent: u32) {
+    PROVIDER.with(|(provider, size)| {
+        if size.replace(percent) != percent {
+            provider.load_from_string(&stylesheet(monospace_family(), percent));
+        }
+    });
 }
 
 /// The font with fixed width for fields and terminals. Elsewhere the generic
@@ -76,16 +95,43 @@ fn windows_monospace(installed: &[String]) -> &'static str {
 }
 
 /// The stylesheet with this font for the fields of fixed width, and for the
-/// class `monospace` of libadwaita, unless it is the generic name.
-fn stylesheet(monospace: &str) -> String {
+/// class `monospace` of libadwaita, unless it is the generic name; and with
+/// every size of text in pixels at `percent` of its size in the file.
+fn stylesheet(monospace: &str, percent: u32) -> String {
     const GENERIC: &str = "font-family: monospace;";
-    let mut css = CSS.to_owned();
+    let mut css = scaled(CSS, percent);
     if monospace != "monospace" {
         let family = format!("font-family: \"{monospace}\";");
         css = css.replace(GENERIC, &family);
         css.push_str(&format!("\n.monospace {{ {family} }}\n"));
     }
     css
+}
+
+/// The CSS with each `font-size: Npx` at `percent` of N. Other units are
+/// relative to these and follow them.
+fn scaled(css: &str, percent: u32) -> String {
+    const KEY: &str = "font-size: ";
+    if percent == 100 {
+        return css.to_owned();
+    }
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(at) = rest.find(KEY) {
+        let (before, after) = rest.split_at(at + KEY.len());
+        out.push_str(before);
+        rest = after;
+        let pixels = after
+            .split_once("px")
+            .and_then(|(number, _)| number.parse::<f64>().ok());
+        if let Some(pixels) = pixels {
+            let size = (pixels * f64::from(percent)).round() / 100.0;
+            out.push_str(&size.to_string());
+            rest = &after[after.find("px").unwrap_or_default()..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 pub fn apply_scheme(scheme: Scheme) {
@@ -164,9 +210,9 @@ mod tests {
 
     #[test]
     fn fields_of_fixed_width_get_a_font_of_windows() {
-        assert_eq!(stylesheet("monospace"), CSS);
+        assert_eq!(stylesheet("monospace", 100), CSS);
         assert!(CSS.matches("font-family: monospace;").count() >= 5);
-        let windows = stylesheet("Consolas");
+        let windows = stylesheet("Consolas", 100);
         assert!(!windows.contains("monospace;"), "{windows}");
         assert!(windows.contains(".quick-connect entry { font-family: \"Consolas\"; }"));
         assert!(windows.ends_with("\n.monospace { font-family: \"Consolas\"; }\n"));
@@ -175,6 +221,26 @@ mod tests {
         assert_eq!(windows_monospace(&both), "Cascadia Mono");
         assert_eq!(windows_monospace(&names(&["Consolas"])), "Consolas");
         assert_eq!(windows_monospace(&[]), "Consolas");
+    }
+
+    #[test]
+    fn sizes_of_text_follow_the_percentage() {
+        let css =
+            "a { font-size: 12.5px; } b { color: red; font-size: 11px; } c { font-size: 80%; }";
+        assert_eq!(scaled(css, 100), css);
+        assert_eq!(
+            scaled(css, 120),
+            "a { font-size: 15px; } b { color: red; font-size: 13.2px; } c { font-size: 80%; }"
+        );
+        assert_eq!(scaled("x { font-size: 11px", 90), "x { font-size: 9.9px");
+        // Every size in the stylesheet is in pixels, and each one changes.
+        let sizes = CSS.matches("font-size: ").count();
+        assert!(sizes >= 19, "{sizes}");
+        let larger = stylesheet("monospace", 150);
+        assert_eq!(larger.matches("font-size: ").count(), sizes);
+        assert!(larger.contains("window.lotse {") && larger.contains("font-size: 18.75px;"));
+        assert_eq!(larger.matches("px;").count(), CSS.matches("px;").count());
+        assert!(!larger.contains("font-size: 12.5px"));
     }
 
     #[test]

@@ -5573,3 +5573,24 @@ of one number.
       nothing is changed for it; the text size of 382 is what helps.
     - Not checked: a Windows without Cascadia Mono (it is installed here),
       and a machine whose GTK draws with OpenGL.
+
+382. **The text of the window has a size of its own: View, Text size.**
+    The fourth point of 381: on the screen of the Windows machine (2560
+    pixels wide, 100 percent) the text of 12.5 pixels looked small, and a
+    larger text is also what makes it look less soft there.
+    - `settings.toml` has `text-size`, in percent of the sizes in the
+      stylesheet: 75 to 200, written once it is not 100. The menu "View"
+      offers 90, 100, 110, 125 and 150, like the size of the toolbar; a
+      choice takes effect at once.
+    - The stylesheet keeps its sizes in pixels. `theme.rs` loads it again
+      with each `font-size: Npx` at that percentage; the other sizes are
+      relative and follow. One file stays the source, and at 100 percent
+      nothing changes, on every system. Not taken: the DPI setting of GTK
+      (`gtk-xft-dpi`), which changes sizes in points, so the terminals too,
+      and not those in pixels; and CSS units relative to the window, which
+      would mean rewriting each of the 19 sizes.
+    - The terminals keep their own font and size (Settings, Terminal),
+      symbols and spacing stay as they are.
+    - Checked on Windows: the sizes 100, 125 and 150 from the file, and the
+      change from the menu, which wrote `text-size = 125`; unit tests for
+      the scaling and for reading, writing and wrong values.

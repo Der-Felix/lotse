@@ -10,6 +10,10 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- A text size for the window: View, Text size (90 to 150 percent), stored
+  as `text-size` in `settings.toml`. The terminals keep their own font.
+
 ### Changed
 - Windows: fields with text of fixed width (quick connect, the path of the
   file browser, addresses on the start page) and the terminals take

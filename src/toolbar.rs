@@ -429,6 +429,12 @@ fn view_menu() -> gio::Menu {
         toolbar.append(Some(&text), Some(&format!("win.toolbar::{}", size.name())));
     }
     menu.append_section(Some(&gettext("Toolbar")), &toolbar);
+    let text = gio::Menu::new();
+    for size in crate::settings::TEXT_SIZES {
+        let label = gettext("{percent}%").replace("{percent}", &size.to_string());
+        text.append(Some(&label), Some(&format!("win.text-size::{size}")));
+    }
+    menu.append_section(Some(&gettext("Text size")), &text);
     let panes = gio::Menu::new();
     for (name, text) in [
         ("horizontal", gettext("Side by side")),

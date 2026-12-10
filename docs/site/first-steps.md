@@ -298,8 +298,9 @@ panes, not more.
 The "Settings" menu has the window buttons ("As the system", or "Always
 minimize, maximize, close" for desktops such as GNOME that show "close"
 alone), "Show hosts from ~/.ssh/config", "Sidebar follows the tab" (see [the file browser](file-browser.md)), the colors and the font of the terminals, and "Refresh". The
-color scheme of the window (Dark, Follow system, Light; dark is the default)
-and the size of the toolbar are in the "View" menu. All of them are stored in
+color scheme of the window (Dark, Follow system, Light; dark is the default),
+the size of the toolbar and the size of the text (90 to 150 percent; the
+terminals keep their own font) are in the "View" menu. All of them are stored in
 `~/.config/lotse/settings.toml`. A settings file that cannot be read is
 reported and never overwritten.
 

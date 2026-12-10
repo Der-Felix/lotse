@@ -1059,6 +1059,19 @@ impl MainWindow {
             }
         });
         self.window.add_action(&size);
+        let text = gio::SimpleAction::new_stateful(
+            "text-size",
+            Some(glib::VariantTy::STRING),
+            &crate::settings::TEXT_SIZE.to_string().to_variant(),
+        );
+        let this = Rc::downgrade(self);
+        text.connect_activate(move |_, value| {
+            let size = value.and_then(|v| v.str()).and_then(|v| v.parse().ok());
+            if let (Some(this), Some(size)) = (this.upgrade(), size) {
+                this.change_settings(move |settings| settings.text_size = size);
+            }
+        });
+        self.window.add_action(&text);
         self.add_action("documentation", |this| {
             crate::help::open(Some(this.window.clone().upcast()), crate::help::START);
         });
@@ -1339,6 +1352,9 @@ impl MainWindow {
         self.toolbar.set_size(settings.toolbar);
         self.window
             .change_action_state("toolbar", &settings.toolbar.name().to_variant());
+        theme::set_text_size(settings.text_size);
+        let text = settings.text_size.to_string().to_variant();
+        self.window.change_action_state("text-size", &text);
         self.sessions.set_show_ssh_hosts(settings.show_ssh_hosts);
         self.apply_window_buttons(settings.window_buttons);
         let buttons = settings.window_buttons.name().to_variant();
@@ -5509,6 +5525,22 @@ mod tests {
         wait_until("saved", || {
             std::fs::read_to_string(&file).is_ok_and(|t| t.contains("toolbar = \"large\""))
         });
+
+        // The text grows with its size, which is saved (decision 382).
+        let normal = toolbar.button_sizes()[0];
+        activate("text-size", Some("150".to_variant()));
+        settle(300);
+        let larger = toolbar.button_sizes()[0];
+        assert!(
+            larger.0 > normal.0 && larger.1 > normal.1,
+            "{normal:?} {larger:?}"
+        );
+        wait_until("saved", || {
+            std::fs::read_to_string(&file).is_ok_and(|t| t.contains("text-size = 150\n"))
+        });
+        activate("text-size", Some("100".to_variant()));
+        settle(300);
+        assert_eq!(toolbar.button_sizes()[0], normal);
 
         // Every entry of the menus does something.
         for menu in toolbar::menus() {

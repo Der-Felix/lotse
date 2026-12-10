@@ -126,6 +126,13 @@ pub const TERMINAL_FONT: &str = "Monospace 11";
 /// Longest description of a font.
 const MAX_FONT: usize = 200;
 
+/// The text of the window at its size in the stylesheet, in percent.
+pub const TEXT_SIZE: u32 = 100;
+/// The sizes of the text that the menu offers, in percent.
+pub const TEXT_SIZES: [u32; 5] = [90, 100, 110, 125, 150];
+/// The sizes that the file may name.
+const TEXT_SIZE_RANGE: std::ops::RangeInclusive<u32> = 75..=200;
+
 /// A font description as Pango reads it ("Family Size"). Pango takes anything,
 /// so only what cannot be meant is refused.
 pub fn valid_font(font: &str) -> bool {
@@ -146,6 +153,9 @@ pub struct Settings {
     /// pixels from the left; `None` until it was moved.
     pub files_divider: Option<i32>,
     pub toolbar: Toolbar,
+    /// The size of the text of the window, in percent of that in the
+    /// stylesheet; the terminals have their own font.
+    pub text_size: u32,
     /// An SSH tab first shows where it goes, framed with "#".
     pub connection_notice: bool,
     /// SSH tabs show the load of their server; a session may say otherwise.
@@ -180,6 +190,7 @@ impl Default for Settings {
             sftp_sidebar_auto: true,
             files_divider: None,
             toolbar: Toolbar::default(),
+            text_size: TEXT_SIZE,
             connection_notice: true,
             server_load: false,
             edit_ssh_config: true,
@@ -202,6 +213,7 @@ const HEADER: &str = "# Settings of Lotse. Change them here or in the program; c
 const SFTP_SIDEBAR_AUTO: &str = "sftp_sidebar_auto";
 /// One word, as the user named it.
 const TOOLBAR: &str = "toolbar";
+const TEXT_SIZE_KEY: &str = "text-size";
 const CONNECTION_NOTICE: &str = "connection-notice";
 const SERVER_LOAD: &str = "server-load";
 /// The name the user chose for this key.
@@ -267,6 +279,12 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .and_then(|v| v.as_str())
             .and_then(Toolbar::from_name)
             .unwrap_or_default(),
+        text_size: table
+            .get(TEXT_SIZE_KEY)
+            .and_then(|v| v.as_integer())
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|v| TEXT_SIZE_RANGE.contains(v))
+            .unwrap_or(TEXT_SIZE),
         connection_notice: table
             .get(CONNECTION_NOTICE)
             .and_then(|v| v.as_bool())
@@ -375,6 +393,19 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
             note(TOOLBAR, &text);
         }
     }
+    if let Some(value) = table.get(TEXT_SIZE_KEY) {
+        let usable = value
+            .as_integer()
+            .and_then(|v| u32::try_from(v).ok())
+            .is_some_and(|v| TEXT_SIZE_RANGE.contains(&v));
+        if !usable {
+            let text =
+                gettext("\"text-size\" must be a percentage from {low} to {high}, such as 110")
+                    .replace("{low}", &TEXT_SIZE_RANGE.start().to_string())
+                    .replace("{high}", &TEXT_SIZE_RANGE.end().to_string());
+            note(TEXT_SIZE_KEY, &text);
+        }
+    }
     if table.get(EDIT_SSH_CONFIG).is_some_and(|v| !v.is_bool()) {
         let text = gettext("\"edit_ssh_config\" must be true or false");
         note(EDIT_SSH_CONFIG, &text);
@@ -460,6 +491,10 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         let toolbar = settings.toolbar;
         if toolbar != Toolbar::default() || table.contains_key(TOOLBAR) {
             document::set(table, TOOLBAR, toolbar.name());
+        }
+        let size = settings.text_size;
+        if size != TEXT_SIZE || table.contains_key(TEXT_SIZE_KEY) {
+            document::set(table, TEXT_SIZE_KEY, i64::from(size));
         }
         let notice = settings.connection_notice;
         if !notice || table.contains_key(CONNECTION_NOTICE) {
@@ -657,6 +692,45 @@ mod tests {
             "{problems:?}"
         );
         assert!(load(&dir).expect("load").show_rail);
+    }
+
+    /// The text of the window keeps its size until the user picks another,
+    /// which is written only then (decision 382).
+    #[test]
+    fn the_text_size_is_a_percentage_in_its_range() {
+        let dir = crate::testdir::TestDir::new("set-text-size");
+        let kept = load(&dir).expect("load");
+        assert_eq!(kept.text_size, 100);
+        save(&dir, &kept).expect("save");
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text().contains("text-size"));
+        assert!(TEXT_SIZES.iter().all(|size| TEXT_SIZE_RANGE.contains(size)));
+        let larger = Settings {
+            text_size: 125,
+            ..Settings::default()
+        };
+        save(&dir, &larger).expect("save");
+        assert_eq!(load(&dir), Ok(larger));
+        assert!(text().contains(
+            "text-size = 125
+"
+        ));
+        for wrong in [
+            "text-size = 300
+",
+            "text-size = -5
+",
+            "text-size = '110'
+",
+        ] {
+            fs::write(file(&dir), wrong).expect("write");
+            let problems = problems(&dir);
+            assert!(
+                problems.len() == 1 && problems[0].contains("from 75 to 200"),
+                "{wrong}: {problems:?}"
+            );
+            assert_eq!(load(&dir).expect("load").text_size, 100);
+        }
     }
 
     /// Ended tabs stay until the user says otherwise, which is written only
