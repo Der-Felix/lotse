@@ -5523,3 +5523,27 @@ of one number.
     - Not done: a signature for code (Authenticode). It needs a certificate
       that is bought; without it SmartScreen warns before the first start,
       which the installation page says.
+
+## The port check and a child before its exec (2026-12-10)
+
+380. **The port check also waits while a child of Lotse holds the port.**
+    The CI run of the release commit of 1.6.0 (d07914c) failed in `cargo
+    test` as 0b12eb7 had: `two_checks_at_once_do_not_see_each_other` found
+    "Port 21000 is in use already.", 24 ms after the tests began, so not
+    after the half second of decision 375.
+    - What happens: a test (or Lotse) starts a process while a check holds
+      its socket. Between fork and exec the child holds that listening
+      socket too, and `port_user` finds the child, so the retry of 375,
+      which runs only while no program is found, stopped at once; a moment
+      later the child had made its exec and nobody held the port. In Lotse
+      the same could name Lotse itself as the program on a port that is
+      free.
+    - `port_problem` now also tries again, within the same half second,
+      while the program found is a child of this process (its parent in
+      `/proc/PID/stat`). A port that a child really keeps is named after
+      the half second, as before.
+    - The new test `a_child_before_its_exec_does_not_take_the_port` starts
+      a child that waits 300 ms before its exec while it holds the socket.
+      Without the change it failed here ("in use by forwards::tests"), with
+      it it passed five times in a row. Not checked: the run on GitHub,
+      which needs a push.

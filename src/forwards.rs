@@ -667,7 +667,8 @@ pub async fn port_in_use(tunnel: &Tunnel) -> Option<String> {
 /// find the port taken by the other. A port that no program listens on is
 /// tried again for half a second: a process that Lotse starts holds the
 /// socket of a check for a moment between fork and exec, longer on a busy
-/// machine (decisions 301, 375).
+/// machine. So is a port that a child of Lotse holds: before its exec that
+/// child is the one found listening (decisions 301, 375, 380).
 fn port_problem(port: u16, all: bool) -> Option<String> {
     use std::net::{Ipv4Addr, TcpListener};
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -685,7 +686,7 @@ fn port_problem(port: u16, all: bool) -> Option<String> {
             Err(error)
                 if error.kind() == std::io::ErrorKind::AddrInUse
                     && start.elapsed() < std::time::Duration::from_millis(500)
-                    && port_user(port).is_none() =>
+                    && port_user(port).is_none_or(|(_, pid)| own_child(pid)) =>
             {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -709,6 +710,21 @@ fn port_problem(port: u16, all: bool) -> Option<String> {
         ),
         Err(_) => None,
     }
+}
+
+/// Whether a process was started by this one. Blocking.
+fn own_child(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| parent_in_stat(&stat))
+        == Some(std::process::id())
+}
+
+/// The parent process in a line of /proc/PID/stat: the second field after
+/// the name, which is in parentheses and may hold any character.
+fn parent_in_stat(stat: &str) -> Option<u32> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(1)?.parse().ok()
 }
 
 /// The program that listens on a port, with its process, if it is one of
@@ -858,6 +874,40 @@ pub mod tests {
         };
         assert!(said.contains(named), "{said}");
         drop(held);
+    }
+
+    /// A child that holds the socket of a check between its fork and its
+    /// exec is the one found listening on the port; the check waits for the
+    /// exec instead of naming the child (decision 380).
+    #[cfg(unix)]
+    #[test]
+    fn a_child_before_its_exec_does_not_take_the_port() {
+        use std::os::unix::process::CommandExt;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("address").port();
+        let child = std::thread::spawn(|| {
+            let mut command = std::process::Command::new("true");
+            // SAFETY: only sleeps, which is safe between fork and exec.
+            unsafe {
+                command.pre_exec(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    Ok(())
+                });
+            }
+            command.status().expect("true")
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        drop(listener);
+        assert_eq!(port_problem(port, false), None);
+        assert!(child.join().expect("thread").success());
+    }
+
+    #[test]
+    fn the_parent_is_read_after_the_name() {
+        assert_eq!(parent_in_stat("42 (ssh) S 7 42 42 0 -1"), Some(7));
+        assert_eq!(parent_in_stat("42 (a) b (c) S 9 42 42 0"), Some(9));
+        assert_eq!(parent_in_stat("42 (ssh"), None);
+        assert!(!own_child(std::process::id()));
     }
 
     #[test]
