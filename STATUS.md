@@ -5,12 +5,12 @@
 ## Release preparation of 1.7.0
 
 GitHub issues 32 to 37 (DECISIONS 383 to 388), a note of what is new
-after an update (389), a text size for the window (382) and fonts of fixed width on Windows (381); the port check of the
-tunnels waits while a child holds the port (380). Issue 1 waits for its
-reporter.
+after an update (389), a text size for the window (382) and fonts of fixed
+width on Windows (381); the port check of the tunnels waits while a child
+holds the port (380). Issue 1 waits for its reporter.
 
-Tested in Debian 13 under WSL 2: 90 unit tests of the app, 258 of the
-core, all 150 UI tests; they run again in the build of the release. On
+Tested in Debian 13 under WSL 2: 90 unit tests of the app, 261 of the
+core, all 151 UI tests; they run again in the build of the release. On
 Windows Server 2025: clippy and the build, and by hand the first arrow from
 the filter, the new questions (FTP without encryption) and "Change in
 settings.toml…" opening Notepad. Not checked: the RDP and VNC questions on
