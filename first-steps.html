@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.6.0</span>
+  <span class="version">1.7.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -55,7 +55,8 @@ sidebar next to the tabs, and a status bar.</p>
 <p>The toolbar has one button per function, each with a colored symbol and its
 text: <strong>Session</strong> (the dialog for a new session), <strong>Tools</strong>, <strong>View</strong>,
 <strong>Split</strong>, <strong>MultiExec</strong>, <strong>Tunneling</strong>, <strong>Settings</strong> and, at the right,
-<strong>Help</strong> (this documentation with F1, keyboard shortcuts, about Lotse).
+<strong>Help</strong> (this documentation with F1, keyboard shortcuts, what is new,
+about Lotse). After an update, Lotse says once what is new in the version.
 Split and MultiExec stay pressed while two tabs are shown or while input
 goes to several terminals; pressed again, they end it. "View" sets the
 sidebar, whether its vertical tabs and the quick-connect field are shown
@@ -100,7 +101,8 @@ web, network, container, star: "Bookmark" in its dialog); folders are shown
 in the colors of the icon theme and can get one of these symbols too
 ("Tools", "Symbol of the Selected Folder…"). The symbols are Lotse's own
 drawings; an overview is in <a href="https://github.com/Der-Felix/lotse/blob/main/docs/design/icons-sheet.png">the overview of the symbols</a>. A double click or
-Enter opens the host in a new tab. The filter matches names and host names.
+Enter opens the host in a new tab. The filter matches names, host names,
+users, ports and the comments of the sessions.
 Ctrl+F goes to it while the keyboard is not in a tab, and letters typed in
 the tree go into it.</p>
 <p>The tree is read when the window opens. "Refresh" in Settings or
@@ -297,8 +299,9 @@ panes, not more.</p>
 <p>The "Settings" menu has the window buttons ("As the system", or "Always
 minimize, maximize, close" for desktops such as GNOME that show "close"
 alone), "Show hosts from ~/.ssh/config", "Sidebar follows the tab" (see <a href="file-browser.html">the file browser</a>), the colors and the font of the terminals, and "Refresh". The
-color scheme of the window (Dark, Follow system, Light; dark is the default)
-and the size of the toolbar are in the "View" menu. All of them are stored in
+color scheme of the window (Dark, Follow system, Light; dark is the default),
+the size of the toolbar and the size of the text (90 to 150 percent; the
+terminals keep their own font) are in the "View" menu. All of them are stored in
 <code>~/.config/lotse/settings.toml</code>. A settings file that cannot be read is
 reported and never overwritten.</p>
 </main>

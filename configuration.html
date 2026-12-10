@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.6.0</span>
+  <span class="version">1.7.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -150,6 +150,12 @@ database.</p>
 <td>The sessions opened last, for the start page.</td>
 </tr>
 <tr>
+<td><code>~/.local/state/lotse/version.toml</code></td>
+<td>yes</td>
+<td>yes</td>
+<td>The version that ran last, for the note of what is new after an update.</td>
+</tr>
+<tr>
 <td><code>$XDG_RUNTIME_DIR/lotse/</code></td>
 <td>yes</td>
 <td>yes</td>
@@ -202,6 +208,11 @@ files-divider = 420        # where the divider of the two columns of
 toolbar = "large"          # "large" (default): symbols of 32 pixels
                            # above their text; "compact": 16 pixels
                            # beside it. One word, as the user named it
+text-size = 100            # the text of the window in percent of its
+                           # size in the stylesheet, 75 to 200; the
+                           # menu offers 90, 100, 110, 125 and 150.
+                           # The terminals have their own font.
+                           # Written once it was changed
 connection-notice = true   # true (default): an SSH tab first shows a
                            # notice framed with "#": target, user,
                            # file browser, shared connection, jump
@@ -817,6 +828,10 @@ session, and the lines of the file that were left out or changed.</p>
   12, as <code>sessions = ["web1", "rdp:Office PC"]</code> (the keys of the tree).
   Lotse writes it, mode 0600; without it the start page shows no tiles.
   Sessions that are gone stay in the file but are not shown.</li>
+<li><code>$XDG_STATE_HOME/lotse/version.toml</code>: the version of Lotse that ran last,
+  as <code>last-version = "1.7.0"</code>. A newer version says once what is new since
+  then. Without the file, a start after an earlier version (its settings,
+  sessions or state are there) counts as an update, any other as the first.</li>
 <li><code>$XDG_RUNTIME_DIR/lotse/</code>: control sockets of the shared ssh connections and
   a lock file.</li>
 </ul>

@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.6.0</span>
+  <span class="version">1.7.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -124,7 +124,16 @@ split-vertical = "&lt;Ctrl&gt;parenright"
 sees them: with <code>new-tab = "&lt;Ctrl&gt;t"</code>, Ctrl+T no longer reaches bash or a
 Windows server. A name or keys that cannot be used are reported below the
 session tree, and that shortcut keeps its keys. "Keyboard Shortcuts" in
-"Help" shows the keys in use.</p>
+"Help" shows the keys in use and the name of each shortcut. Its button
+"Change in settings.toml…" opens the file; where it has no table
+<code>[shortcuts]</code> yet, one is added at its end with every shortcut as a
+comment, by its name and with its keys:</p>
+<pre><code>[shortcuts]
+# new-tab = "&lt;Ctrl&gt;&lt;Shift&gt;t"
+# close-tab = "&lt;Ctrl&gt;&lt;Shift&gt;w"
+</code></pre>
+<p>Take the <code>#</code> from a line and change its keys; "Refresh" in the settings
+menu (Ctrl+Shift+R) reads them again.</p>
 <p>On the tab strip (after Ctrl+Shift+F6):</p>
 <table>
 <thead>
@@ -174,6 +183,10 @@ button does.</p>
 <tr>
 <td>Enter</td>
 <td>Open the selected sessions</td>
+</tr>
+<tr>
+<td>F2</td>
+<td>Rename the selected folder; for a session, open "Edit" on its name</td>
 </tr>
 <tr>
 <td>Delete</td>
