@@ -44,7 +44,17 @@ The names are `new-tab`, `close-tab`, `copy`, `paste`, `find`, `next-tab`,
 sees them: with `new-tab = "<Ctrl>t"`, Ctrl+T no longer reaches bash or a
 Windows server. A name or keys that cannot be used are reported below the
 session tree, and that shortcut keeps its keys. "Keyboard Shortcuts" in
-"Help" shows the keys in use.
+"Help" shows the keys in use and the name of each shortcut. Its button
+"Change in settings.toml…" opens the file; where it has no table
+`[shortcuts]` yet, one is added at its end with every shortcut as a
+comment, by its name and with its keys:
+
+    [shortcuts]
+    # new-tab = "<Ctrl><Shift>t"
+    # close-tab = "<Ctrl><Shift>w"
+
+Take the `#` from a line and change its keys; "Refresh" in the settings
+menu (Ctrl+Shift+R) reads them again.
 
 On the tab strip (after Ctrl+Shift+F6):
 

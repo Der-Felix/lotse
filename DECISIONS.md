@@ -5630,3 +5630,24 @@ of one number.
     - Tests: the key test of the tree (one folder, one session, a host of
       ~/.ssh/config, two rows) and the window test of the tree menu (the
       dialog starts on the name).
+
+386. **"Keyboard Shortcuts" names each shortcut and opens settings.toml
+    with all of them.** GitHub issue 33: the table [shortcuts] had to be
+    written by hand, with names and syntax only in the documentation.
+    - The dialog shows under each shortcut its name for [shortcuts]
+      (selectable), and the intro says so.
+    - Its button "Change in settings.toml…" adds, where the file has no
+      table [shortcuts], one at its end with every shortcut as a comment:
+      `# name = "keys"` with the keys of Lotse, and a comment how to use
+      them. A table that is there stays as it is: nothing is written twice
+      or over what the user wrote. The comments stay through every save,
+      as all comments do (settings.toml is changed in place). Then it opens
+      the file: on Windows in Notepad, as .toml has no program there as a
+      rule (decision 378); elsewhere with the program for text files of
+      the desktop. What fails is said in a dialog.
+    - The keys stay read only from the file, never written as values by
+      Lotse (decision of GitHub issue 20).
+    - Tests: `shortcuts_are_offered_as_comments` in core (a new file, a
+      save keeps them, a line without # counts, not twice, after values);
+      the window test of the dialogs (names shown, the button writes the
+      table and opens the file).

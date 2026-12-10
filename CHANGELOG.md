@@ -15,6 +15,10 @@ published; none of them was uploaded.
   as `text-size` in `settings.toml`. The terminals keep their own font.
 - F2 in the session tree renames the selected folder, or opens "Edit" of
   the selected session with the keyboard on its name (GitHub issue 36).
+- "Keyboard Shortcuts" shows the name of each shortcut for `[shortcuts]`
+  in `settings.toml`, and its button "Change in settings.toml…" opens the
+  file with every shortcut in it as a comment, by its name and with its
+  keys (GitHub issue 33).
 
 ### Changed
 - Windows: fields with text of fixed width (quick connect, the path of the

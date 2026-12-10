@@ -5196,6 +5196,26 @@ mod tests {
             texts.contains("Documentation") && texts.contains("F1"),
             "{texts}"
         );
+        // Each shortcut with its name for settings.toml, and a button that
+        // opens the file with all of them in it (GitHub issue 33).
+        assert!(
+            texts.contains("\"new-tab\"") && texts.contains("\"split-vertical\""),
+            "{texts}"
+        );
+        let file = glib::user_config_dir().join("lotse/settings.toml");
+        let open = buttons_below(dialog.upcast_ref())
+            .into_iter()
+            .find(|b| b.label().is_some_and(|l| l.contains("settings.toml")))
+            .expect("button");
+        open.emit_clicked();
+        wait_until("opened", || {
+            crate::toolbar::tests::OPENED_FILES.with_borrow(|opened| opened.contains(&file))
+        });
+        let text = std::fs::read_to_string(&file).expect("settings");
+        assert!(
+            text.contains("[shortcuts]\n") && text.contains("# new-tab = \"<Ctrl><Shift>t\"\n"),
+            "{text}"
+        );
         dialog.force_close();
 
         window.export_sessions();
@@ -5418,6 +5438,17 @@ mod tests {
             child = inner.next_sibling();
         }
         texts
+    }
+
+    /// All buttons below a widget.
+    fn buttons_below(widget: &gtk::Widget) -> Vec<gtk::Button> {
+        let mut buttons: Vec<gtk::Button> = widget.downcast_ref().cloned().into_iter().collect();
+        let mut child = widget.first_child();
+        while let Some(inner) = child {
+            buttons.extend(buttons_below(&inner));
+            child = inner.next_sibling();
+        }
+        buttons
     }
 
     /// The classes of the buttons in one end of the title bar.

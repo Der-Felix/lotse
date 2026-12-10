@@ -531,6 +531,38 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         .map_err(|problem| problem.to_string())
 }
 
+/// The file of the settings, with a table [shortcuts] in it: where it has
+/// none, one is added at the end with every shortcut as a comment, by its
+/// name and with its keys, to take the # from (GitHub issue 33). A
+/// table that is there stays as it is. Blocking.
+pub fn with_shortcuts(config_dir: &Path, defaults: &[(String, String)]) -> Result<PathBuf, String> {
+    let edit = |document: &mut toml_edit::DocumentMut| {
+        if document.contains_key(SHORTCUTS) {
+            return Ok(());
+        }
+        let mut text = document.to_string();
+        if !text.is_empty() && !text.ends_with("\n\n") {
+            text.push_str(if text.ends_with('\n') { "\n" } else { "\n\n" });
+        }
+        text.push_str(&format!("[{SHORTCUTS}]\n"));
+        text.push_str(
+            "# Other keys for the shortcuts of the window: take the # from a line\n\
+             # and change its keys, as GTK writes them, or \"\" for none. Refresh\n\
+             # (Ctrl+Shift+R) reads them again.\n",
+        );
+        for (name, keys) in defaults {
+            text.push_str(&format!("# {name} = \"{keys}\"\n"));
+        }
+        *document = text
+            .parse()
+            .map_err(|err: toml_edit::TomlError| err.to_string())?;
+        Ok(())
+    };
+    let path = file(config_dir);
+    document::update(&path, false, HEADER, edit).map_err(|problem| problem.to_string())?;
+    Ok(path)
+}
+
 /// Stores `ssh_config_include = false` alone, as the question about the
 /// Include line is answered with "Only in Lotse"; the other keys stay as
 /// they are. Blocking.
@@ -665,6 +697,56 @@ mod tests {
         fs::write(file(&dir), "shortcuts = 1\n").expect("write");
         assert_eq!(super::problems(&dir).len(), 1);
         assert!(load(&dir).expect("load").shortcuts.is_empty());
+    }
+
+    /// A table [shortcuts] with each shortcut as a comment is added where
+    /// there is none; it stays through a save, and once there it is not
+    /// added again (GitHub issue 33).
+    #[test]
+    fn shortcuts_are_offered_as_comments() {
+        let dir = crate::testdir::TestDir::new("set-offer");
+        let defaults = [
+            ("new-tab".to_owned(), "<Ctrl><Shift>t".to_owned()),
+            ("find".to_owned(), "<Ctrl><Shift>f".to_owned()),
+        ];
+        // No file yet: the header, then the table.
+        let path = with_shortcuts(&dir, &defaults).expect("offer");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(text.starts_with(HEADER), "{text}");
+        assert!(
+            text.contains("\n[shortcuts]\n# Other keys")
+                && text.ends_with("# new-tab = \"<Ctrl><Shift>t\"\n# find = \"<Ctrl><Shift>f\"\n"),
+            "{text}"
+        );
+        assert!(load(&dir).expect("load").shortcuts.is_empty());
+        assert!(problems(&dir).is_empty());
+        // A save keeps it; a line without its # counts.
+        let settings = Settings {
+            text_size: 125,
+            ..load(&dir).expect("load")
+        };
+        save(&dir, &settings).expect("save");
+        let saved = fs::read_to_string(&path).expect("read");
+        assert!(saved.contains("text-size = 125\n"), "{saved}");
+        assert!(saved.contains("# find = \"<Ctrl><Shift>f\"\n"), "{saved}");
+        fs::write(&path, saved.replace("# find", "find")).expect("write");
+        let loaded = load(&dir).expect("load");
+        assert_eq!(
+            loaded.shortcuts.get("find").map(String::as_str),
+            Some("<Ctrl><Shift>f")
+        );
+        // Not twice.
+        let before = fs::read_to_string(&path).expect("read");
+        with_shortcuts(&dir, &defaults).expect("offer");
+        assert_eq!(fs::read_to_string(&path).expect("read"), before);
+        // A file with values but no table gets it after an empty line.
+        fs::write(&path, "toolbar = \"compact\"\n").expect("write");
+        with_shortcuts(&dir, &defaults).expect("offer");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(
+            text.starts_with("toolbar = \"compact\"\n\n[shortcuts]\n"),
+            "{text}"
+        );
     }
 
     /// Rail and quick-connect field are shown until they are hidden, and

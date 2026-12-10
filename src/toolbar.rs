@@ -6,7 +6,7 @@
 use adw::prelude::*;
 use std::collections::BTreeMap;
 
-use gtk::gio;
+use gtk::{gio, glib};
 
 use crate::i18n::gettext;
 use crate::settings::{Scheme, Toolbar as Size, WindowButtons};
@@ -564,6 +564,80 @@ pub fn without_window_icon(layout: &str) -> String {
         .join(":")
 }
 
+/// The shortcuts that settings.toml can change, by their name, with the
+/// keys they have by default.
+fn changeable_shortcuts() -> Vec<(String, String)> {
+    shortcuts()
+        .into_iter()
+        .filter(|(_, keys, _)| *keys != HELP_KEY)
+        .map(|(action, keys, _)| (shortcut_name(action), keys.to_owned()))
+        .collect()
+}
+
+/// Opens settings.toml, with a table [shortcuts] of comments added where it
+/// has none; off the main thread.
+fn open_settings(button: &gtk::Button) {
+    let window = button.root().and_downcast::<gtk::Window>();
+    let config = crate::platform::paths().config();
+    let defaults = changeable_shortcuts();
+    glib::spawn_future_local(async move {
+        let made = gio::spawn_blocking(move || crate::settings::with_shortcuts(&config, &defaults));
+        match made.await {
+            Ok(Ok(path)) => open_file(window, path),
+            Ok(Err(reason)) => not_opened(window.as_ref(), &reason),
+            Err(_) => not_opened(window.as_ref(), &gettext("internal error")),
+        }
+    });
+}
+
+/// In the tests no program is started; the file is kept.
+#[cfg(test)]
+fn open_file(_window: Option<gtk::Window>, path: std::path::PathBuf) {
+    tests::OPENED_FILES.with_borrow_mut(|opened| opened.push(path));
+}
+
+/// Windows has no program for .toml files as a rule: Notepad opens it.
+#[cfg(all(windows, not(test)))]
+fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
+    glib::spawn_future_local(async move {
+        let reason = match gio::spawn_blocking(move || crate::platform::open_as_text(&path)).await {
+            Ok(Ok(())) => return,
+            Ok(Err(reason)) => reason,
+            Err(_) => gettext("internal error"),
+        };
+        not_opened(window.as_ref(), &reason);
+    });
+}
+
+/// The program for text files of the desktop opens it.
+#[cfg(all(not(windows), not(test)))]
+fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
+    let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
+    let parent = window.clone();
+    launcher.launch(
+        window.as_ref(),
+        gio::Cancellable::NONE,
+        move |done| match done {
+            Err(error) if !error.matches(gtk::DialogError::Dismissed) => {
+                let reason = format!("{}: {}", path.display(), error.message());
+                not_opened(parent.as_ref(), &reason);
+            }
+            _ => {}
+        },
+    );
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn not_opened(parent: Option<&gtk::Window>, reason: &str) {
+    let dialog = adw::AlertDialog::builder()
+        .heading(gettext("settings.toml Could Not Be Opened"))
+        .body(reason)
+        .body_use_markup(false)
+        .build();
+    dialog.add_response("close", &gettext("_Close"));
+    dialog.present(parent);
+}
+
 /// The keyboard shortcuts in a dialog, two columns: keys and what they do.
 pub fn shortcuts_dialog() -> adw::Dialog {
     let list = gtk::ListBox::builder()
@@ -573,6 +647,9 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     // The keys in use, which settings.toml may have changed.
     let app = gio::Application::default().and_downcast::<gtk::Application>();
     for (action, keys, text) in shortcuts() {
+        // The name for [shortcuts] in settings.toml, below what it does
+        // (GitHub issue 33); F1 cannot be changed.
+        let name = (keys != HELP_KEY).then(|| shortcut_name(action));
         let keys = match &app {
             Some(app) if keys != HELP_KEY => app.accels_for_action(action).first().cloned(),
             _ => Some(keys.into()),
@@ -588,13 +665,20 @@ pub fn shortcuts_dialog() -> adw::Dialog {
         line.set_margin_end(12);
         line.set_margin_top(6);
         line.set_margin_bottom(6);
-        line.append(
-            &gtk::Label::builder()
-                .label(text)
-                .xalign(0.0)
-                .hexpand(true)
-                .build(),
-        );
+        let what = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        what.set_hexpand(true);
+        what.append(&gtk::Label::builder().label(text).xalign(0.0).build());
+        if let Some(name) = name {
+            what.append(
+                &gtk::Label::builder()
+                    .label(name)
+                    .xalign(0.0)
+                    .selectable(true)
+                    .css_classes(["caption", "dim-label", "monospace"])
+                    .build(),
+            );
+        }
+        line.append(&what);
         line.append(
             &gtk::Label::builder()
                 .label(shown)
@@ -614,11 +698,23 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     content.set_margin_start(18);
     content.set_margin_end(18);
     let intro = crate::help::intro(&gettext(
-        "The keys of the window, all with Ctrl+Shift but F1, so that Ctrl and a key stay with the program in a tab; [shortcuts] in settings.toml can change them. In a terminal, RDP or VNC tab, F1 goes to the program there.",
+        "The keys of the window, all with Ctrl+Shift but F1, so that Ctrl and a key stay with the program in a tab; [shortcuts] in settings.toml can change them, by the names below. In a terminal, RDP or VNC tab, F1 goes to the program there.",
     ));
     intro.set_margin_bottom(12);
     content.append(&intro);
     content.append(&list);
+    // The file, with every shortcut in it to change (GitHub issue 33).
+    let open = gtk::Button::builder()
+        .label(gettext("_Change in settings.toml…"))
+        .use_underline(true)
+        .halign(gtk::Align::Start)
+        .margin_top(12)
+        .tooltip_text(gettext(
+            "Opens settings.toml with every shortcut in it as a comment, by its name and with its keys",
+        ))
+        .build();
+    open.connect_clicked(open_settings);
+    content.append(&open);
     let header = adw::HeaderBar::new();
     header.pack_end(&crate::help::button(crate::help::SHORTCUTS));
     let view = adw::ToolbarView::new();
@@ -669,8 +765,16 @@ pub fn outer_size(widget: &gtk::Widget, parent: &impl IsA<gtk::Widget>) -> (i32,
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
     use super::without_window_icon;
+
+    thread_local! {
+        /// The files that would have been opened.
+        pub static OPENED_FILES: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    }
 
     /// Windows says "menu", KDE Plasma "icon": either is the window icon,
     /// which the title bar has already (GitHub issue 26).
