@@ -171,6 +171,10 @@ pub struct SessionList(Rc<Inner>);
 /// The name of the clicks that bring the keyboard into the tree.
 const KEYBOARD_TO_TREE: &str = "keyboard-to-tree";
 
+/// The arrows of the list move the focus and select the row.
+const FOCUS_AND_SELECT: gtk::ListScrollFlags =
+    gtk::ListScrollFlags::FOCUS.union(gtk::ListScrollFlags::SELECT);
+
 struct Inner {
     root: gtk::Box,
     stack: gtk::Stack,
@@ -184,6 +188,8 @@ struct Inner {
     /// The field of the filter above the tree.
     filter_entry: gtk::SearchEntry,
     filter: RefCell<String>,
+    /// While a click brings the keyboard into the list.
+    pointer_focus: Cell<bool>,
     show_ssh_hosts: Cell<bool>,
     /// Aliases with a running process in some tab.
     running: RefCell<HashSet<String>>,
@@ -325,6 +331,7 @@ impl SessionList {
             tree: RefCell::default(),
             filter_entry: filter.clone(),
             filter: RefCell::default(),
+            pointer_focus: Cell::default(),
             show_ssh_hosts: Cell::new(false),
             running: RefCell::default(),
             rows: RefCell::default(),
@@ -689,10 +696,13 @@ impl Inner {
         let focus = gtk::EventControllerFocus::new();
         let weak = Rc::downgrade(self);
         focus.connect_enter(move |_| {
+            let select = weak
+                .upgrade()
+                .is_some_and(|inner| !inner.pointer_focus.get());
             let weak = weak.clone();
             glib::idle_add_local_once(move || {
                 if let Some(inner) = weak.upgrade() {
-                    inner.leave_heading();
+                    inner.leave_heading(select);
                 }
             });
         });
@@ -757,10 +767,10 @@ impl Inner {
         if next >= model.n_items() || !is_heading(&model, next) {
             return false;
         }
-        // Nothing beyond the heading: the focus stays where it is.
+        // Nothing beyond the heading: the focus stays where it is. The
+        // selection goes with it, as with the arrows of the list itself.
         if let Some(target) = self.row_after(next, down) {
-            self.list
-                .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+            self.list.scroll_to(target, FOCUS_AND_SELECT, None);
         }
         true
     }
@@ -787,11 +797,16 @@ impl Inner {
                     .find(|row| row.is_mapped())
             });
         if let Some(row) = row {
+            // A click selects what it means itself.
+            self.pointer_focus.set(true);
             row.grab_focus();
+            self.pointer_focus.set(false);
         }
     }
 
-    fn leave_heading(&self) {
+    /// `select`: as the keyboard came, the row it goes on to is selected,
+    /// as an arrow in the list does (GitHub issue 34).
+    fn leave_heading(&self, select: bool) {
         let Some(row) = self.focused_row() else {
             return;
         };
@@ -805,9 +820,13 @@ impl Inner {
         let target = self
             .row_after(position, true)
             .or_else(|| self.row_after(position, false));
+        let flags = if select {
+            FOCUS_AND_SELECT
+        } else {
+            gtk::ListScrollFlags::FOCUS
+        };
         if let Some(target) = target {
-            self.list
-                .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+            self.list.scroll_to(target, flags, None);
         }
     }
 
@@ -1958,6 +1977,13 @@ mod tests {
         assert!(window.child_focus(gtk::DirectionType::Down));
         settle();
         assert_eq!(focused(), "web1");
+        // Selected with it, at the first press (GitHub issue 34).
+        let selected = || match list.selected() {
+            Selected::Host(host) => host.name().to_owned(),
+            Selected::Folder(path) => path.join("/"),
+            Selected::Nothing => String::new(),
+        };
+        assert_eq!(selected(), "web1");
         // Up: only a heading above, the focus stays.
         assert!(list.press_key(gtk::gdk::Key::Up));
         settle();
@@ -1969,6 +1995,7 @@ mod tests {
         assert!(list.press_key(gtk::gdk::Key::Down));
         settle();
         assert_eq!(focused(), "Databases 1");
+        assert_eq!(selected(), "Databases");
         // And back up over it.
         assert!(list.press_key(gtk::gdk::Key::Up));
         settle();
@@ -2015,9 +2042,12 @@ mod tests {
             assert!(list.0.focused_row().is_none());
         };
         from_field();
+        list.0.list.model().expect("selection").unselect_all();
         let (x, y) = row_at("[Favorites]");
         click(gtk::gdk::BUTTON_PRIMARY, x, y);
         assert_eq!(focused(), "web1");
+        // The click on the heading selects nothing.
+        assert_eq!(selected(), "");
         from_field();
         let (x, y) = row_at("Desk PC");
         click(gtk::gdk::BUTTON_SECONDARY, x, y);

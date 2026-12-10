@@ -5651,3 +5651,19 @@ of one number.
       save keeps them, a line without # counts, not twice, after values);
       the window test of the dialogs (names shown, the button writes the
       table and opens the file).
+
+387. **The keyboard that passes a heading selects the row it goes to.**
+    GitHub issue 34: Down from the filter put the focus on the first row,
+    a heading, and Lotse moved it on to the next row (decision of issue
+    21) with the focus only: a frame, no selection, and the next Down
+    selected that same row.
+    - Now the focus that comes by the keyboard, and the arrows that pass
+      over a heading, also select the row, as the arrows of the list do
+      between rows.
+    - A click on a heading brings the keyboard to the row after it as
+      before, without selecting it (issue 28): the click itself says what
+      is selected.
+    - Test: the heading test of the tree checks the selection after the
+      first Down from the field, after Down over a heading, and none after
+      a click on a heading. A real second key press cannot be sent in the
+      tests; checked by hand on Windows.

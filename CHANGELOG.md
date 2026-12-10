@@ -32,6 +32,9 @@ published; none of them was uploaded.
   fields is the same (GitHub issue 32).
 - The filter of the session tree also finds sessions by their user, port
   and the comment written for them (GitHub issue 37).
+- The first arrow key from the filter into the session tree selects the
+  row it goes to, not only frames it; so does an arrow that passes over a
+  heading (GitHub issue 34).
 
 ## [1.6.0] - 2026-12-10
 
