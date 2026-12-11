@@ -2,6 +2,20 @@
 
 # Status
 
+## Release preparation of 1.7.1
+
+GitHub issues 29 and 31, reopened (DECISIONS 390, 391), 38 to 41 and 43
+(392 to 396), and part A of issue 42: the session of a tab once more
+beside it (397). Part B of issue 42, a split inside one tab with up to
+four panes, is planned for 1.8. Issue 1 waits for its reporter.
+
+Tested in Debian 13 under WSL 2: 90 unit tests of the app, 262 of the
+core, all 155 UI tests in the build of the release, lintian without
+remarks. On Windows Server 2025: clippy and the build. Not checked: a GNOME
+session with the desktop portal (issue 38) and Wayland (issue 43), a real
+Windows RDP server for the logoff (issue 29), the keys Ctrl+Alt+Shift+E
+and D on Windows, Windows 10 and 11.
+
 ## Release preparation of 1.7.0
 
 GitHub issues 32 to 37 (DECISIONS 383 to 388), a note of what is new
