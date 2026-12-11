@@ -26,6 +26,8 @@ published; none of them was uploaded.
   (GitHub issue 40).
 - Enter in the filter opens the session it found, if it found exactly one
   (GitHub issue 41).
+- In the question before a paste of several lines, Enter pastes; Escape
+  still cancels (GitHub issue 43).
 
 ## [1.7.0] - 2026-12-10
 

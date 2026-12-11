@@ -5809,3 +5809,15 @@ of one number.
     last is taken first, before the delay of the search entry.
     - Test: `tree_shows_sections_and_opens_hosts` ("desk pc" shown twice,
       "db" one Host line with two names, "1" several, no match, empty).
+
+396. **Paste is the default of the question before a paste.** GitHub issue
+    43. Changes decision 169, where "Cancel" was the default: Enter now
+    pastes, Escape and Cancel do not. The question itself, with the number
+    of lines and the first of them, stays the care taken.
+    - The issue also says Tab and the right arrow do not move from Cancel
+      to Paste. Under Xvfb (X11) they do, for Ctrl+Shift+V, Shift+Insert
+      and the middle button, checked with real keys (xdotool, as a probe).
+      Not reproduced; a Wayland session could not be tested. With Paste as
+      the default the keyboard starts on it.
+    - Test: `terminal_tabs_search_record_ask_and_come_back` (default
+      response and the keyboard on Paste).

@@ -1909,7 +1909,9 @@ impl MainWindow {
         dialog.add_response("cancel", &gettext("_Cancel"));
         dialog.add_response("paste", &gettext("_Paste"));
         dialog.set_response_appearance("paste", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("cancel"));
+        // Enter pastes, Escape does not (GitHub issue 43): the question
+        // itself is the care taken.
+        dialog.set_default_response(Some("paste"));
         dialog.set_close_response("cancel");
         let (weak, term) = (Rc::downgrade(self), Rc::downgrade(term));
         dialog.connect_response(None, move |_, response| {
@@ -6243,8 +6245,15 @@ mod tests {
         assert_eq!(question.heading().as_deref(), Some(heading));
         assert!(question.body().starts_with("Lines: 3. "));
         assert!(question.body().ends_with("x\ny\nz"), "{}", question.body());
-        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        assert_eq!(question.default_response().as_deref(), Some("paste"));
         assert_eq!(question.close_response(), "cancel");
+        // The keyboard starts on it.
+        let on_paste = || {
+            let focus = gtk::prelude::RootExt::focus(&window.window);
+            let button = focus.and_downcast::<gtk::Button>();
+            button.and_then(|button| button.label()).as_deref() == Some("_Paste")
+        };
+        wait_until("on paste", on_paste);
         answer_paste(&window, "cancel");
         settle(300);
         assert!(!text().contains("got"), "{}", text());
