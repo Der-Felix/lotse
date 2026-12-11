@@ -5793,3 +5793,11 @@ of one number.
       no focus in a hidden field; F2 on the Bookmark tab with the name
       shown and focused); without the change it fails. The sidebar test
       now expects `Request::Rename` for F2.
+
+394. **The filter reads the comment of RDP sessions.** GitHub issue 40.
+    An RDP profile keeps its comment in its own file in rdp.d; the tree
+    took only its symbol from it into the extras that the filter and the
+    tooltip read. It now takes the comment too; the tooltip of an RDP row
+    shows it as well.
+    - Test: `filter_reads_the_comment_of_every_kind` (SSH, RDP, telnet);
+      without the change the RDP session is missing.

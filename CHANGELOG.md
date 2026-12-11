@@ -22,6 +22,8 @@ published; none of them was uploaded.
 - F2 on an SSH session opens its dialog on the Bookmark tab with the name
   selected, and Escape closes it, also when the session has network
   options (GitHub issue 39).
+- The filter of the session tree finds RDP sessions by their comment too
+  (GitHub issue 40).
 
 ## [1.7.0] - 2026-12-10
 

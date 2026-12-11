@@ -449,8 +449,11 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
         let placement = Placement {
             folder: p.folder.clone(),
             favorite: p.favorite,
+            // Its comment too, for the filter and the tooltip (GitHub
+            // issue 40).
             extras: crate::extras::Extras {
                 icon: p.icon,
+                comment: p.comment.clone(),
                 ..crate::extras::Extras::default()
             },
         };
@@ -1124,6 +1127,49 @@ mod tests {
         let comment = tree.extras.remove("rds1").expect("comment");
         tree.extras.insert(key, comment);
         assert_eq!(names(tree.filtered("rack 7")), ["rds1"]);
+    }
+
+    /// The comment of every kind of session is found, also that of an RDP
+    /// profile, which keeps it in its own file (GitHub issue 40).
+    #[test]
+    fn filter_reads_the_comment_of_every_kind() {
+        let home = crate::testdir::TestDir::new("sess-comment");
+        let config = home.join(".config");
+        std::fs::create_dir_all(home.join(".ssh")).expect("dir");
+        std::fs::create_dir_all(config.join("lotse/rdp.d")).expect("dir");
+        std::fs::create_dir_all(config.join("lotse/sessions.d")).expect("dir");
+        std::fs::write(home.join(".ssh/config"), "Host web\nHost db\n").expect("write");
+        std::fs::write(
+            config.join("lotse/rdp.d/desk.toml"),
+            "name = 'Desk'\nhost = 'ts'\nfolder = 'Net'\ncomment = 'Office VLAN 20'\n",
+        )
+        .expect("write");
+        std::fs::write(
+            config.join("lotse/rdp.d/hall.toml"),
+            "name = 'Hall'\nhost = 'hall'\nfolder = 'Net'\ncomment = 'no network here'\n",
+        )
+        .expect("write");
+        std::fs::write(
+            config.join("lotse/sessions.d/sw.toml"),
+            "type = 'telnet'\nname = 'sw'\nhost = 'sw'\nfolder = 'Net'\ncomment = 'vlan trunk'\n",
+        )
+        .expect("write");
+        let text = "[[folder]]\nname = 'Net'\nhosts = ['web', 'db']\n\n\
+                    [ssh-host.web]\ncomment = 'VLAN 10'\n";
+        std::fs::write(config.join("lotse/sessions.toml"), text).expect("write");
+        let tree = load(&home, &config);
+        assert!(tree.problems.is_empty(), "{:?}", tree.problems);
+        let net = ["Net".to_owned()];
+        let keys =
+            |tree: Tree| -> Vec<String> { tree.hosts_in(&net).iter().map(Host::key).collect() };
+        assert_eq!(
+            keys(tree.filtered("vlan")),
+            ["web", "rdp:desk", "telnet:sw"]
+        );
+        assert_eq!(keys(tree.filtered("office")), ["rdp:desk"]);
+        // The tooltip of the tree reads it from the same place.
+        let comment = |key: &str| tree.extras.get(key).map(|e| e.comment.as_str());
+        assert_eq!(comment("rdp:desk"), Some("Office VLAN 20"));
     }
 
     #[test]
