@@ -10,6 +10,8 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-11
+
 ### Added
 - "Same session side by side" and "Same session one above the other" in
   "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab

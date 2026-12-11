@@ -1,3 +1,20 @@
+lotse (1.7.1-1) trixie; urgency=medium
+
+  * New upstream version 1.7.1.
+    - Split view: the session of a tab once more beside it (View, Same
+      session side by side or one above the other), SSH over the shared
+      connection.
+    - Session tree: Enter in the filter opens the one session found; F2
+      opens the dialog on the name and Escape closes it; the filter
+      finds RDP sessions by their comment.
+    - The question before a paste of several lines pastes on Enter.
+    - The installed documentation opens under GNOME, past the desktop
+      portal.
+    - A logoff on the RDP server is a regular end; the session tree no
+      longer flashes at the top after saving a session.
+
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Fri, 11 Dec 2026 12:03:43 +0100
+
 lotse (1.7.0-1) trixie; urgency=medium
 
   * New upstream version 1.7.0.

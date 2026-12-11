@@ -55,6 +55,19 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.7.1" date="2026-12-11">
+      <description>
+        <ul>
+          <li>The session of a tab once more beside it: View, Same session side by side or one above the other</li>
+          <li>Enter in the session filter opens the session it found, if it found one</li>
+          <li>F2 on a session opens its dialog on the name, and Escape closes it</li>
+          <li>The session filter also finds RDP sessions by their comment</li>
+          <li>In the question before pasting several lines, Enter pastes</li>
+          <li>A logoff on the RDP server ends the session as a regular end</li>
+          <li>The documentation installed with Lotse opens under GNOME too</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-12-10">
       <description>
         <ul>

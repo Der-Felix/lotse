@@ -6,7 +6,7 @@ use adw::prelude::*;
 use crate::i18n::gettext;
 
 /// The versions that have news, newest first.
-pub const VERSIONS: &[&str] = &["1.7.0"];
+pub const VERSIONS: &[&str] = &["1.7.1", "1.7.0"];
 
 /// Where all changes are listed.
 const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md";
@@ -15,6 +15,24 @@ const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md
 /// notes of the metainfo, so they share their translation.
 pub fn items(version: &str) -> Vec<String> {
     match version {
+        "1.7.1" => {
+            let mut items = vec![
+                gettext(
+                    "The session of a tab once more beside it: View, Same session side by side or one above the other",
+                ),
+                gettext("Enter in the session filter opens the session it found, if it found one"),
+                gettext("F2 on a session opens its dialog on the name, and Escape closes it"),
+                gettext("The session filter also finds RDP sessions by their comment"),
+                gettext("In the question before pasting several lines, Enter pastes"),
+                gettext("A logoff on the RDP server ends the session as a regular end"),
+            ];
+            if cfg!(not(windows)) {
+                items.push(gettext(
+                    "The documentation installed with Lotse opens under GNOME too",
+                ));
+            }
+            items
+        }
         "1.7.0" => {
             let mut items = vec![
                 gettext("After an update, a note of what is new; again under Help, What's New"),
