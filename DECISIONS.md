@@ -5821,3 +5821,33 @@ of one number.
       the default the keyboard starts on it.
     - Test: `terminal_tabs_search_record_ask_and_come_back` (default
       response and the keyboard on Paste).
+
+397. **Split with the same session.** GitHub issue 42, part A of the plan
+    the user approved; part B, a split inside one tab with up to four panes,
+    is planned for 1.8 (ROADMAP.md).
+    - New action `win.split-same` with "horizontal" or "vertical": the
+      session of the tab that has the keyboard (`active_page`, so also the
+      one in the second pane) opens once more as a new tab, which goes into
+      the second pane; the tab it came from stays selected, the keyboard
+      goes to the new one. The split as before stays as it is.
+    - Each terminal tab keeps how it is opened again (`Session::again`):
+      SSH its target (so a typed user@host:port too), telnet its session, a
+      local terminal its command. SSH goes through `open_ssh` like any new
+      tab: over the shared connection where there is one (no new login),
+      on Windows with a login of its own (decision 317). Serial lines (one
+      user at a time), SFTP, FTP, RDP and VNC are not opened twice: a
+      message says which kinds can.
+    - The new tab is placed when it is made (`open_tab_later`), because an
+      SSH tab is made only after the connection folder was prepared. The
+      wait is kept with the kind of tab it waits for; another kind of tab
+      made in between is not taken.
+    - Keys: Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D, the keys of the split
+      with Alt; in `[shortcuts]` as `split-same-horizontal` and
+      `split-same-vertical`. In "View", below the ways of splitting.
+    - Tests: `the_same_session_opens_beside_itself` (a local terminal below
+      itself with a process of its own, again from the second pane, and the
+      message for an RDP tab) and `sshd_the_same_session_opens_beside_itself`
+      (the same alias over the shared connection, one login in the log of
+      the test server).
+    - Not tested: on Windows, where Ctrl+Alt is AltGr for some layouts; the
+      keys can be changed there.

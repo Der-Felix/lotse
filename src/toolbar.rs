@@ -82,6 +82,17 @@ pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
             "<Ctrl><Shift>d",
             gettext("Split one above the other"),
         ),
+        // GitHub issue 42.
+        (
+            "win.split-same::horizontal",
+            "<Ctrl><Alt><Shift>e",
+            gettext("Same session again, side by side"),
+        ),
+        (
+            "win.split-same::vertical",
+            "<Ctrl><Alt><Shift>d",
+            gettext("Same session again, one above the other"),
+        ),
     ]
 }
 
@@ -443,6 +454,15 @@ fn view_menu() -> gio::Menu {
     ] {
         panes.append(Some(&text), Some(&format!("win.split::{name}")));
     }
+    // The tab beside itself: its session once more (GitHub issue 42).
+    let same = gio::Menu::new();
+    for (name, text) in [
+        ("horizontal", gettext("Same session side by side")),
+        ("vertical", gettext("Same session one above the other")),
+    ] {
+        same.append(Some(&text), Some(&format!("win.split-same::{name}")));
+    }
+    panes.append_section(None, &same);
     menu.append_section(Some(&gettext("Split")), &panes);
     let schemes = gio::Menu::new();
     for (scheme, text) in [

@@ -32,6 +32,10 @@ details may still change.
 
 Everything stays in `settings.toml`, as plain text.
 
+Also planned for 1.8: a split view inside a single tab, with up to four
+panes, in place of a second tab shown beside the first ([GitHub issue
+42](https://github.com/Der-Felix/lotse/issues/42)).
+
 ## Later
 
 Worth having and possible within the rules of the project; not scheduled.

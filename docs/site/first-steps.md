@@ -288,6 +288,12 @@ panes, not more.
 - The selected tab is never in both panes. Selecting the tab of the second pane
   swaps the two.
 - With only one tab open, splitting opens a local terminal in the second pane.
+- "Same session side by side" and "Same session one above the other" in
+  "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
+  that has the keyboard once more, as a new tab in the second pane. This works
+  for SSH, telnet and local terminals. An SSH session goes over the shared
+  connection where there is one, so without a new login; on Windows it logs
+  in again.
 - RDP tabs never go into the second pane, and RDP fullscreen ends the split.
 - The status bar, copy, paste, SFTP, Tunnel and "close tab" follow the pane
   that the keyboard was in last. Ctrl+Shift+O moves the keyboard to the other

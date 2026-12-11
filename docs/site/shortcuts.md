@@ -2,8 +2,8 @@
 
 # Keyboard shortcuts
 
-All shortcuts but F1 and Ctrl+F use Ctrl+Shift, so that the other keys
-stay with the programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
+All shortcuts but F1 and Ctrl+F use Ctrl+Shift, some with Alt as well, so
+that the other keys stay with the programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
 window in the program; the keys of the tab strip and of the terminal below
 are only here.
 
@@ -23,6 +23,8 @@ are only here.
 | Ctrl+Shift+R | Refresh: read sessions, profiles, settings and saved tunnels again |
 | Ctrl+Shift+E | Split the view side by side |
 | Ctrl+Shift+D | Split the view one above the other |
+| Ctrl+Alt+Shift+E | Open the session of the tab once more, side by side |
+| Ctrl+Alt+Shift+D | Open the session of the tab once more, one above the other |
 
 ## Changing the shortcuts
 
@@ -39,8 +41,8 @@ shortcut and its keys as GTK writes them, or `""` for none.
 
 The names are `new-tab`, `close-tab`, `copy`, `paste`, `find`, `next-tab`,
 `previous-tab`, `quick-connect`, `other-pane`, `focus-tabs`,
-`toggle-sidebar`, `reload-sessions`, `split-horizontal` and
-`split-vertical`. Keys without Shift are taken before the program in a tab
+`toggle-sidebar`, `reload-sessions`, `split-horizontal`, `split-vertical`,
+`split-same-horizontal` and `split-same-vertical`. Keys without Shift are taken before the program in a tab
 sees them: with `new-tab = "<Ctrl>t"`, Ctrl+T no longer reaches bash or a
 Windows server. A name or keys that cannot be used are reported below the
 session tree, and that shortcut keeps its keys. "Keyboard Shortcuts" in

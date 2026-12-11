@@ -10,6 +10,12 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- "Same session side by side" and "Same session one above the other" in
+  "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
+  once more in the second pane of the split view: SSH, telnet and local
+  terminals; SSH over the shared connection (GitHub issue 42).
+
 ### Fixed
 - An RDP session that the user logs off or disconnects on the server ends
   regularly: with "Close Tabs When Their Session Ends" its tab closes, else

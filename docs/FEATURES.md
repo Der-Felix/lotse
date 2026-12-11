@@ -48,7 +48,7 @@ Four classes for Lotse:
 
 | Feature | MobaXterm | Lotse |
 |---|---|---|
-| Tabs, split view | yes (2 or 4 panes) | **There**: two tabs side by side or above each other |
+| Tabs, split view | yes (2 or 4 panes) | **There**: two tabs side by side or above each other, also the session of a tab once more beside it |
 | MultiExec (type into several terminals) | yes | **There**: only into the terminals chosen, marked, never stored |
 | Search in the output | yes | **There** |
 | Recording of a session to a file | yes (logs) | **There**: per tab, or every tab of a session into its folder (since 1.1) |

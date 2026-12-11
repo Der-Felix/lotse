@@ -221,6 +221,20 @@ struct Session {
     load: RefCell<LoadState>,
     /// RDP and VNC: the way through an SSH gateway.
     gateway: Option<Rc<gateway_link::Link>>,
+    /// How the session of the tab is opened once more, beside it (GitHub
+    /// issue 42). `None` for kinds that are not opened twice.
+    again: RefCell<Option<Again>>,
+}
+
+/// What "Split With Same Session" opens: the session of a tab once more.
+#[derive(Clone, Debug)]
+enum Again {
+    /// SSH, as it was opened: over the shared connection where there is one.
+    Ssh(Target),
+    /// Telnet.
+    Plain(Plain),
+    /// A local terminal: its command again.
+    Local(Command),
 }
 
 impl Session {
@@ -339,6 +353,9 @@ pub struct MainWindow {
     tunnel_button: gtk::Button,
     /// The orientation that the Split button turns on.
     split_orientation: Cell<gtk::Orientation>,
+    /// "Split With Same Session": the next tab of this kind goes into the
+    /// second pane, beside this tab (GitHub issue 42).
+    split_next: RefCell<Option<(gtk::Orientation, adw::TabPage, Kind)>>,
     quick_entry: gtk::Entry,
     /// The row of the quick-connect field, which can be hidden.
     quick_bar: gtk::Box,
@@ -594,6 +611,7 @@ impl MainWindow {
             tunnel_button: toolbar.tunnel.clone(),
             toolbar,
             split_orientation: Cell::new(gtk::Orientation::Horizontal),
+            split_next: RefCell::default(),
             quick_entry,
             quick_bar: quick.clone(),
             suggestions,
@@ -1007,6 +1025,18 @@ impl MainWindow {
             }
         });
         self.window.add_action(&split);
+        let same = gio::SimpleAction::new("split-same", Some(glib::VariantTy::STRING));
+        let this = Rc::downgrade(self);
+        same.connect_activate(move |_, value| {
+            let orientation = match value.and_then(|v| v.str()) {
+                Some("vertical") => gtk::Orientation::Vertical,
+                _ => gtk::Orientation::Horizontal,
+            };
+            if let Some(this) = this.upgrade() {
+                this.split_same(orientation);
+            }
+        });
+        self.window.add_action(&same);
         self.add_action("other-pane", |this| this.focus_other_pane());
         // The toggle buttons of the toolbar show what is, not what was
         // clicked: their state is set where the split view and MultiExec
@@ -1545,6 +1575,53 @@ impl MainWindow {
             }
         }
         self.split_changed();
+    }
+
+    /// Opens the session of the tab that the user works in once more, in the
+    /// second pane beside it (GitHub issue 42). SSH goes over the shared
+    /// connection where there is one, so without a new login.
+    fn split_same(self: &Rc<Self>, orientation: gtk::Orientation) {
+        let Some(page) = self.active_page() else {
+            self.show_message(&gettext("There is no tab to open a second time."));
+            return;
+        };
+        let session = self.open.borrow().iter().find(|s| s.page == page).cloned();
+        let again = session.and_then(|s| s.again.borrow().clone().map(|a| (a, s.kind)));
+        let Some((again, kind)) = again else {
+            self.show_message(&gettext(
+                "Only SSH, telnet and local terminals can be opened a second time beside themselves.",
+            ));
+            return;
+        };
+        // A split ends the tiles of MultiExec, which goes on in tabs.
+        if self.split.is_tiled() {
+            self.set_tiles(false);
+        }
+        self.split_next.replace(Some((orientation, page, kind)));
+        match again {
+            Again::Ssh(target) => self.open_ssh(&target),
+            Again::Plain(session) => self.open_plain(&session),
+            Again::Local(command) => self.open_terminal(&command, None),
+        }
+    }
+
+    /// A new tab that "Split With Same Session" waits for: into the second
+    /// pane beside the tab it came from, which stays selected. Returns
+    /// whether it went there.
+    fn place_beside(&self, page: &adw::TabPage, kind: Kind) -> bool {
+        let next = self.split_next.borrow_mut().take();
+        let Some((orientation, from, wanted)) = next else {
+            return false;
+        };
+        let there = (0..self.tabs.n_pages()).any(|i| self.tabs.nth_page(i) == from);
+        if wanted != kind || !there {
+            return false;
+        }
+        self.tabs.set_selected_page(&from);
+        self.split.show(page, orientation);
+        self.split.set_active(true);
+        self.split_changed();
+        true
     }
 
     /// The selected tab changed. It is never in both panes: if it was in the
@@ -3236,7 +3313,12 @@ impl MainWindow {
             argv,
             title,
         };
-        self.open_tab(&command, key, None, sidebar::tab_kind(session));
+        let (opened, start) = self.open_tab_later(&command, key, None, sidebar::tab_kind(session));
+        // A serial line has one user at a time.
+        if matches!(session.link, Link::Telnet { .. }) {
+            opened.again.replace(Some(Again::Plain(session.clone())));
+        }
+        start();
     }
 
     /// A tab with the files of an FTP or FTPS server. It asks what it needs
@@ -3281,6 +3363,7 @@ impl MainWindow {
             notice: RefCell::default(),
             load: RefCell::default(),
             gateway: None,
+            again: RefCell::default(),
         });
         self.open.borrow_mut().push(session.clone());
         let (weak, window) = (Rc::downgrade(&session), self.window.downgrade());
@@ -3366,6 +3449,9 @@ impl MainWindow {
                 }
             }
             let (session, start) = this.open_tab_later(&command, alias, Some(id), kind);
+            if kind == Kind::Ssh {
+                session.again.replace(Some(Again::Ssh(target.clone())));
+            }
             // No dot before the connection has answered.
             this.set_connected(id, shared.as_ref().map(|_| false));
             drop(this);
@@ -3718,6 +3804,7 @@ impl MainWindow {
             notice: RefCell::default(),
             load: RefCell::default(),
             gateway: None,
+            again: RefCell::new((kind == Kind::Local).then(|| Again::Local(command.clone()))),
         });
         *own.borrow_mut() = Rc::downgrade(&session);
         if let Some(browser) = browser {
@@ -3834,7 +3921,9 @@ impl MainWindow {
                 }
             }
         )));
-        self.tabs.set_selected_page(&page);
+        if !self.place_beside(&page, kind) {
+            self.tabs.set_selected_page(&page);
+        }
         self.update_status();
         term.grab_focus();
         let (tabs, owner) = (self.tabs.downgrade(), Rc::downgrade(&session));
@@ -3929,6 +4018,7 @@ impl MainWindow {
             notice: RefCell::default(),
             load: RefCell::default(),
             gateway: gateway.clone(),
+            again: RefCell::default(),
         });
         self.open.borrow_mut().push(session.clone());
         let this = Rc::downgrade(self);
@@ -4922,6 +5012,83 @@ mod tests {
     fn shown(page: &adw::TabPage) -> gtk::Widget {
         let frame = page.child().downcast::<adw::Bin>().expect("frame");
         frame.child().expect("content")
+    }
+
+    /// "Split With Same Session" (GitHub issue 42): the session of the tab
+    /// that is worked in opens once more, in the second pane beside it.
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the worker binary"]
+    fn the_same_session_opens_beside_itself() {
+        let window = rdp_window();
+        settle(300);
+        let activate = |value: &str| {
+            let value = value.to_variant();
+            WidgetExt::activate_action(&window.window, "win.split-same", Some(&value))
+                .expect("action");
+        };
+        let command = Command {
+            env: Vec::new(),
+            argv: ["sh", "-c", "printf 'ready %s\\n' \"$$\"; read -r line"]
+                .map(str::to_owned)
+                .to_vec(),
+            title: "probe".into(),
+        };
+        window.open_terminal(&command, None);
+        let one = window.tabs.selected_page().expect("page");
+        let text = |page: &adw::TabPage| {
+            window
+                .split
+                .content(page)
+                .map(|content| platform::text(&content))
+                .unwrap_or_default()
+        };
+        wait_until("one", || text(&one).contains("ready"));
+        let count = window.tabs.n_pages();
+
+        // A local terminal: its command again, below it; the tab stays
+        // selected and the keyboard goes to the new one.
+        activate("vertical");
+        assert_eq!(window.tabs.n_pages(), count + 1);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
+        let two = window.split.page().expect("second pane");
+        assert_ne!(two, one);
+        assert_eq!(two.title(), "probe (2)");
+        assert_eq!(window.split.orientation(), Some(gtk::Orientation::Vertical));
+        assert!(window.split.is_active());
+        assert_eq!(window.active_page().as_ref(), Some(&two));
+        wait_until("two", || text(&two).contains("ready"));
+        // Its own process.
+        assert_ne!(text(&one).trim(), text(&two).trim());
+
+        // From the second pane: that tab once more, beside it.
+        activate("horizontal");
+        assert_eq!(window.tabs.n_pages(), count + 2);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&two));
+        let three = window.split.page().expect("second pane");
+        assert!(three != one && three != two);
+        assert_eq!(
+            window.split.orientation(),
+            Some(gtk::Orientation::Horizontal)
+        );
+
+        // An RDP tab is not opened twice: a message, no tab.
+        let value = "none".to_variant();
+        WidgetExt::activate_action(&window.window, "win.split", Some(&value)).expect("action");
+        let _rdp = window.open_rdp_test();
+        settle(100);
+        let pages = window.tabs.n_pages();
+        window.messages.borrow_mut().clear();
+        activate("horizontal");
+        settle(100);
+        assert_eq!(window.tabs.n_pages(), pages);
+        assert_eq!(window.split.page(), None);
+        let said = window.messages.borrow().clone();
+        assert!(
+            said.iter()
+                .any(|m| m.starts_with("Only SSH, telnet and local")),
+            "{said:?}"
+        );
     }
 
     /// Run with: scripts/ui-test.sh
@@ -7022,6 +7189,57 @@ mod tests {
                 WidgetExt::activate_action(&window.window, "win.server-load", None)
                     .expect("action");
                 assert!(shown().is_empty());
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. GitHub issue 42: the same SSH session
+    /// beside itself goes over the shared connection, without a new login.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_the_same_session_opens_beside_itself() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let one = open_shared(&window, "shell").await;
+                let count = window.tabs.n_pages();
+                let value = "horizontal".to_variant();
+                WidgetExt::activate_action(&window.window, "win.split-same", Some(&value))
+                    .expect("action");
+                until("second tab", || window.tabs.n_pages() > count).await;
+                let two = window.split.page().expect("second pane");
+                assert_ne!(two, one);
+                assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
+                let content = window.split.content(&two).expect("content");
+                until("login", || {
+                    platform::select_text(&content).contains("ready")
+                })
+                .await;
+                until("up", || {
+                    window
+                        .open
+                        .borrow()
+                        .iter()
+                        .any(|s| s.page == two && s.connected.get() == Some(true))
+                })
+                .await;
+                // The same session: SSH, the same alias.
+                let of = |page: &adw::TabPage| {
+                    let open = window.open.borrow();
+                    let session = open.iter().find(|s| s.page == *page).expect("session");
+                    (session.kind, session.alias.clone())
+                };
+                assert_eq!(of(&one), (Kind::Ssh, Some("shell".to_owned())));
+                assert_eq!(of(&two), of(&one));
+                // Over the shared connection: still one login.
+                let dir = std::env::var("LOTSE_TEST_SSHD").expect("server");
+                let log = std::fs::read_to_string(dir + "/log").expect("log");
+                assert_eq!(log.matches("Accepted ").count(), 1, "{log}");
                 flag.set(true);
                 window.window.close();
             });
