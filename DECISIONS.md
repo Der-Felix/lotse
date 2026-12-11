@@ -5801,3 +5801,11 @@ of one number.
     shows it as well.
     - Test: `filter_reads_the_comment_of_every_kind` (SSH, RDP, telnet);
       without the change the RDP session is missing.
+
+395. **Enter in the filter opens the one session found.** GitHub issue 41.
+    If the filter shows exactly one session, also shown twice (Favorites
+    and a folder), Enter in the filter opens it as a double click would.
+    With several, none, or an empty filter nothing happens. What was typed
+    last is taken first, before the delay of the search entry.
+    - Test: `tree_shows_sections_and_opens_hosts` ("desk pc" shown twice,
+      "db" one Host line with two names, "1" several, no match, empty).

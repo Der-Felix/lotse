@@ -417,7 +417,9 @@ impl SessionList {
             }
         ));
         this.0.list.set_factory(Some(&factory));
+        let on_open: Rc<dyn Fn(&Host)> = Rc::new(on_open);
         let activated = weak.clone();
+        let open = on_open.clone();
         this.0.list.connect_activate(move |list, position| {
             let Some(model) = list.model() else { return };
             let Some(row) = model.item(position).and_downcast::<gtk::TreeListRow>() else {
@@ -435,11 +437,29 @@ impl SessionList {
                 }
             }
             match row_of(&row) {
-                Some(Row::Node(Node::Host(host))) => on_open(&host),
+                Some(Row::Node(Node::Host(host))) => open(&host),
                 Some(Row::Node(Node::Folder { .. })) => row.set_expanded(!row.is_expanded()),
                 _ => {}
             }
         });
+        // Enter in the filter opens the one session it found, shown once
+        // or more (GitHub issue 41).
+        filter.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |entry| {
+                let Some(inner) = weak.upgrade() else { return };
+                // What was typed last may not have been taken yet.
+                if *inner.filter.borrow() != entry.text().as_str() {
+                    inner.remember_collapsed();
+                    *inner.filter.borrow_mut() = entry.text().to_string();
+                    inner.refresh();
+                }
+                if let Some(host) = inner.only_host() {
+                    on_open(&host);
+                }
+            }
+        ));
         filter.connect_search_changed(glib::clone!(
             #[strong]
             weak,
@@ -924,6 +944,30 @@ impl Inner {
             }
         }
         inside
+    }
+
+    /// The one session that the filter shows, if it shows exactly one,
+    /// maybe in several places (Favorites and a folder).
+    fn only_host(&self) -> Option<Host> {
+        let shown = self.stack.visible_child_name().as_deref() == Some("list");
+        if !shown || self.filter.borrow().trim().is_empty() {
+            return None;
+        }
+        let model = self.list.model()?;
+        let mut found: Option<Host> = None;
+        for position in 0..model.n_items() {
+            let Some(row) = model.item(position).and_downcast::<gtk::TreeListRow>() else {
+                continue;
+            };
+            if let Some(Row::Node(Node::Host(host))) = row_of(&row) {
+                match &found {
+                    Some(one) if one.key() != host.key() => return None,
+                    Some(_) => {}
+                    None => found = Some(host),
+                }
+            }
+        }
+        found
     }
 
     /// F2. One folder: "Rename Folder…"; one session: "Edit…", whose
@@ -2413,6 +2457,22 @@ mod tests {
             list.texts()[11..],
             ["[SSH configuration]", "web1", "quoted", "eq"]
         );
+
+        // Enter in the filter opens the one session found, also where it is
+        // shown twice; with several or none nothing (GitHub issue 41).
+        let filter = list.0.filter_entry.clone();
+        for (text, expected) in [
+            ("desk pc", vec!["rdp:desk"]),
+            ("db", vec!["db1"]),
+            ("1", vec![]),
+            ("nothing like it", vec![]),
+            ("", vec![]),
+        ] {
+            opened.borrow_mut().clear();
+            filter.set_text(text);
+            filter.emit_by_name::<()>("activate", &[]);
+            assert_eq!(*opened.borrow(), expected, "{text}");
+        }
 
         // Empty state, with its button only while the switch is off; the
         // first steps always.

@@ -24,6 +24,8 @@ published; none of them was uploaded.
   options (GitHub issue 39).
 - The filter of the session tree finds RDP sessions by their comment too
   (GitHub issue 40).
+- Enter in the filter opens the session it found, if it found exactly one
+  (GitHub issue 41).
 
 ## [1.7.0] - 2026-12-10
 
