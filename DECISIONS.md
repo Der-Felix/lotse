@@ -5757,3 +5757,21 @@ of one number.
       comparison of the whole tree and its folders; the frame is enough.
     - Test: the headings test records the place after each paint while the
       list is shown again; without the change it records `[0, 72, 72]`.
+
+392. **Installed pages open past the portal.** GitHub issue 38: under GNOME
+    the "?" of a dialog always showed "The Documentation Could Not Be
+    Opened" with the address of the installed page.
+    - `gtk::UriLauncher` asks the OpenURI portal of the desktop when there
+      is one (GTK 4.18, `gdk_display_should_use_portal`). Its OpenURI
+      refuses every file:// address: xdg-desktop-portal finds no content
+      type for the scheme "file" and answers "other". Its way for files
+      (OpenFile, by a file descriptor) knows no heading.
+    - An address of the installed pages now goes to
+      `gio::AppInfo::launch_default_for_uri` with the launch context of the
+      display, which is what GTK itself does without the portal; the
+      heading stays. Addresses of the website still go through
+      `gtk::UriLauncher`. On Windows this is the way GTK took already.
+    - Test: `installed_pages_open_at_their_heading` (a program for
+      text/html in the test HOME gets the address with its heading).
+    - Not tested: a real GNOME session with the portal; the refusal was
+      read in the sources of GTK 4.18.6 and xdg-desktop-portal 1.20.3.

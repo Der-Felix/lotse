@@ -91,6 +91,14 @@ pub fn open(parent: Option<gtk::Window>, topic: Topic) {
 
 #[cfg(not(test))]
 fn launch(parent: Option<gtk::Window>, uri: String) {
+    if uri.starts_with("file:") {
+        glib::spawn_future_local(async move {
+            if launch_page(parent.as_ref(), &uri).await.is_err() {
+                not_opened(parent.as_ref(), &uri);
+            }
+        });
+        return;
+    }
     let launcher = gtk::UriLauncher::new(&uri);
     let window = parent.clone();
     launcher.launch(parent.as_ref(), gio::Cancellable::NONE, move |result| {
@@ -101,6 +109,21 @@ fn launch(parent: Option<gtk::Window>, uri: String) {
             Ok(()) => {}
         }
     });
+}
+
+/// An installed page, at its heading, in the program for web pages. Under
+/// GNOME `gtk::UriLauncher` asks the portal of the desktop, which opens no
+/// file:// address at all (GitHub issue 38), and its way for files knows no
+/// heading: the program is started as GTK does without the portal.
+#[cfg_attr(test, allow(dead_code))]
+async fn launch_page(parent: Option<&gtk::Window>, uri: &str) -> Result<(), glib::Error> {
+    let display = match parent {
+        Some(window) => WidgetExt::display(window),
+        None => gtk::gdk::Display::default()
+            .ok_or_else(|| glib::Error::new(gio::IOErrorEnum::NotConnected, "no display"))?,
+    };
+    let context = display.app_launch_context();
+    gio::AppInfo::launch_default_for_uri_future(uri, Some(&context)).await
 }
 
 /// In the tests no browser is started; the address is kept.
@@ -248,6 +271,50 @@ pub mod tests {
     /// The addresses opened so far, which are forgotten.
     pub fn opened() -> Vec<String> {
         OPENED.with_borrow_mut(std::mem::take)
+    }
+
+    /// An installed page goes to the program for web pages with its
+    /// heading, past the portal that refuses file:// addresses (GitHub
+    /// issue 38). The program here writes down what it got.
+    /// Run with: scripts/ui-test.sh
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "needs a display"]
+    fn installed_pages_open_at_their_heading() {
+        use std::os::unix::fs::PermissionsExt;
+        gtk::init().expect("display");
+        let home = glib::home_dir();
+        let seen = home.join("browser-got.txt");
+        let program = home.join("browser.sh");
+        let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", seen.display());
+        std::fs::write(&program, script).expect("write");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let apps = glib::user_data_dir().join("applications");
+        std::fs::create_dir_all(&apps).expect("dir");
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Pages\nExec={} %u\nMimeType=text/html;\n",
+            program.display()
+        );
+        std::fs::write(apps.join("lotse-test-pages.desktop"), entry).expect("write");
+        let config = glib::user_config_dir();
+        std::fs::create_dir_all(&config).expect("dir");
+        let list = "[Default Applications]\ntext/html=lotse-test-pages.desktop\n";
+        std::fs::write(config.join("mimeapps.list"), list).expect("write");
+        let pages = home.join("installed-pages");
+        std::fs::create_dir_all(&pages).expect("dir");
+        let file = format!("{}.html", SESSION.page);
+        std::fs::write(pages.join(file), "<html></html>\n").expect("write");
+
+        let uri = address(SESSION, Some(&pages));
+        assert!(uri.starts_with("file://") && uri.ends_with("#the-new-session-dialog"));
+        let launched = glib::MainContext::default().block_on(launch_page(None, &uri));
+        assert!(launched.is_ok(), "{launched:?}");
+        let started = std::time::Instant::now();
+        while !seen.exists() && started.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let got = std::fs::read_to_string(&seen).expect("the program got nothing");
+        assert_eq!(got.trim_end(), uri);
     }
 
     /// The id that Python-Markdown's extension "toc" gives a heading

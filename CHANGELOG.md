@@ -16,6 +16,9 @@ published; none of them was uploaded.
   it says that the connection has ended (GitHub issue 29).
 - After saving a session the session tree no longer flashes at the top
   before it is back where it was scrolled to (GitHub issue 31).
+- The "?" of a dialog and Help, Documentation open the pages installed with
+  Lotse also under GNOME, whose desktop portal refuses file addresses
+  (GitHub issue 38).
 
 ## [1.7.0] - 2026-12-10
 
