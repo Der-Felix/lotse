@@ -19,8 +19,8 @@ use crate::store::NewSession;
 
 /// What the window does for the menu.
 pub struct Hooks {
-    /// Opens the dialog for a session that exists.
-    pub edit: Box<dyn Fn(Target, NewSession)>,
+    /// Opens the dialog for a session that exists; on its name for F2.
+    pub edit: Box<dyn Fn(Target, NewSession, bool)>,
     /// Opens the dialog for a host of ~/.ssh/config.
     pub edit_config: Box<dyn Fn(Found)>,
     /// The setting edit_ssh_config.
@@ -356,6 +356,7 @@ pub fn run(
     hooks: &Rc<Hooks>,
 ) -> Option<adw::AlertDialog> {
     let hooks = hooks.clone();
+    let on_name = matches!(request, Request::Rename(_));
     match request {
         // The window does these itself.
         Request::OpenAll(_)
@@ -430,14 +431,14 @@ pub fn run(
             }
             Some(ask_ways(parent, hosts, &others, hooks))
         }
-        Request::Edit(host) => {
+        Request::Edit(host) | Request::Rename(host) => {
             let target = target_of(&host);
             glib::spawn_future_local(async move {
                 let (home, config) = (paths().home(), paths().config());
                 let wanted = target.clone();
                 let read = gio::spawn_blocking(move || manage::read(&home, &config, &wanted));
                 match read.await {
-                    Ok(Ok(session)) => (hooks.edit)(target, session),
+                    Ok(Ok(session)) => (hooks.edit)(target, session, on_name),
                     Ok(Err(text)) => (hooks.done)(Err(text)),
                     Err(_) => (hooks.done)(Err(gettext("The session could not be read."))),
                 }

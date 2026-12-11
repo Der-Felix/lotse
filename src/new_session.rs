@@ -373,10 +373,19 @@ impl NewSessionDialog {
             tile.set_sensitive(false);
         }
         this.secure.set_sensitive(false);
-        // On the name, all of it selected: F2 in the tree comes here to
-        // rename (GitHub issue 36).
-        this.dialog.set_focus(Some(&this.name));
+        // On the name where its tab is in front: a field of a tab that is
+        // not shown would keep the keys, Escape among them (GitHub issue 39).
+        if this.pages.visible_child_name().as_deref() == Some(BOOKMARK) {
+            this.dialog.set_focus(Some(&this.name));
+        }
         this
+    }
+
+    /// F2 in the tree: the tab of the name in front and the keyboard on the
+    /// name, all of it selected (GitHub issues 36 and 39).
+    pub fn start_on_name(&self) {
+        self.pages.set_visible_child_name(BOOKMARK);
+        self.dialog.set_focus(Some(&self.name));
     }
 
     /// The dialog for a host of ~/.ssh/config: what can be shown can be
@@ -2405,12 +2414,22 @@ impl NewSessionDialog {
         (tab.is_visible(), front)
     }
 
-    /// Whether the keyboard is in the field of the name.
+    /// Whether the keyboard is in the field of the name, and it is shown.
     pub fn focus_on_name(&self) -> bool {
         let name: &gtk::Widget = self.name.upcast_ref();
-        self.dialog
-            .focus()
-            .is_some_and(|focus| focus == *name || focus.is_ancestor(name))
+        name.is_mapped()
+            && self
+                .dialog
+                .focus()
+                .is_some_and(|focus| focus == *name || focus.is_ancestor(name))
+    }
+
+    /// Whether the keyboard is in a field that is not shown, e.g. on a tab
+    /// that is not in front: it would keep Escape (GitHub issue 39).
+    pub fn focus_hidden(&self) -> bool {
+        let root = self.dialog.root().and_then(|root| root.focus());
+        root.or_else(|| self.dialog.focus())
+            .is_some_and(|focus| !focus.is_mapped())
     }
 
     pub fn kind_can_change(&self) -> bool {

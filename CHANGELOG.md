@@ -19,6 +19,9 @@ published; none of them was uploaded.
 - The "?" of a dialog and Help, Documentation open the pages installed with
   Lotse also under GNOME, whose desktop portal refuses file addresses
   (GitHub issue 38).
+- F2 on an SSH session opens its dialog on the Bookmark tab with the name
+  selected, and Escape closes it, also when the session has network
+  options (GitHub issue 39).
 
 ## [1.7.0] - 2026-12-10
 

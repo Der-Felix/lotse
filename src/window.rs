@@ -3087,7 +3087,7 @@ impl MainWindow {
             other => other,
         };
         let weak = Rc::downgrade(self);
-        let edit = move |target, session: NewSession| {
+        let edit = move |target, session: NewSession, on_name: bool| {
             let Some(this) = weak.upgrade() else { return };
             let weak = Rc::downgrade(&this);
             let dialog = NewSessionDialog::edit(target, &session, move |_| {
@@ -3095,6 +3095,9 @@ impl MainWindow {
                     this.tree_changed();
                 }
             });
+            if on_name {
+                dialog.start_on_name();
+            }
             // Not itself: a way through itself goes nowhere.
             let mut aliases = this.session_aliases();
             aliases.retain(|alias| *alias != session.name);
@@ -11777,8 +11780,27 @@ mod tests {
         });
         let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
         assert!(!dialog.kind_can_change());
-        // It starts on the name, for F2 in the tree (GitHub issue 36).
+        // From the menu it starts on its first tab with something set, not
+        // the name's; the keyboard is in no field of a tab that is not
+        // shown, where it would keep Escape (GitHub issue 39).
+        settle(300);
+        assert_ne!(dialog.tabs_shown().2, "bookmark");
+        assert!(!dialog.focus_hidden());
+        dialog.close();
+        wait_until("closed", || window.window.visible_dialog().is_none());
+        // F2 starts on the name, on its tab (GitHub issues 36 and 39).
+        window.sessions.select("fresh");
+        assert!(window.sessions.press_key(gtk::gdk::Key::F2));
+        let first = dialog;
+        wait_until("dialog", || {
+            let dialog = window.session_dialog.borrow().upgrade();
+            dialog.is_some_and(|dialog| !Rc::ptr_eq(&dialog, &first))
+        });
+        drop(first);
+        let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
         wait_until("on the name", || dialog.focus_on_name());
+        assert_eq!(dialog.tabs_shown().2, "bookmark");
+        assert!(!dialog.focus_hidden());
         let shown = dialog.shown();
         assert_eq!(
             (shown.name.as_str(), shown.host.as_str()),

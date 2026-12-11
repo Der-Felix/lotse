@@ -5775,3 +5775,21 @@ of one number.
       text/html in the test HOME gets the address with its heading).
     - Not tested: a real GNOME session with the portal; the refusal was
       read in the sources of GTK 4.18.6 and xdg-desktop-portal 1.20.3.
+
+393. **F2 opens the dialog on the name, Escape closes it.** GitHub issue 39:
+    F2 on an SSH session with network options showed the Network tab, and
+    Escape did not close the dialog.
+    - The dialog of a session that exists starts on its first tab with
+      something set (Advanced, Network, Terminal), else Bookmark. Since
+      decision 385 (issue 36) the keyboard was put on the name, which is on
+      the Bookmark tab: on another tab in front it was in a field that is
+      not shown, and the keys, Escape among them, went nowhere. Checked
+      with real keys under Xvfb (xdotool, only as a probe).
+    - F2 is now its own request (`Request::Rename`): the dialog shows the
+      Bookmark tab and the keyboard on the name, all of it selected.
+      "Edit…" from the menu keeps its first tab with something set and
+      puts the keyboard on the name only where it is shown.
+    - Test: `session_tree_menu_manages_sessions_and_folders` (from the menu
+      no focus in a hidden field; F2 on the Bookmark tab with the name
+      shown and focused); without the change it fails. The sidebar test
+      now expects `Request::Rename` for F2.

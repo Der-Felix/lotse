@@ -51,6 +51,8 @@ pub struct Inside {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Edit(Host),
+    /// F2 on a session of Lotse: its dialog, on the name (GitHub issue 39).
+    Rename(Host),
     Duplicate(Host),
     /// With the folder that the row is in, as "A/B".
     Move(Host, String),
@@ -219,6 +221,8 @@ struct Inner {
     menu: gtk::PopoverMenu,
     actions: gio::SimpleActionGroup,
     clicked: RefCell<Clicked>,
+    /// While F2 hands "edit" on: the dialog starts on the name.
+    renaming: Cell<bool>,
     on_request: RefCell<Option<RequestHandler>>,
 }
 
@@ -351,6 +355,7 @@ impl SessionList {
             menu: gtk::PopoverMenu::builder().has_arrow(false).build(),
             actions: gio::SimpleActionGroup::new(),
             clicked: RefCell::new(Clicked::Nothing),
+            renaming: Cell::new(false),
             on_request: RefCell::default(),
         }));
         this.0.setup_menu();
@@ -921,10 +926,8 @@ impl Inner {
         inside
     }
 
-    /// The key Delete: asks to delete what is selected, as its menu would.
-    /// Returns whether there was something to delete.
-    /// One folder: "Rename Folder…"; one session: "Edit…", whose dialog
-    /// starts on the name. Nothing for more than one.
+    /// F2. One folder: "Rename Folder…"; one session: "Edit…", whose
+    /// dialog starts on the name. Nothing for more than one.
     fn rename_selected(&self) -> bool {
         let hosts = self.selected_hosts();
         let folders = self.selected_folders();
@@ -937,10 +940,14 @@ impl Inner {
         if !self.actions.is_action_enabled(action) {
             return false;
         }
+        self.renaming.set(true);
         self.request(action);
+        self.renaming.set(false);
         true
     }
 
+    /// The key Delete: asks to delete what is selected, as its menu would.
+    /// Returns whether there was something to delete.
     fn delete_selected(&self) -> bool {
         let hosts = self.selected_hosts();
         let folders = self.selected_folders();
@@ -1086,6 +1093,7 @@ impl Inner {
                     Request::DeleteConfig(ssh.alias)
                 }
             }
+            ("edit", Clicked::Host(host, _)) if self.renaming.get() => Request::Rename(*host),
             ("edit", Clicked::Host(host, _)) => Request::Edit(*host),
             ("duplicate", Clicked::Host(host, _)) => Request::Duplicate(*host),
             ("move", Clicked::Host(host, folder)) => {
@@ -2331,7 +2339,7 @@ mod tests {
         match &requests.borrow()[..] {
             [
                 Request::RenameFolder(folder),
-                Request::Edit(one),
+                Request::Rename(one),
                 Request::EditConfig(alias),
             ] => {
                 assert_eq!(folder, &path("Office"));
