@@ -6,7 +6,7 @@ use adw::prelude::*;
 use crate::i18n::gettext;
 
 /// The versions that have news, newest first.
-pub const VERSIONS: &[&str] = &["1.8.0", "1.7.0"];
+pub const VERSIONS: &[&str] = &["1.8.1", "1.8.0", "1.7.0"];
 
 /// Where all changes are listed.
 const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md";
@@ -15,6 +15,9 @@ const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md
 /// notes of the metainfo, so they share their translation.
 pub fn items(version: &str) -> Vec<String> {
     match version {
+        "1.8.1" => vec![gettext(
+            "A split is one tab with up to four panes, each with its name, Move to Own Tab and Close",
+        )],
         "1.8.0" => {
             let mut items = vec![
                 gettext("Ctrl+C and Ctrl+V in the session tree copy sessions"),

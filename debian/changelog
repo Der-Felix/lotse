@@ -1,3 +1,12 @@
+lotse (1.8.1-1) trixie; urgency=medium
+
+  * New upstream version 1.8.1.
+    - Split view: a split is one tab with up to four panes; the tabs in
+      its panes leave the strip, each pane can go back to its own tab or
+      close, and the tab closes with all its panes.
+
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Mon, 14 Dec 2026 16:34:42 +0100
+
 lotse (1.8.0-1) trixie; urgency=medium
 
   * New upstream version 1.8.0 (1.7.1 was never released).

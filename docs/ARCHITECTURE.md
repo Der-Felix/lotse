@@ -2,7 +2,7 @@
 
 # Architecture
 
-State: 2026-12-14, version 1.8.0. This describes what is in the tree on
+State: 2026-12-14, version 1.8.1. This describes what is in the tree on
 Linux; the Windows port (a preview, decisions 317 to 342) is in
 docs/PORTING.md and docs/PACKAGING.md, as is macOS. Decisions and
 their reasons are in DECISIONS.md, cited here as "decision N". What was tested
@@ -138,7 +138,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `rail.rs` | Rail of vertical tabs (Sessions, Tools, Sftp) with the double arrow, a widget that turns its child by a quarter, the list of the tab Tools. |
 | `suggest.rs` | Suggestions below the quick connect entry. |
 | `tabstrip.rs` | Own tab strip on top of `AdwTabView`; keyboard and drag reordering. |
-| `split.rs` | Split view: a second pane in a `GtkPaned` that borrows the content of a tab. |
+| `split.rs` | Split view: a tab with up to four panes in nested `GtkPaned`s, which borrow the contents of tabs hidden from the strip. |
 | `terminal.rs` | Trait `Terminal`: what the program needs from a terminal widget. |
 | `theme.rs` | Stylesheet (`data/style.css`), color scheme, terminal colors. |
 | `i18n.rs` | gettext through glib; binds the domain through the platform layer. |

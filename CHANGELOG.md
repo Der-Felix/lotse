@@ -10,6 +10,8 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-14
+
 ### Changed
 - A split is one tab with up to four panes (GitHub issue 42): the tabs in
   its panes leave the strip, the tab shows the name of the pane worked in

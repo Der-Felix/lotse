@@ -16,7 +16,7 @@ the tab that is worked in:
   terminal, RDP, VNC, telnet, serial, and SFTP or FTP tabs, which show their
   files in the tab). An SSH tab that is not connected yet has no tab Sftp
   until its connection stands.
-- In a split view the sidebar follows the half that is worked in.
+- In a split tab the sidebar follows the pane that is worked in.
 - If you choose "Sessions" or "Tools" by hand, this tab keeps away from its
   files (showing the one of the two chosen last). Choosing "Sftp" by hand
   lets it follow again.

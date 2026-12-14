@@ -55,6 +55,13 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.8.1" date="2026-12-14">
+      <description>
+        <ul>
+          <li>A split is one tab with up to four panes, each with its name, Move to Own Tab and Close</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.8.0" date="2026-12-14">
       <description>
         <ul>
