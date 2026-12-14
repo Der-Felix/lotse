@@ -598,7 +598,10 @@ pub mod tests {
         let tip = view.to_server.tooltip_text().unwrap_or_default();
         assert!(tip.contains("through this computer"), "{tip}");
         view.press_to_server();
-        wait("copied right", || second.join("a.txt").exists());
+        // Whole, not only begun.
+        wait("copied right", || {
+            std::fs::read(second.join("a.txt")).is_ok_and(|b| b == b"of the first")
+        });
         assert_eq!(
             std::fs::read(second.join("a.txt")).expect("read"),
             b"of the first"
@@ -608,7 +611,10 @@ pub mod tests {
         });
         remote.select(&["b.txt"]);
         view.press_to_local();
-        wait("copied left", || first.join("b.txt").exists());
+        // Whole, not only begun.
+        wait("copied left", || {
+            std::fs::read(first.join("b.txt")).is_ok_and(|b| b == b"of the second")
+        });
         assert_eq!(
             std::fs::read(first.join("b.txt")).expect("read"),
             b"of the second"
