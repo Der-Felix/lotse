@@ -8,14 +8,15 @@ in the "Tools" menu ("MultiExec: Send Input to Several Terminals…").
 
 ## Turning it on
 
-The button asks which terminal tabs take part; at least two. Running SSH,
+The button asks which terminal tabs take part; at least two. "All open
+terminals" at the top ticks all of them at once, or none. Running SSH,
 telnet, serial and local terminals can take part; RDP, VNC, SFTP and FTP
 tabs and terminals whose session has ended cannot. The "?" at the top
 right of the dialog opens this page. From then on, what you type or paste
 in one of them goes to all of them, at once. While it is on,
 
 - a band above the tabs says so, with the number and the names of the
-  terminals, and has the buttons "All at Once" and "Stop MultiExec";
+  terminals, and has the buttons "Only Here" and "Stop MultiExec";
 - every terminal that takes part has a thin orange line around it, and its
   tab an orange edge at the top;
 - the MultiExec button of the toolbar stays pressed.
@@ -28,9 +29,15 @@ of the selected tab; a click in another tile moves it there. Their tabs
 stay in the strip: choosing another tab shows that one alone, choosing one
 of them shows the tiles again.
 
-"All at Once" in the band, pressed at first, goes back to one tab at a
-time and back to the tiles. Splitting the view also ends the tiles;
-MultiExec itself goes on in either case.
+Splitting the view ends the tiles, and MultiExec goes on in the tabs; when
+the split ends, the tiles are back.
+
+## Only here, for a while
+
+"Only Here" in the band pauses MultiExec without ending it: what you type
+or paste goes only to the terminal you type in, the tiles stay, and the
+orange lines are gone while it is pressed. Press it again, and what you
+type goes to all of them once more.
 
 ## Turning it off
 

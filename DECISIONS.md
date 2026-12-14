@@ -5852,6 +5852,8 @@ of one number.
     - Not tested: on Windows, where Ctrl+Alt is AltGr for some layouts; the
       keys can be changed there.
 
+## Issues 44 to 49 (2026-12-14)
+
 398. **Ctrl+C and Ctrl+V in the session tree.** GitHub issue 44 asks for
     them as the keys of "Duplicate".
     - Ctrl+C notes the selected sessions that "Duplicate" may copy (Lotse's
@@ -5863,3 +5865,19 @@ of one number.
       its text, and the terminal keeps Ctrl+Shift+C and Ctrl+Shift+V.
     - Test: `tree_shows_sections_and_opens_hosts` (a folder and a host of
       ~/.ssh/config are not copied; two of three selected sessions are).
+
+399. **MultiExec: only here for a while, all at once always, all open
+    terminals.** GitHub issue 47 asks for three things; changes decision
+    of issue 25 in part.
+    - "Only Here", a toggle in the band, pauses MultiExec: what is typed or
+      pasted goes only to the terminal typed in (`receivers` and `relay`
+      look at it), the tiles stay, the orange edges go while it is pressed,
+      and the band says "MultiExec is paused". Each start and each stop
+      sets it back to all.
+    - "All at Once" is gone: the reporter sees no case for one tab at a
+      time. A split still ends the tiles (a split needs the panes), and
+      "No Split" brings them back while MultiExec is on.
+    - "All open terminals" at the top of the dialog ticks or clears all;
+      it shows ticked when all are, and partly when some are.
+    - Test: `multi_exec_sends_to_the_chosen_terminals_only` (the box of all
+      in each state, the split and its end, "Only Here" and back).

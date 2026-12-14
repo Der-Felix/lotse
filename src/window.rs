@@ -389,6 +389,9 @@ pub struct MainWindow {
     /// The tabs whose terminals share their input, while MultiExec is on.
     /// Never stored.
     multi: RefCell<Vec<adw::TabPage>>,
+    /// MultiExec paused: what is typed goes only to its own terminal
+    /// (GitHub issue 47).
+    multi_alone: Cell<bool>,
     multi_band: Band,
     /// Only to look at it; the dialog keeps itself.
     multi_chooser: RefCell<Weak<Chooser>>,
@@ -636,6 +639,7 @@ impl MainWindow {
             settings: RefCell::default(),
             paste_question: glib::WeakRef::new(),
             multi: RefCell::default(),
+            multi_alone: Cell::new(false),
             multi_band,
             multi_chooser: RefCell::default(),
             pasting: Cell::new(false),
@@ -939,11 +943,10 @@ impl MainWindow {
             this.choose_multi();
         });
         let weak = Rc::downgrade(self);
-        self.multi_band.connect_tiles(move |on| {
+        self.multi_band.connect_alone(move |on| {
             if let Some(this) = weak.upgrade() {
-                if on != this.split.is_tiled() {
-                    this.set_tiles(on);
-                }
+                this.multi_alone.set(on);
+                this.mark_multi(true);
             }
         });
         let weak = Rc::downgrade(self);
@@ -1546,7 +1549,12 @@ impl MainWindow {
         }
         let Some(orientation) = orientation else {
             self.split.clear();
-            return self.split_changed();
+            self.split_changed();
+            // MultiExec shows its terminals at once again (GitHub issue 47).
+            if !self.multi.borrow().is_empty() {
+                self.set_tiles(true);
+            }
+            return;
         };
         if self.tabs.selected_page().is_none() {
             self.open_local_terminal();
@@ -1788,7 +1796,7 @@ impl MainWindow {
             .iter()
             .find(is_this)
             .is_some_and(|session| multi.contains(&session.page));
-        if !takes_part {
+        if !takes_part || self.multi_alone.get() {
             return vec![term.clone()];
         }
         let members = open.iter().filter(|session| multi.contains(&session.page));
@@ -1806,7 +1814,7 @@ impl MainWindow {
     /// What was typed in the terminal of `page` goes to the others that take
     /// part in MultiExec.
     fn relay(&self, page: &adw::TabPage, bytes: &[u8]) {
-        if self.pasting.get() || !self.multi.borrow().contains(page) {
+        if self.pasting.get() || self.multi_alone.get() || !self.multi.borrow().contains(page) {
             return;
         }
         let others: Vec<Rc<dyn Terminal>> = {
@@ -1874,14 +1882,15 @@ impl MainWindow {
             return;
         }
         self.multi.replace(pages);
+        self.multi_alone.set(false);
+        self.multi_band.set_alone(false);
         self.mark_multi(true);
         let names: Vec<String> = {
             let multi = self.multi.borrow();
             multi.iter().map(|page| page.title().to_string()).collect()
         };
         self.multi_band.show(&names);
-        // All at once, unless the band was set otherwise (GitHub issue 25).
-        self.multi_band.set_tiles(true);
+        // All at once (GitHub issues 25 and 47).
         self.set_tiles(true);
     }
 
@@ -1905,7 +1914,6 @@ impl MainWindow {
         } else {
             self.split.untile();
         }
-        self.multi_band.set_tiles(on && self.split.is_tiled());
         // The keyboard to the selected tab, in its tile or alone.
         if let Some(content) = self
             .tabs
@@ -1930,21 +1938,25 @@ impl MainWindow {
         let tiled = self.split.is_tiled();
         self.mark_multi(false);
         self.multi.borrow_mut().clear();
+        self.multi_alone.set(false);
+        self.multi_band.set_alone(false);
         self.multi_band.show(&[]);
         if tiled {
             self.set_tiles(false);
         }
     }
 
+    /// The pressed button and the orange edges; paused, the edges go.
     fn mark_multi(&self, on: bool) {
         self.window
             .change_action_state("multi-exec-on", &on.to_variant());
+        let edges = on && !self.multi_alone.get();
         let multi = self.multi.borrow();
         for session in self.open.borrow().iter() {
             if multi.contains(&session.page) {
-                self.strip.set_multi(&session.page, on);
+                self.strip.set_multi(&session.page, edges);
                 if let Some(view) = &session.view {
-                    view.set_multi(on);
+                    view.set_multi(edges);
                 }
             }
         }
@@ -6687,10 +6699,21 @@ mod tests {
         assert!(chooser.has_help_button());
         assert!(!chooser.can_start());
         assert_eq!(chooser.default_response().as_deref(), Some("cancel"));
+        assert_eq!(chooser.all_shown(), (false, false));
         chooser.tick(1, true);
         assert!(!chooser.can_start());
+        assert_eq!(chooser.all_shown(), (false, true));
         chooser.tick(2, true);
         assert!(chooser.can_start());
+        // All open terminals at once, and none again (GitHub issue 47).
+        chooser.tick_all(true);
+        assert!(chooser.can_start() && chooser.all_shown() == (true, false));
+        chooser.tick(0, false);
+        assert_eq!(chooser.all_shown(), (false, true));
+        chooser.tick(0, true);
+        assert_eq!(chooser.all_shown(), (true, false));
+        chooser.tick_all(false);
+        assert!(!chooser.can_start() && chooser.all_shown() == (false, false));
         chooser.respond("cancel");
         assert_eq!(window.multi_band.shown(), None);
         assert!(!marked(&a) && !marked(&b));
@@ -6707,7 +6730,7 @@ mod tests {
         // Both at once in tiles (GitHub issue 25); another tab shows alone,
         // and one of the two brings the tiles back.
         settle(200);
-        assert!(window.split.is_tiled() && window.multi_band.tiles_wanted());
+        assert!(window.split.is_tiled());
         let showing = || window.split.root().visible_child_name().map(String::from);
         assert_eq!(showing().as_deref(), Some("tiles"));
         let tiles = window.split.root().child_by_name("tiles").expect("tiles");
@@ -6721,15 +6744,20 @@ mod tests {
         window.tabs.set_selected_page(&b);
         settle(100);
         assert_eq!(showing().as_deref(), Some("tiles"));
-        // One tab at a time again, from the band; the rest of this test
-        // types into the tabs themselves.
-        window.multi_band.set_tiles(false);
+        // No button for one tab at a time any more (GitHub issue 47): a
+        // split ends the tiles, and its end brings them back.
+        let value = "vertical".to_variant();
+        WidgetExt::activate_action(&window.window, "win.split", Some(&value)).expect("action");
         settle(200);
         assert!(!window.split.is_tiled());
         assert_eq!(showing().as_deref(), Some("panes"));
         // Each content is back in its own tab.
         assert!(platform::text(&self::shown(&a)).contains("ready"));
         assert!(marked(&a) && marked(&b));
+        let value = "none".to_variant();
+        WidgetExt::activate_action(&window.window, "win.split", Some(&value)).expect("action");
+        settle(200);
+        assert!(window.split.is_tiled());
         // The dialog shows what is on.
         let chooser = window.choose_multi().expect("chooser");
         assert!(chooser.can_start());
@@ -6750,6 +6778,32 @@ mod tests {
         assert_eq!(text(&a).matches("got <both>").count(), 1);
         assert_eq!(text(&b).matches("got <back>").count(), 1);
         assert!(!text(&c).contains("got"), "{}", text(&c));
+        // "Only Here" in the band: for a while only to the terminal typed
+        // in, without the orange edges; MultiExec stays on (GitHub issue 47).
+        window.multi_band.press_alone();
+        settle(100);
+        let band = window.multi_band.shown().expect("band");
+        assert!(band.starts_with("MultiExec is paused"), "{band}");
+        assert!(!marked(&a) && !marked(&b));
+        platform::type_text(&shown(&a), "solo\n");
+        wait_until("solo", || text(&a).contains("got <solo>"));
+        settle(300);
+        assert!(!text(&b).contains("solo"), "{}", text(&b));
+        assert!(window.split.is_tiled());
+        window.multi_band.press_alone();
+        settle(100);
+        assert!(
+            window
+                .multi_band
+                .shown()
+                .expect("band")
+                .starts_with("MultiExec is on")
+        );
+        assert!(marked(&a) && marked(&b));
+        platform::type_text(&shown(&b), "again\n");
+        wait_until("again", || {
+            text(&a).contains("got <again>") && text(&b).contains("got <again>")
+        });
         // Typing in a terminal that does not take part stays there.
         platform::type_text(&shown(&c), "apart\n");
         wait_until("apart", || text(&c).contains("got <apart>"));

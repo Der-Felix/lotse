@@ -3,6 +3,7 @@
 //! all of them. This is the band that says so while it is on, and the dialog
 //! that turns it on. Nothing of it is stored.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -15,8 +16,10 @@ pub struct Band {
     root: gtk::Revealer,
     text: gtk::Label,
     stop: gtk::Button,
-    /// All its terminals at once, or one tab at a time (GitHub issue 25).
-    tiles: gtk::ToggleButton,
+    /// For a while only to the terminal typed in, with MultiExec still on
+    /// (GitHub issue 47).
+    alone: gtk::ToggleButton,
+    names: Rc<RefCell<Vec<String>>>,
 }
 
 impl Band {
@@ -27,46 +30,51 @@ impl Band {
             .wrap(true)
             .build();
         let stop = widgets::button(crate::icons::CANCEL, &gettext("Stop MultiExec"));
-        let tiles = gtk::ToggleButton::builder()
-            .label(gettext("_All at Once"))
+        let alone = gtk::ToggleButton::builder()
+            .label(gettext("_Only Here"))
             .use_underline(true)
-            .active(true)
             .tooltip_text(gettext(
-                "Show the terminals of MultiExec side by side, or one tab at a time",
+                "Send what you type only to the terminal you type in, for a while; MultiExec stays on",
             ))
             .build();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         row.add_css_class("multiexec-band");
         row.append(&gtk::Image::from_icon_name(crate::icons::WARNING));
         row.append(&text);
-        row.append(&tiles);
+        row.append(&alone);
         row.append(&stop);
         let root = gtk::Revealer::builder().child(&row).build();
+        let names: Rc<RefCell<Vec<String>>> = Rc::default();
+        let label = text.clone();
+        let shown = names.clone();
+        alone.connect_toggled(move |button| {
+            label.set_label(&describe(&shown.borrow(), button.is_active()));
+        });
         Self {
             root,
             text,
             stop,
-            tiles,
+            alone,
+            names,
         }
     }
 
-    /// `f` gets whether the terminals are to be shown all at once.
-    pub fn connect_tiles(&self, f: impl Fn(bool) + 'static) {
-        self.tiles
+    /// `f` gets whether what is typed goes only to the terminal typed in.
+    pub fn connect_alone(&self, f: impl Fn(bool) + 'static) {
+        self.alone
             .connect_toggled(move |button| f(button.is_active()));
     }
 
-    /// Whether the band asks for all terminals at once.
-    #[cfg(test)]
-    pub fn tiles_wanted(&self) -> bool {
-        self.tiles.is_active()
+    /// Back to all of them, as at each start.
+    pub fn set_alone(&self, on: bool) {
+        if self.alone.is_active() != on {
+            self.alone.set_active(on);
+        }
     }
 
-    /// Follows a change made elsewhere (a split, the end of the tiles).
-    pub fn set_tiles(&self, on: bool) {
-        if self.tiles.is_active() != on {
-            self.tiles.set_active(on);
-        }
+    #[cfg(test)]
+    pub fn press_alone(&self) {
+        self.alone.set_active(!self.alone.is_active());
     }
 
     pub fn widget(&self) -> &gtk::Revealer {
@@ -79,16 +87,13 @@ impl Band {
 
     /// Shows to which terminals the input goes, or hides the band for none.
     pub fn show(&self, names: &[String]) {
+        *self.names.borrow_mut() = names.to_vec();
         if names.is_empty() {
             self.root.set_reveal_child(false);
             return;
         }
-        let text = gettext(
-            "MultiExec is on: what you type or paste in one of these {count} terminals goes to all of them: {names}",
-        );
-        let text = text.replace("{count}", &names.len().to_string());
         self.text
-            .set_label(&text.replace("{names}", &names.join(", ")));
+            .set_label(&describe(names, self.alone.is_active()));
         self.root.set_reveal_child(true);
     }
 
@@ -105,10 +110,27 @@ impl Band {
     }
 }
 
+/// The text of the band: where what is typed goes.
+fn describe(names: &[String], alone: bool) -> String {
+    let text = if alone {
+        gettext(
+            "MultiExec is paused: what you type or paste goes only to the terminal you type in. Its {count} terminals: {names}",
+        )
+    } else {
+        gettext(
+            "MultiExec is on: what you type or paste in one of these {count} terminals goes to all of them: {names}",
+        )
+    };
+    let text = text.replace("{count}", &names.len().to_string());
+    text.replace("{names}", &names.join(", "))
+}
+
 /// The dialog that asks which terminals take part. A dialog with a header,
 /// as the tunnels have, for the "?" at the top right (GitHub issue 23).
 pub struct Chooser {
     dialog: adw::Dialog,
+    /// Ticks or clears all of them at once (GitHub issue 47).
+    all: gtk::CheckButton,
     checks: Vec<gtk::CheckButton>,
     start: gtk::Button,
     cancel: gtk::Button,
@@ -127,6 +149,12 @@ impl Chooser {
         ));
         let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
         list.append(&intro);
+        let all = gtk::CheckButton::builder()
+            .label(gettext("_All open terminals"))
+            .use_underline(true)
+            .build();
+        list.append(&all);
+        list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let mut checks = Vec::new();
         for (index, name) in names.iter().enumerate() {
             let check = gtk::CheckButton::builder()
@@ -168,22 +196,49 @@ impl Chooser {
         widgets::close_beside(&dialog);
         let this = Rc::new(Self {
             dialog,
+            all,
             checks,
             start,
             cancel,
         });
+        // While "All" sets the others, they do not set it back.
+        let setting = Rc::new(Cell::new(false));
         let weak = Rc::downgrade(&this);
+        let busy = setting.clone();
         let update = move || {
             if let Some(this) = weak.upgrade() {
                 // One terminal alone is no MultiExec.
-                let enough = this.ticked().len() >= 2;
-                this.start.set_sensitive(enough);
+                let ticked = this.ticked().len();
+                this.start.set_sensitive(ticked >= 2);
+                if !busy.get() {
+                    busy.set(true);
+                    this.all.set_active(ticked == this.checks.len());
+                    this.all
+                        .set_inconsistent(ticked > 0 && ticked < this.checks.len());
+                    busy.set(false);
+                }
             }
         };
         for check in &this.checks {
             let update = update.clone();
             check.connect_toggled(move |_| update());
         }
+        let weak = Rc::downgrade(&this);
+        let busy = setting;
+        let after = update.clone();
+        this.all.connect_toggled(move |all| {
+            let Some(this) = weak.upgrade() else { return };
+            if busy.get() {
+                return;
+            }
+            busy.set(true);
+            all.set_inconsistent(false);
+            for check in &this.checks {
+                check.set_active(all.is_active());
+            }
+            busy.set(false);
+            after();
+        });
         update();
         // The dialog keeps its state alive until it is answered or closed.
         let keep = Rc::new(std::cell::RefCell::new(Some(this.clone())));
@@ -230,6 +285,17 @@ impl Chooser {
     #[cfg(test)]
     pub fn tick(&self, index: usize, on: bool) {
         self.checks[index].set_active(on);
+    }
+
+    #[cfg(test)]
+    pub fn tick_all(&self, on: bool) {
+        self.all.set_active(on);
+    }
+
+    /// The box "All open terminals": ticked, and only partly.
+    #[cfg(test)]
+    pub fn all_shown(&self) -> (bool, bool) {
+        (self.all.is_active(), self.all.is_inconsistent())
     }
 
     #[cfg(test)]

@@ -13,6 +13,14 @@ published; none of them was uploaded.
 ### Added
 - Ctrl+C and Ctrl+V in the session tree copy the selected sessions, as
   "Duplicate" does (GitHub issue 44).
+- MultiExec: "Only Here" in its band sends what is typed to one terminal
+  for a while, and "All open terminals" in its dialog ticks them all
+  (GitHub issue 47).
+
+### Changed
+- MultiExec always shows its terminals side by side; the button "All at
+  Once" is gone, and the end of a split brings the tiles back (GitHub
+  issue 47).
 
 ## [1.7.1] - 2026-12-11
 
