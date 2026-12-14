@@ -223,6 +223,8 @@ struct Inner {
     clicked: RefCell<Clicked>,
     /// While F2 hands "edit" on: the dialog starts on the name.
     renaming: Cell<bool>,
+    /// The sessions of the last Ctrl+C, by their keys (GitHub issue 44).
+    copied: RefCell<Vec<String>>,
     on_request: RefCell<Option<RequestHandler>>,
 }
 
@@ -356,6 +358,7 @@ impl SessionList {
             actions: gio::SimpleActionGroup::new(),
             clicked: RefCell::new(Clicked::Nothing),
             renaming: Cell::new(false),
+            copied: RefCell::default(),
             on_request: RefCell::default(),
         }));
         this.0.setup_menu();
@@ -706,6 +709,22 @@ impl Inner {
                     glib::Propagation::Proceed
                 };
             }
+            // Ctrl+C and Ctrl+V: copies, as "Duplicate" makes them (GitHub
+            // issue 44).
+            let ctrl = (state & gtk::accelerator_get_default_mod_mask())
+                == gtk::gdk::ModifierType::CONTROL_MASK;
+            let done = match key.to_lower() {
+                gtk::gdk::Key::c if ctrl => Some(inner.copy_selected()),
+                gtk::gdk::Key::v if ctrl => Some(inner.paste_copied()),
+                _ => None,
+            };
+            if let Some(done) = done {
+                return if done {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                };
+            }
             let menu_key = key == gtk::gdk::Key::Menu
                 || (key == gtk::gdk::Key::F10
                     && state.contains(gtk::gdk::ModifierType::SHIFT_MASK));
@@ -988,6 +1007,44 @@ impl Inner {
         self.request(action);
         self.renaming.set(false);
         true
+    }
+
+    /// Ctrl+C: notes the selected sessions that "Duplicate" can copy.
+    /// Returns whether there was one; folders are left out.
+    fn copy_selected(&self) -> bool {
+        let keys: Vec<String> = self
+            .selected_hosts()
+            .iter()
+            .filter(|host| self.is_own(host))
+            .map(Host::key)
+            .collect();
+        if keys.is_empty() {
+            return false;
+        }
+        *self.copied.borrow_mut() = keys;
+        true
+    }
+
+    /// Ctrl+V: "Duplicate" for each session of the last Ctrl+C that is
+    /// still there. Returns whether there was one.
+    fn paste_copied(&self) -> bool {
+        let hosts: Vec<Host> = {
+            let tree = self.tree.borrow();
+            self.copied
+                .borrow()
+                .iter()
+                .filter_map(|key| tree.host_by_key(key))
+                .collect()
+        };
+        let mut done = false;
+        for host in hosts {
+            self.prepare(Clicked::Host(Box::new(host), Vec::new()));
+            if self.actions.is_action_enabled("duplicate") {
+                self.request("duplicate");
+                done = true;
+            }
+        }
+        done
     }
 
     /// The key Delete: asks to delete what is selected, as its menu would.
@@ -1571,6 +1628,17 @@ impl SessionList {
             .expect("controller");
         let none = gtk::gdk::ModifierType::empty();
         keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &none])
+    }
+
+    /// The key with Ctrl, as `press_key`.
+    pub fn press_ctrl(&self, key: gtk::gdk::Key) -> bool {
+        let keys = self.0.list.observe_controllers();
+        let keys = (0..keys.n_items())
+            .filter_map(|i| keys.item(i).and_downcast::<gtk::EventControllerKey>())
+            .next()
+            .expect("controller");
+        let ctrl = gtk::gdk::ModifierType::CONTROL_MASK;
+        keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &ctrl])
     }
 
     /// Selects the row with this text (see `texts`), and only it.
@@ -2389,6 +2457,29 @@ mod tests {
                 assert_eq!(folder, &path("Office"));
                 assert_eq!(one.key(), "rdp:loose");
                 assert_eq!(alias, "db1");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Ctrl+C and Ctrl+V: a copy of each of Lotse's own sessions, as
+        // "Duplicate" makes it (GitHub issue 44); not of a folder or of a
+        // host of ~/.ssh/config.
+        requests.borrow_mut().clear();
+        list.select("Office 1");
+        assert!(!list.press_ctrl(gtk::gdk::Key::c));
+        list.select("db1");
+        assert!(!list.press_ctrl(gtk::gdk::Key::c));
+        assert!(!list.press_ctrl(gtk::gdk::Key::v));
+        list.select("loose");
+        list.select_also("Desk PC");
+        list.select_also("db1");
+        assert!(list.press_ctrl(gtk::gdk::Key::c));
+        list.select("Office 1");
+        assert!(list.press_ctrl(gtk::gdk::Key::V));
+        match &requests.borrow()[..] {
+            [Request::Duplicate(one), Request::Duplicate(two)] => {
+                let mut keys = [one.key(), two.key()];
+                keys.sort();
+                assert_eq!(keys, ["rdp:desk", "rdp:loose"]);
             }
             other => panic!("{other:?}"),
         }

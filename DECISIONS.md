@@ -5851,3 +5851,15 @@ of one number.
       the test server).
     - Not tested: on Windows, where Ctrl+Alt is AltGr for some layouts; the
       keys can be changed there.
+
+398. **Ctrl+C and Ctrl+V in the session tree.** GitHub issue 44 asks for
+    them as the keys of "Duplicate".
+    - Ctrl+C notes the selected sessions that "Duplicate" may copy (Lotse's
+      own, by their keys); folders and hosts of ~/.ssh/config are left out,
+      as the menu leaves "Duplicate" off for them. Ctrl+V asks "Duplicate"
+      for each of them that is still in the tree, wherever the selection is
+      then: the copy lands where "Duplicate" puts it.
+    - Nothing goes to the clipboard of the system: a session is more than
+      its text, and the terminal keeps Ctrl+Shift+C and Ctrl+Shift+V.
+    - Test: `tree_shows_sections_and_opens_hosts` (a folder and a host of
+      ~/.ssh/config are not copied; two of three selected sessions are).

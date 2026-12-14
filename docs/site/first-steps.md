@@ -98,7 +98,8 @@ over the headings.
 
 A click with the right mouse button on a row, or the menu key, opens its menu:
 
-- On a session: "Edit…", "Duplicate", "Move to Folder…" and "Delete…". Editing
+- On a session: "Edit…", "Duplicate", "Move to Folder…" and "Delete…".
+  Ctrl+C and then Ctrl+V copy the selected sessions as "Duplicate" does. Editing
   opens the dialog with what the session file says; what you added to the file
   by hand stays. Hosts that come from `~/.ssh/config` can be edited and deleted
   where their block is simple (see

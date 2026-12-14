@@ -10,6 +10,10 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- Ctrl+C and Ctrl+V in the session tree copy the selected sessions, as
+  "Duplicate" does (GitHub issue 44).
+
 ## [1.7.1] - 2026-12-11
 
 ### Added

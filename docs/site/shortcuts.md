@@ -79,6 +79,7 @@ In the session tree:
 | Enter | Open the selected sessions |
 | F2 | Rename the selected folder; for a session, open "Edit" on its name |
 | Delete | Delete the selected sessions and folders (after a question) |
+| Ctrl+C, then Ctrl+V | Copy the selected sessions, as "Duplicate" does |
 | Ctrl+A | Select all sessions and folders |
 | Menu, Shift+F10 | Open the menu of the selection |
 | Letters | Type into the filter above the tree |
