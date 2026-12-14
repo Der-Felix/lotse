@@ -14145,7 +14145,11 @@ mod tests {
         assert_eq!(dialog.heading(), "Basic RDP settings");
         assert_eq!(
             dialog.layout().1,
-            [at("Clipboard", 1, 0), at("Decoding", 3, 0)]
+            [
+                at("Clipboard", 1, 0),
+                at("Decoding", 3, 0),
+                at("Sign out when disconnecting", 1, 1),
+            ]
         );
         for (tile, heading) in [
             (1, "Basic SFTP settings"),
