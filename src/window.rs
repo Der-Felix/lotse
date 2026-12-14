@@ -6524,11 +6524,12 @@ mod tests {
         settle(500);
         assert_eq!(title(), None);
         // The next version: its news only.
-        window.show_news("1.7.1");
+        window.show_news("1.8.0");
         wait_until("news", || title().is_some());
-        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.7.1"));
+        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.8.0"));
         let dialog = window.window.visible_dialog().expect("dialog");
         let texts = format!("{:?}", texts_below(dialog.upcast_ref()));
+        assert!(texts.contains("Bookmark This Session"), "{texts}");
         assert!(texts.contains("Same session side by side"), "{texts}");
         assert!(!texts.contains("F2 in the session tree"), "{texts}");
         dialog.force_close();
@@ -6536,7 +6537,7 @@ mod tests {
         // Under Help, at any time: the newest.
         WidgetExt::activate_action(&window.window, "win.whats-new", None).expect("action");
         settle(300);
-        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.7.1"));
+        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.8.0"));
         window
             .window
             .visible_dialog()

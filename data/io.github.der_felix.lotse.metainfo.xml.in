@@ -55,9 +55,15 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
-    <release version="1.7.1" date="2026-12-11">
+    <release version="1.8.0" date="2026-12-14">
       <description>
         <ul>
+          <li>Ctrl+C and Ctrl+V in the session tree copy sessions</li>
+          <li>A menu on tabs: Bookmark This Session, Edit Session, Close Tab</li>
+          <li>MultiExec: Only Here for a while, and All open terminals in its dialog</li>
+          <li>RDP sessions can sign out on the server when disconnecting</li>
+          <li>RDP tabs show the files of their computer over SSH in the sidebar</li>
+          <li>The files of the sidebar open in two columns, also with a second server on the left</li>
           <li>The session of a tab once more beside it: View, Same session side by side or one above the other</li>
           <li>Enter in the session filter opens the session it found, if it found one</li>
           <li>F2 on a session opens its dialog on the name, and Escape closes it</li>

@@ -10,42 +10,39 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-14
+
+Version 1.7.1 was prepared but never released; its changes are part of
+1.8.0.
+
 ### Added
 - Ctrl+C and Ctrl+V in the session tree copy the selected sessions, as
   "Duplicate" does (GitHub issue 44).
 - MultiExec: "Only Here" in its band sends what is typed to one terminal
   for a while, and "All open terminals" in its dialog ticks them all
   (GitHub issue 47).
-
 - RDP sessions can sign out on the server when "Disconnect" is clicked:
   "Sign out when disconnecting" in the session dialog (GitHub issue 45).
-
 - A right click on a tab, or the menu key, opens its menu: "Bookmark This
   Session…" saves a connection opened by quick connect as a session, "Edit
   Session…" edits the session of the tree, and "Close Tab" (GitHub issue
   46).
-
 - An RDP tab shows the files of its computer over SSH in the sidebar:
   "Connect over SSH" logs in with the host and user of the session, port 22
   (GitHub issue 48).
-
 - "Open in Two Columns" in the files of the sidebar opens them in a tab of
   their own, this computer on the left. The left column of a files tab can
   show the server of another tab instead; files go from one to the other
   through this computer (GitHub issue 49).
+- "Same session side by side" and "Same session one above the other" in
+  "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
+  once more in the second pane of the split view: SSH, telnet and local
+  terminals; SSH over the shared connection (GitHub issue 42).
 
 ### Changed
 - MultiExec always shows its terminals side by side; the button "All at
   Once" is gone, and the end of a split brings the tiles back (GitHub
   issue 47).
-
-## [1.7.1] - 2026-12-11
-
-### Added
-- "Same session side by side" and "Same session one above the other" in
-  "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
-  once more in the second pane of the split view: SSH, telnet and local
-  terminals; SSH over the shared connection (GitHub issue 42).
 
 ### Fixed
 - An RDP session that the user logs off or disconnects on the server ends

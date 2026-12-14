@@ -6,7 +6,7 @@ use adw::prelude::*;
 use crate::i18n::gettext;
 
 /// The versions that have news, newest first.
-pub const VERSIONS: &[&str] = &["1.7.1", "1.7.0"];
+pub const VERSIONS: &[&str] = &["1.8.0", "1.7.0"];
 
 /// Where all changes are listed.
 const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md";
@@ -15,8 +15,16 @@ const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md
 /// notes of the metainfo, so they share their translation.
 pub fn items(version: &str) -> Vec<String> {
     match version {
-        "1.7.1" => {
+        "1.8.0" => {
             let mut items = vec![
+                gettext("Ctrl+C and Ctrl+V in the session tree copy sessions"),
+                gettext("A menu on tabs: Bookmark This Session, Edit Session, Close Tab"),
+                gettext("MultiExec: Only Here for a while, and All open terminals in its dialog"),
+                gettext("RDP sessions can sign out on the server when disconnecting"),
+                gettext("RDP tabs show the files of their computer over SSH in the sidebar"),
+                gettext(
+                    "The files of the sidebar open in two columns, also with a second server on the left",
+                ),
                 gettext(
                     "The session of a tab once more beside it: View, Same session side by side or one above the other",
                 ),
