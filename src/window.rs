@@ -224,6 +224,10 @@ struct Session {
     /// How the session of the tab is opened once more, beside it (GitHub
     /// issue 42). `None` for kinds that are not opened twice.
     again: RefCell<Option<Again>>,
+    /// What the dialog shows to save the connection of the tab as a
+    /// session, "Bookmark This Session…" (GitHub issue 46). `None` for a
+    /// local terminal.
+    bookmark: RefCell<Option<NewSession>>,
 }
 
 /// What "Split With Same Session" opens: the session of a tab once more.
@@ -406,6 +410,10 @@ pub struct MainWindow {
     /// Only to look at them; they belong to the window that shows them.
     tree_question: glib::WeakRef<adw::AlertDialog>,
     session_dialog: RefCell<std::rc::Weak<NewSessionDialog>>,
+    /// The tab whose menu is open, and the actions of that menu (GitHub
+    /// issue 46).
+    menu_page: RefCell<Option<adw::TabPage>>,
+    tab_actions: gio::SimpleActionGroup,
     key_dialog: RefCell<std::rc::Weak<KeyDialog>>,
     /// The preview of an import and the choice of an export, while shown.
     import_dialog: RefCell<std::rc::Weak<ImportDialog>>,
@@ -648,6 +656,8 @@ impl MainWindow {
             controls,
             tree_question: glib::WeakRef::new(),
             session_dialog: RefCell::default(),
+            menu_page: RefCell::default(),
+            tab_actions: gio::SimpleActionGroup::new(),
             key_dialog: RefCell::default(),
             import_dialog: RefCell::default(),
             export_dialog: RefCell::default(),
@@ -706,6 +716,10 @@ impl MainWindow {
                     }
                 });
             }
+        });
+        this.strip.connect_menu({
+            let call = call.clone();
+            move |page, widget, x, y| call(&|this| this.tab_menu(page, widget, x, y))
         });
         this.strip.connect_home({
             let call = call.clone();
@@ -853,6 +867,7 @@ impl MainWindow {
     }
 
     fn setup_actions(self: &Rc<Self>) {
+        self.setup_tab_menu();
         *self.keep_alive.borrow_mut() = Some(self.clone());
         let weak = Rc::downgrade(self);
         let this = weak.clone();
@@ -2316,10 +2331,14 @@ impl MainWindow {
             profile.name.clone()
         };
         let key = (!profile.id.is_empty()).then(|| profile.key());
+        let bookmark = crate::manage::of_profile(profile);
         if let Some(gateway) = profile.gateway.clone() {
-            return self.open_through(&title, key, Kind::Rdp, profile, gateway);
+            let tab = self.open_through(&title, key, Kind::Rdp, profile, gateway);
+            self.note_bookmark(&tab, bookmark);
+            return tab;
         }
         let tab = self.add_rdp_tab(&title, key);
+        self.note_bookmark(&tab, bookmark);
         let profile = profile.clone();
         let weak = Rc::downgrade(&tab);
         // The view gets its size in the next frame.
@@ -2346,10 +2365,18 @@ impl MainWindow {
             port,
             ..Profile::default()
         };
+        let bookmark = crate::manage::of_link(Link::Vnc {
+            host: host.to_owned(),
+            port,
+            gateway: gateway.cloned(),
+        });
         if let Some(gateway) = gateway {
-            return self.open_through(title, key, Kind::Vnc, &profile, gateway.clone());
+            let tab = self.open_through(title, key, Kind::Vnc, &profile, gateway.clone());
+            self.note_bookmark(&tab, bookmark);
+            return tab;
         }
         let tab = self.add_desktop_tab(title, key, Kind::Vnc);
+        self.note_bookmark(&tab, bookmark);
         let weak = Rc::downgrade(&tab);
         // The view gets its size in the next frame.
         glib::timeout_add_local_once(std::time::Duration::from_millis(100), move || {
@@ -2358,6 +2385,15 @@ impl MainWindow {
             }
         });
         tab
+    }
+
+    /// What "Bookmark This Session…" shows for the tab of this desktop.
+    fn note_bookmark(&self, tab: &Rc<RdpTab>, bookmark: NewSession) {
+        let open = self.open.borrow();
+        let ours = |s: &&Rc<Session>| s.rdp.as_ref().is_some_and(|t| Rc::ptr_eq(t, tab));
+        if let Some(session) = open.iter().find(ours) {
+            session.bookmark.replace(Some(bookmark));
+        }
     }
 
     /// A desktop tab behind an SSH gateway: it logs in to the gateway in a
@@ -2707,6 +2743,108 @@ impl MainWindow {
         dialog.set_sessions(self.session_aliases());
         dialog.present(&self.window);
         dialog
+    }
+
+    /// The actions of the menu of a tab, on the tab it was opened on.
+    fn setup_tab_menu(self: &Rc<Self>) {
+        let group = &self.tab_actions;
+        for name in ["bookmark", "edit", "close"] {
+            let action = gio::SimpleAction::new(name, None);
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |action, _| {
+                let Some(this) = weak.upgrade() else { return };
+                let Some(page) = this.menu_page.borrow().clone() else {
+                    return;
+                };
+                match action.name().as_str() {
+                    "bookmark" => this.bookmark_tab(&page),
+                    "edit" => this.edit_tab_session(&page),
+                    _ => this.tabs.close_page(&page),
+                }
+            });
+            group.add_action(&action);
+        }
+        self.window.insert_action_group("tab", Some(group));
+    }
+
+    /// The entries of the menu of a tab: its name, its action and whether
+    /// it can be chosen. A tab of a session of the tree edits it, any other
+    /// saves its connection as a session (GitHub issue 46).
+    fn tab_menu_entries(&self, page: &adw::TabPage) -> Vec<(String, &'static str, bool)> {
+        let open = self.open.borrow();
+        let session = open.iter().find(|s| s.page == *page);
+        let saved = session.is_some_and(|s| self.saved_host(s).is_some());
+        let first = if saved {
+            (gettext("Edit Session…"), "edit", true)
+        } else {
+            let can = session.is_some_and(|s| s.bookmark.borrow().is_some());
+            (gettext("Bookmark This Session…"), "bookmark", can)
+        };
+        vec![first, (gettext("Close Tab"), "close", true)]
+    }
+
+    /// The session of the tree that a tab was opened from.
+    fn saved_host(&self, session: &Session) -> Option<Host> {
+        let key = session.alias.as_deref()?;
+        self.sessions.tree().host_by_key(key)
+    }
+
+    fn tab_menu(self: &Rc<Self>, page: &adw::TabPage, widget: &gtk::Widget, x: f64, y: f64) {
+        let entries = self.tab_menu_entries(page);
+        let model = gio::Menu::new();
+        for (text, name, enabled) in &entries {
+            model.append(Some(text), Some(&format!("tab.{name}")));
+            let action = self.tab_actions.lookup_action(name);
+            if let Some(action) = action.and_downcast::<gio::SimpleAction>() {
+                action.set_enabled(*enabled);
+            }
+        }
+        self.menu_page.replace(Some(page.clone()));
+        let menu = gtk::PopoverMenu::builder()
+            .menu_model(&model)
+            .has_arrow(false)
+            .build();
+        menu.set_parent(widget);
+        let place = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+        menu.set_pointing_to(Some(&place));
+        menu.connect_closed(|menu| {
+            let menu = menu.clone();
+            // After the chosen action has run.
+            glib::idle_add_local_once(move || menu.unparent());
+        });
+        menu.popup();
+    }
+
+    /// "Bookmark This Session…": the dialog of a new session with what the
+    /// tab connects to, the keyboard on the name.
+    fn bookmark_tab(self: &Rc<Self>, page: &adw::TabPage) {
+        let bookmark = {
+            let open = self.open.borrow();
+            let session = open.iter().find(|s| s.page == *page);
+            session.and_then(|s| s.bookmark.borrow().clone())
+        };
+        let Some(bookmark) = bookmark else { return };
+        let dialog = self.new_session();
+        dialog.prefill(&bookmark);
+        dialog.start_on_name();
+        *self.session_dialog.borrow_mut() = Rc::downgrade(&dialog);
+    }
+
+    /// "Edit Session…": as the menu of its row in the tree.
+    fn edit_tab_session(self: &Rc<Self>, page: &adw::TabPage) {
+        let host = {
+            let open = self.open.borrow();
+            let session = open.iter().find(|s| s.page == *page);
+            session.and_then(|s| self.saved_host(s))
+        };
+        let request = match host {
+            Some(Host::Ssh(ssh)) if !self.sessions.is_own_ssh(&ssh.alias) => {
+                Request::EditConfig(ssh.alias)
+            }
+            Some(host) => Request::Edit(host),
+            None => return,
+        };
+        self.tree_request(request);
     }
 
     /// The aliases of the SSH sessions, sorted, for a list of stations.
@@ -3326,6 +3464,9 @@ impl MainWindow {
             title,
         };
         let (opened, start) = self.open_tab_later(&command, key, None, sidebar::tab_kind(session));
+        opened
+            .bookmark
+            .replace(Some(crate::manage::of_link(session.link.clone())));
         // A serial line has one user at a time.
         if matches!(session.link, Link::Telnet { .. }) {
             opened.again.replace(Some(Again::Plain(session.clone())));
@@ -3348,6 +3489,7 @@ impl MainWindow {
         page.set_title(&unique_title(title, &taken));
         let kind = if ftp.secure { Kind::Ftps } else { Kind::Ftp };
         self.strip.add(&page, kind);
+        let bookmark = crate::manage::of_link(Link::Ftp(ftp.clone()));
         let session = Rc::new(Session {
             page: page.clone(),
             alias: key,
@@ -3376,6 +3518,7 @@ impl MainWindow {
             load: RefCell::default(),
             gateway: None,
             again: RefCell::default(),
+            bookmark: RefCell::new(Some(bookmark)),
         });
         self.open.borrow_mut().push(session.clone());
         let (weak, window) = (Rc::downgrade(&session), self.window.downgrade());
@@ -3464,6 +3607,11 @@ impl MainWindow {
             if kind == Kind::Ssh {
                 session.again.replace(Some(Again::Ssh(target.clone())));
             }
+            session.bookmark.replace(Some(if kind == Kind::Sftp {
+                crate::manage::of_link(Link::Sftp(target.clone()))
+            } else {
+                crate::manage::of_ssh(&target)
+            }));
             // No dot before the connection has answered.
             this.set_connected(id, shared.as_ref().map(|_| false));
             drop(this);
@@ -3817,6 +3965,7 @@ impl MainWindow {
             load: RefCell::default(),
             gateway: None,
             again: RefCell::new((kind == Kind::Local).then(|| Again::Local(command.clone()))),
+            bookmark: RefCell::default(),
         });
         *own.borrow_mut() = Rc::downgrade(&session);
         if let Some(browser) = browser {
@@ -4031,6 +4180,7 @@ impl MainWindow {
             load: RefCell::default(),
             gateway: gateway.clone(),
             again: RefCell::default(),
+            bookmark: RefCell::default(),
         });
         self.open.borrow_mut().push(session.clone());
         let this = Rc::downgrade(self);
@@ -15269,6 +15419,108 @@ mod tests {
         wait_until("given up", || tab.message_text().is_some());
         let text = tab.message_text().expect("text");
         assert!(text.contains("did not sign out in time"), "{text}");
+        window.window.close();
+        settle(200);
+    }
+
+    /// The menu of a tab (GitHub issue 46): "Bookmark This Session…" for a
+    /// connection that was typed, with its values in a new session dialog;
+    /// "Edit Session…" for one of the tree; nothing to save of a local
+    /// terminal; "Close Tab".
+    #[test]
+    #[ignore = "needs a display"]
+    fn tab_menu_bookmarks_and_edits() {
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(300);
+        let entries = |page: &adw::TabPage| -> Vec<(String, bool)> {
+            let entries = window.tab_menu_entries(page);
+            entries.into_iter().map(|(t, _, on)| (t, on)).collect()
+        };
+        let action = |name: &str| {
+            let action = window.tab_actions.lookup_action(name).expect("action");
+            action.activate(None);
+        };
+
+        // A local terminal has nothing to save.
+        window.open_local_terminal();
+        let local = window.tabs.selected_page().expect("page");
+        assert_eq!(
+            entries(&local),
+            [
+                ("Bookmark This Session…".to_owned(), false),
+                ("Close Tab".to_owned(), true)
+            ]
+        );
+
+        // A typed address: its values in the dialog, the name to change.
+        window.quick_entry.set_text("me@192.0.2.9:2222");
+        window.quick_connect();
+        settle(300);
+        let typed = window.tabs.selected_page().expect("page");
+        assert_ne!(typed, local);
+        assert_eq!(
+            entries(&typed)[0],
+            ("Bookmark This Session…".to_owned(), true)
+        );
+        // The right button opens it, on the tab.
+        window.strip.press_menu(&typed);
+        assert_eq!(window.menu_page.borrow().as_ref(), Some(&typed));
+        action("bookmark");
+        let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
+        wait_until("dialog", || dialog.focus_on_name());
+        let shown = dialog.shown();
+        assert_eq!(shown.kind, crate::store::Kind::Ssh);
+        assert_eq!(
+            (
+                shown.name.as_str(),
+                shown.host.as_str(),
+                shown.port.as_str()
+            ),
+            ("192.0.2.9", "192.0.2.9", "2222")
+        );
+        assert_eq!(shown.user, "me");
+        assert!(dialog.kind_can_change());
+        dialog.close();
+        settle(100);
+
+        // A host of the tree: "Edit Session…" opens its dialog.
+        wait_until("tree", || {
+            window.sessions.tree().host_by_key("web1").is_some()
+        });
+        window.quick_entry.set_text("web1");
+        window.quick_connect();
+        settle(300);
+        let saved = window.tabs.selected_page().expect("page");
+        assert_eq!(entries(&saved)[0], ("Edit Session…".to_owned(), true));
+        window.strip.press_menu(&saved);
+        action("edit");
+        wait_until("edit", || {
+            window
+                .session_dialog
+                .borrow()
+                .upgrade()
+                .is_some_and(|d| !Rc::ptr_eq(&d, &dialog))
+        });
+        let edit = window.session_dialog.borrow().upgrade().expect("dialog");
+        assert!(!edit.kind_can_change());
+        edit.close();
+        settle(100);
+
+        // "Close Tab" closes the tab the menu was opened on.
+        let pages = window.tabs.n_pages();
+        window.strip.press_menu(&local);
+        action("close");
+        settle(200);
+        assert_eq!(window.tabs.n_pages(), pages - 1);
+        assert!((0..window.tabs.n_pages()).all(|i| window.tabs.nth_page(i) != local));
         window.window.close();
         settle(200);
     }

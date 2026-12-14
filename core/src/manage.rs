@@ -192,73 +192,105 @@ fn read_own(home: &Path, config_dir: &Path, target: &Target) -> Result<NewSessio
         }
         Target::Rdp(id) => {
             let (found, _) = profile_of(config_dir, id)?;
-            Ok(NewSession {
-                kind: Kind::Rdp,
-                name: found.name,
-                host: found.host,
-                port: found.port.to_string(),
-                user: found.user,
-                domain: found.domain,
-                folder: found.folder,
-                favorite: found.favorite,
-                clipboard: found.clipboard,
-                decode: found.decode,
-                sign_out: found.sign_out,
-                extras: crate::extras::Extras {
-                    icon: found.icon,
-                    comment: found.comment,
-                    mobaxterm_icon: found.mobaxterm_icon,
-                    ..crate::extras::Extras::default()
-                },
-                gateway: Gateway::stations_of(found.gateway.as_ref()),
-                ..NewSession::default()
-            })
+            Ok(of_profile(&found))
         }
         Target::Plain(id) => {
             let found = plain_of(config_dir, id)?;
-            let mut session = NewSession {
+            Ok(NewSession {
                 name: found.name,
                 folder: found.folder,
                 favorite: found.favorite,
                 extras: found.extras,
-                ..NewSession::default()
-            };
-            match found.link {
-                Link::Telnet { host, port } => {
-                    session.kind = Kind::Telnet;
-                    session.host = host;
-                    session.port = port.to_string();
-                }
-                Link::Vnc {
-                    host,
-                    port,
-                    gateway,
-                } => {
-                    session.kind = Kind::Vnc;
-                    session.host = host;
-                    session.port = port.to_string();
-                    session.gateway = Gateway::stations_of(gateway.as_ref());
-                }
-                Link::Serial(serial) => {
-                    session.kind = Kind::Serial;
-                    session.serial = serial;
-                }
-                Link::Ftp(ftp) => {
-                    session.kind = if ftp.secure { Kind::Ftps } else { Kind::Ftp };
-                    session.host = ftp.host;
-                    session.port = ftp.port.to_string();
-                    session.user = ftp.user;
-                }
-                Link::Sftp(target) => {
-                    session.kind = Kind::Sftp;
-                    session.host = target.host;
-                    session.user = target.user.unwrap_or_default();
-                    session.port = target.port.map(|p| p.to_string()).unwrap_or_default();
-                }
-            }
-            Ok(session)
+                ..of_link(found.link)
+            })
         }
     }
+}
+
+/// What the dialog shows for an SSH connection as it was typed, to save it
+/// as a session (GitHub issue 46). Named after its host.
+pub fn of_ssh(target: &crate::ssh::Target) -> NewSession {
+    NewSession {
+        kind: Kind::Ssh,
+        name: target.host.clone(),
+        host: target.host.clone(),
+        port: target.port.map(|p| p.to_string()).unwrap_or_default(),
+        user: target.user.clone().unwrap_or_default(),
+        ssh: crate::store::SshOptions {
+            jump: target.jump.clone().unwrap_or_default(),
+            ..crate::store::SshOptions::default()
+        },
+        ..NewSession::default()
+    }
+}
+
+/// The same for an RDP profile, also one of a typed rdp:// address.
+pub fn of_profile(found: &Profile) -> NewSession {
+    NewSession {
+        kind: Kind::Rdp,
+        name: found.name.clone(),
+        host: found.host.clone(),
+        port: found.port.to_string(),
+        user: found.user.clone(),
+        domain: found.domain.clone(),
+        folder: found.folder.clone(),
+        favorite: found.favorite,
+        clipboard: found.clipboard,
+        decode: found.decode,
+        sign_out: found.sign_out,
+        extras: crate::extras::Extras {
+            icon: found.icon,
+            comment: found.comment.clone(),
+            mobaxterm_icon: found.mobaxterm_icon,
+            ..crate::extras::Extras::default()
+        },
+        gateway: Gateway::stations_of(found.gateway.as_ref()),
+        ..NewSession::default()
+    }
+}
+
+/// The same for telnet, serial, SFTP, FTP and VNC: kind, host, port and
+/// user; the name is the host, or the device of a serial line.
+pub fn of_link(link: Link) -> NewSession {
+    let mut session = NewSession::default();
+    match link {
+        Link::Telnet { host, port } => {
+            session.kind = Kind::Telnet;
+            session.host = host;
+            session.port = port.to_string();
+        }
+        Link::Vnc {
+            host,
+            port,
+            gateway,
+        } => {
+            session.kind = Kind::Vnc;
+            session.host = host;
+            session.port = port.to_string();
+            session.gateway = Gateway::stations_of(gateway.as_ref());
+        }
+        Link::Serial(serial) => {
+            session.kind = Kind::Serial;
+            session.name = serial.device.clone();
+            session.serial = serial;
+        }
+        Link::Ftp(ftp) => {
+            session.kind = if ftp.secure { Kind::Ftps } else { Kind::Ftp };
+            session.host = ftp.host;
+            session.port = ftp.port.to_string();
+            session.user = ftp.user;
+        }
+        Link::Sftp(target) => {
+            session.kind = Kind::Sftp;
+            session.host = target.host;
+            session.user = target.user.unwrap_or_default();
+            session.port = target.port.map(|p| p.to_string()).unwrap_or_default();
+        }
+    }
+    if session.name.is_empty() {
+        session.name = session.host.clone();
+    }
+    session
 }
 
 /// Whether a name in sessions.toml means the session.
@@ -1936,6 +1968,45 @@ mod tests {
                 .expect("read")
                 .contains("lotse-follow")
         );
+    }
+
+    /// What "Bookmark This Session…" of a tab shows (GitHub issue 46).
+    #[test]
+    fn typed_connections_give_the_values_of_a_session() {
+        let target = crate::ssh::Target::parse("me@srv.example:2222").expect("target");
+        let ssh = of_ssh(&target);
+        assert_eq!(ssh.kind, Kind::Ssh);
+        assert_eq!(
+            (ssh.name.as_str(), ssh.host.as_str(), ssh.port.as_str()),
+            ("srv.example", "srv.example", "2222")
+        );
+        assert_eq!(ssh.user, "me");
+        let telnet = of_link(Link::Telnet {
+            host: "192.0.2.7".into(),
+            port: 2323,
+        });
+        assert_eq!(telnet.kind, Kind::Telnet);
+        assert_eq!(
+            (telnet.name.as_str(), telnet.port.as_str()),
+            ("192.0.2.7", "2323")
+        );
+        let ftp = of_link(Link::Ftp(plain::Ftp {
+            host: "files.example".into(),
+            port: 21,
+            user: String::new(),
+            secure: true,
+        }));
+        assert_eq!((ftp.kind, ftp.name.as_str()), (Kind::Ftps, "files.example"));
+        let profile = Profile::from_url("rdp://DOM\\me@desk.example:3390")
+            .expect("rdp")
+            .expect("valid");
+        let rdp = of_profile(&profile);
+        assert_eq!(rdp.kind, Kind::Rdp);
+        assert_eq!(
+            (rdp.host.as_str(), rdp.port.as_str(), rdp.user.as_str()),
+            ("desk.example", "3390", "me")
+        );
+        assert_eq!(rdp.domain, "DOM");
     }
 
     #[test]

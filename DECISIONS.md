@@ -5906,3 +5906,19 @@ of one number.
       for Windows+R, "logoff" and Enter, and ignores them after F11; the
       dialog test and the core tests for the file. Not tested: a real
       Windows server (none here).
+
+401. **A menu of the tab: bookmark this session.** GitHub issue 46 asks for
+    "Bookmark this session" in the right-click menu; the tabs had none.
+    - A right click on a tab, the menu key or Shift+F10 opens it: "Bookmark
+      This Session…" where the tab is no session of the tree, "Edit
+      Session…" where it is one (as the menu of its row, for a host of
+      ~/.ssh/config its own dialog), and "Close Tab". A local terminal has
+      nothing to save: the entry is there, but off.
+    - Each tab keeps what it was opened with as the values of the session
+      dialog (`Session::bookmark`): `manage::of_ssh` for SSH, `of_profile`
+      for RDP, `of_link` for telnet, serial, SFTP, FTP and VNC, the same
+      code that reads a saved session. The name is the host; the dialog
+      starts on it.
+    - Tests: `tab_menu_bookmarks_and_edits` (a local terminal, a typed
+      address, a host of the tree, closing), and
+      `typed_connections_give_the_values_of_a_session` in the core.

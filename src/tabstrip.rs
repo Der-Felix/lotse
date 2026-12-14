@@ -72,6 +72,9 @@ pub fn kind_image(kind: Kind) -> gtk::Image {
         .build()
 }
 
+/// Opens the menu of a tab, on its widget at a point of it.
+type MenuHandler = Box<dyn Fn(&adw::TabPage, &gtk::Widget, f64, f64)>;
+
 #[derive(Clone)]
 pub struct TabStrip {
     root: gtk::ScrolledWindow,
@@ -79,6 +82,9 @@ pub struct TabStrip {
     tabs: adw::TabView,
     widgets: Rc<RefCell<Vec<(adw::TabPage, gtk::Box)>>>,
     home: Rc<HomeTab>,
+    /// The right mouse button, the menu key or Shift+F10 on a tab (GitHub
+    /// issue 46).
+    on_menu: Rc<RefCell<Option<MenuHandler>>>,
 }
 
 type HomeHandler = Box<dyn Fn(bool)>;
@@ -132,6 +138,7 @@ impl TabStrip {
             row,
             tabs: tabs.clone(),
             widgets: Rc::default(),
+            on_menu: Rc::default(),
             home: Rc::new(HomeTab {
                 tab: home_tab.clone(),
                 shown: Cell::new(false),
@@ -221,6 +228,23 @@ impl TabStrip {
     }
 
     /// Runs when the start page is shown or gives way to the tabs.
+    pub fn connect_menu(&self, handler: impl Fn(&adw::TabPage, &gtk::Widget, f64, f64) + 'static) {
+        *self.on_menu.borrow_mut() = Some(Box::new(handler));
+    }
+
+    fn open_menu(&self, page: &adw::TabPage, x: f64, y: f64) {
+        let Some(tab) = self.tab_of(page) else { return };
+        if let Some(handler) = &*self.on_menu.borrow() {
+            handler(page, tab.upcast_ref(), x, y);
+        }
+    }
+
+    /// The menu of a tab, as the right mouse button opens it.
+    #[cfg(test)]
+    pub fn press_menu(&self, page: &adw::TabPage) {
+        self.open_menu(page, 4.0, 4.0);
+    }
+
     pub fn connect_home(&self, handler: impl Fn(bool) + 'static) {
         *self.home.on_change.borrow_mut() = Some(Box::new(handler));
     }
@@ -342,6 +366,23 @@ impl TabStrip {
         ));
         tab.add_controller(middle);
 
+        // The right button opens the menu of the tab (GitHub issue 46).
+        let right = gtk::GestureClick::builder()
+            .button(gdk::BUTTON_SECONDARY)
+            .build();
+        let strip = self.downgrade();
+        right.connect_pressed(glib::clone!(
+            #[weak]
+            page,
+            move |click, _, x, y| {
+                click.set_state(gtk::EventSequenceState::Claimed);
+                if let Some(strip) = strip.upgrade() {
+                    strip.open_menu(&page, x, y);
+                }
+            }
+        ));
+        tab.add_controller(right);
+
         let keys = gtk::EventControllerKey::new();
         let strip = self.downgrade();
         keys.connect_key_pressed(glib::clone!(
@@ -405,6 +446,7 @@ impl TabStrip {
             tabs: self.tabs.downgrade(),
             widgets: Rc::downgrade(&self.widgets),
             home: Rc::downgrade(&self.home),
+            on_menu: Rc::downgrade(&self.on_menu),
         }
     }
 
@@ -486,6 +528,15 @@ impl TabStrip {
         let last = self.tabs.n_pages() - 1;
         // Other combinations belong to somebody else.
         let state = state & gtk::accelerator_get_default_mod_mask();
+        let menu = (key == gdk::Key::Menu && state.is_empty())
+            || (key == gdk::Key::F10 && state == gdk::ModifierType::SHIFT_MASK);
+        if menu {
+            if let Some(tab) = self.tab_of(page) {
+                let (width, height) = (tab.width(), tab.height());
+                self.open_menu(page, f64::from(width) / 2.0, f64::from(height) / 2.0);
+            }
+            return true;
+        }
         let moves = state == gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
         if !moves && !state.is_empty() {
             return false;
@@ -605,6 +656,7 @@ struct WeakStrip {
     tabs: glib::WeakRef<adw::TabView>,
     widgets: std::rc::Weak<RefCell<Vec<(adw::TabPage, gtk::Box)>>>,
     home: std::rc::Weak<HomeTab>,
+    on_menu: std::rc::Weak<RefCell<Option<MenuHandler>>>,
 }
 
 impl WeakStrip {
@@ -615,6 +667,7 @@ impl WeakStrip {
             tabs: self.tabs.upgrade()?,
             widgets: self.widgets.upgrade()?,
             home: self.home.upgrade()?,
+            on_menu: self.on_menu.upgrade()?,
         })
     }
 }

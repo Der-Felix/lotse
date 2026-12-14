@@ -20,6 +20,11 @@ published; none of them was uploaded.
 - RDP sessions can sign out on the server when "Disconnect" is clicked:
   "Sign out when disconnecting" in the session dialog (GitHub issue 45).
 
+- A right click on a tab, or the menu key, opens its menu: "Bookmark This
+  Session…" saves a connection opened by quick connect as a session, "Edit
+  Session…" edits the session of the tree, and "Close Tab" (GitHub issue
+  46).
+
 ### Changed
 - MultiExec always shows its terminals side by side; the button "All at
   Once" is gone, and the end of a split brings the tiles back (GitHub

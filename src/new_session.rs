@@ -383,6 +383,12 @@ impl NewSessionDialog {
         this
     }
 
+    /// A new session with these values, as "Bookmark This Session…" of a
+    /// tab gives them (GitHub issue 46).
+    pub fn prefill(self: &Rc<Self>, session: &NewSession) {
+        self.show(session);
+    }
+
     /// F2 in the tree: the tab of the name in front and the keyboard on the
     /// name, all of it selected (GitHub issues 36 and 39).
     pub fn start_on_name(&self) {

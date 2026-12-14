@@ -210,6 +210,12 @@ tab that is chosen or opened leaves it.
 The title of a tab is the target for SSH, the profile name for RDP and "Local"
 for a local shell; a title set by the shell appears only as a tooltip.
 
+A right click on a tab, or the menu key on it, opens its menu. "Bookmark This
+Session…" opens the dialog of a new session with what the tab connects to, for
+a connection opened by quick connect; the name is the host until you change
+it. For a tab of a session in the tree the entry is "Edit Session…". "Close
+Tab" closes it.
+
 A local tab closes when its shell ends. SSH and RDP tabs stay open after the
 end and show why, so that the last output or the error can be read. Both then
 offer "Connect again", which starts the session again in the same tab.
