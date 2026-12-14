@@ -12,7 +12,7 @@ use gtk::{gio, glib};
 
 use crate::export_dialog::ExportDialog;
 use crate::extras::Extras;
-use crate::files_view::FilesView;
+use crate::files_view::{FilesView, Server};
 use crate::forwards;
 use crate::ftp_tab::{FtpTab, State as FtpState};
 use crate::gateway_link;
@@ -368,6 +368,9 @@ const LOAD_TIME: Duration = Duration::from_secs(4);
 const NOTICE_TIME: Duration = Duration::from_secs(2);
 
 type SettingsChange = Box<dyn Fn(&mut Settings)>;
+
+/// How the files of a tab are reached, for another browser of them.
+type FilesSource = Rc<dyn Fn() -> Option<crate::sftp::Start>>;
 
 pub struct MainWindow {
     window: adw::ApplicationWindow,
@@ -788,12 +791,18 @@ impl MainWindow {
                     if let Some(ftp) = &session.ftp {
                         ftp.close();
                     }
+                    let side = this.side.browsers.upcast_ref::<gtk::Widget>();
                     if let Some(browser) = session.browser.take() {
                         browser.close();
-                        // That of an SFTP tab went with the tab.
-                        if session.files.is_none() {
+                        // That of an SFTP tab or of two columns went with
+                        // the tab.
+                        if browser.widget().parent().as_ref() == Some(side) {
                             this.side.browsers.remove(browser.widget());
                         }
+                    }
+                    // "Connect over SSH" of an RDP tab.
+                    if let Some(offer) = session.files_offer.take() {
+                        this.side.browsers.remove(&offer);
                     }
                 }
                 // Instead of an empty area.
@@ -902,6 +911,7 @@ impl MainWindow {
     fn setup_actions(self: &Rc<Self>) {
         self.setup_tab_menu();
         self.add_action("files-over-ssh", |this| this.connect_files_over_ssh());
+        self.add_action("files-two-columns", |this| this.open_two_columns());
         *self.keep_alive.borrow_mut() = Some(self.clone());
         let weak = Rc::downgrade(self);
         let this = weak.clone();
@@ -2495,6 +2505,120 @@ impl MainWindow {
         });
     }
 
+    /// How the files of this tab are reached, where it has a connection for
+    /// them: a connected SSH tab, an SFTP tab, an RDP tab whose files were
+    /// asked for. Not a tab that shows the files of another.
+    fn files_source(session: &Rc<Session>) -> Option<FilesSource> {
+        if session.offers_ssh_files() {
+            let login = session.files_login.borrow().clone()?;
+            return Some(Rc::new(move || Some(login.clone())));
+        }
+        let own = match session.kind {
+            Kind::Ssh => session.is_up() && session.connected.get() != Some(false),
+            Kind::Sftp => session.files.is_some() && session.shows_connected(),
+            _ => false,
+        };
+        if !own {
+            return None;
+        }
+        let (master, of) = (session.master, Rc::downgrade(session));
+        Some(Rc::new(move || files_start(master, &of)))
+    }
+
+    /// The servers of the other tabs, for the left column of a files view
+    /// (GitHub issue 49).
+    fn offer_servers(self: &Rc<Self>, view: &Rc<FilesView>) {
+        let (this, own) = (Rc::downgrade(self), Rc::downgrade(view));
+        view.offer_servers(move || {
+            let Some(this) = this.upgrade() else {
+                return Vec::new();
+            };
+            let open = this.open.borrow();
+            let others = open.iter().filter(|s| {
+                let shown = s.files_view.as_ref().map(Rc::downgrade);
+                !shown.is_some_and(|shown| shown.ptr_eq(&own))
+            });
+            others
+                .filter_map(|s| {
+                    Some(Server {
+                        name: s.page.title().to_string(),
+                        start: Self::files_source(s)?,
+                    })
+                })
+                .collect()
+        });
+    }
+
+    /// "Open in Two Columns" in the sidebar: the files of the selected tab
+    /// in a tab of their own, this computer on the left (GitHub issue 49).
+    fn open_two_columns(self: &Rc<Self>) {
+        let Some(session) = self.selected_session() else {
+            return;
+        };
+        let Some(start) = Self::files_source(&session) else {
+            return;
+        };
+        let remote = SftpBrowser::new(Box::new(move || start()));
+        remote.set_server_name(&session.label);
+        remote.without_terminal();
+        let view = FilesView::new(&remote);
+        self.place_divider(&view);
+        self.offer_servers(&view);
+        let page = self.tabs.append(&split::wrap(view.widget()));
+        let taken: Vec<String> = self
+            .open
+            .borrow()
+            .iter()
+            .map(|s| s.page.title().to_string())
+            .collect();
+        page.set_title(&unique_title(&session.page.title(), &taken));
+        self.strip.add(&page, Kind::Sftp);
+        let opened = Rc::new(Session {
+            page: page.clone(),
+            alias: None,
+            label: session.label.clone(),
+            running: Cell::new(true),
+            // Its connection is the one of the other tab.
+            connected: Cell::new(Some(true)),
+            rdp: None,
+            terminal: None,
+            view: None,
+            command: RefCell::default(),
+            master: None,
+            browser: RefCell::new(Some(remote.clone())),
+            kind: Kind::Sftp,
+            files: None,
+            files_view: Some(view),
+            ftp: None,
+            sessions_chosen: Cell::new(false),
+            files_offered: Cell::new(false),
+            extras: Extras::default(),
+            endpoint: RefCell::new(session.endpoint.borrow().clone()),
+            jumps: RefCell::new(session.jumps.borrow().clone()),
+            log_level: RefCell::default(),
+            since: Cell::new(Some(Instant::now())),
+            was_up: Cell::new(true),
+            notice: RefCell::default(),
+            load: RefCell::default(),
+            gateway: None,
+            again: RefCell::default(),
+            bookmark: RefCell::default(),
+            files_target: RefCell::default(),
+            files_login: RefCell::default(),
+            files_offer: RefCell::default(),
+        });
+        self.open.borrow_mut().push(opened);
+        let window = self.window.downgrade();
+        remote.connect_changed(move || {
+            if let Some(window) = window.upgrade() {
+                let _ = WidgetExt::activate_action(&window, "win.refresh-status", None);
+            }
+        });
+        self.tabs.set_selected_page(&page);
+        remote.start();
+        self.update_status();
+    }
+
     /// "Connect over SSH", with what it does, for the sidebar of an RDP tab.
     fn files_offer_of(&self, session: &Session) -> gtk::Widget {
         if let Some(offer) = &*session.files_offer.borrow() {
@@ -4048,6 +4172,7 @@ impl MainWindow {
             browser.without_terminal();
             let view = FilesView::new(&browser);
             self.place_divider(&view);
+            self.offer_servers(&view);
             stack.add_named(view.widget(), Some("files"));
             stack.set_visible_child_name("login");
             (Some((stack, view)), Some(browser))
@@ -4672,6 +4797,12 @@ impl MainWindow {
         browser.connect_changed(move || {
             if let Some(window) = window.upgrade() {
                 let _ = WidgetExt::activate_action(&window, "win.refresh-status", None);
+            }
+        });
+        let window = self.window.downgrade();
+        browser.connect_two_columns(move || {
+            if let Some(window) = window.upgrade() {
+                let _ = WidgetExt::activate_action(&window, "win.files-two-columns", None);
             }
         });
         self.side.browsers.add_child(browser.widget());
@@ -10839,6 +10970,55 @@ mod tests {
         assert!(!offered() && !window.shows_sftp());
         window.window.close();
         settle(300);
+    }
+
+    /// Run with: scripts/ui-test.sh. "Open in Two Columns" in the sidebar
+    /// of an SSH tab (GitHub issue 49): a tab of its own, this computer on
+    /// the left, the server on the right over the same connection; the left
+    /// column offers the servers of the other tabs, not its own tab.
+    #[test]
+    #[ignore = "needs a display and the local ssh server"]
+    fn sshd_files_open_in_two_columns() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let ssh = open_shared(&window, "reports").await;
+                until("files by themselves", || window.shows_sftp()).await;
+                let session = window.selected_session().expect("session");
+                let side = session.browser.borrow().clone().expect("browser");
+                until("listing", || side.names() == ["sub", "one.txt"]).await;
+                let pages = window.tabs.n_pages();
+                side.press_two_columns();
+                until("tab", || window.tabs.n_pages() == pages + 1).await;
+                let opened = window.selected_session().expect("session");
+                assert_eq!(opened.kind, Kind::Sftp);
+                assert_ne!(opened.page, ssh);
+                assert_eq!(opened.page.title(), format!("{} (2)", ssh.title()));
+                let view = opened.files_view.clone().expect("two columns");
+                let remote = opened.browser.borrow().clone().expect("browser");
+                until("server column", || remote.names() == ["sub", "one.txt"]).await;
+                assert!(view.local().is_local());
+                // The SSH tab, not the new tab itself.
+                let texts = view.menu_texts();
+                assert_eq!(texts.len(), 2, "{texts:?}");
+                assert_eq!(texts[0], "This computer");
+                assert_eq!(texts[1], ssh.title().as_str());
+                view.choose_server(0);
+                let left = view.local();
+                assert!(!left.is_local());
+                until("left column", || left.names() == ["sub", "one.txt"]).await;
+                // The sidebar has no files of a tab that shows them itself.
+                assert!(!window.side.sftp.is_visible());
+                window.tabs.close_page(&opened.page);
+                window.tabs.set_selected_page(&ssh);
+                until("files again", || window.side.sftp.is_visible()).await;
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
     }
 
     /// Run with: scripts/ui-test.sh. The sidebar turns to the files of an SSH

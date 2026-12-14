@@ -5939,3 +5939,27 @@ of one number.
     - Tests: `sshd_rdp_server_files_over_ssh` (the target, the offer, the
       listing, the shared connection, the sidebar coming back),
       `the_files_of_a_desktop_go_over_ssh_on_port_22` in the core.
+
+403. **Two columns from the sidebar, another server on the left.** GitHub
+    issue 49 asks to open the files of the sidebar in the two columns of an
+    SFTP tab, and for the left column to show another server.
+    - "Open in Two Columns" sits at the end of the path field of the
+      sidebar's browser (the row of tools has no room left). It opens a tab
+      of the kind SFTP without a login of its own: its browser reaches the
+      files as the sidebar does (`files_source`: the shared connection, or
+      the login of an RDP tab), so it needs no second password on Linux.
+    - The heading of the left column is a menu in SFTP tabs and in these
+      tabs: this computer, or the server of another connected tab. FTP tabs
+      keep this computer; their files view is made inside the FTP tab.
+    - From server to server the selection is downloaded into a new folder
+      of the cache (as a drag does), uploaded from there, and the folder is
+      removed after the upload ended, failed or was cancelled. No direct
+      copy between servers: that would need a login from one to the other.
+      Both transfers are in the list at the bottom.
+    - A closed tab takes out of the sidebar only what is in it: the browser
+      of a tab of two columns never was (a GTK warning otherwise), and the
+      "Connect over SSH" page of an RDP tab (402) goes as well.
+    - Tests: `two_columns_copy_between_two_servers` (menu, both ways, the
+      folder of the cache gone, this computer again),
+      `sshd_files_open_in_two_columns` (the button, the new tab, the menu
+      without its own tab, the left column on the server).

@@ -81,6 +81,8 @@ struct Inner {
     follow: gtk::CheckButton,
     /// Goes to the folder typed into the path field.
     go: gtk::Button,
+    /// "Open in Two Columns", in the sidebar (GitHub issue 49).
+    columns: gtk::Button,
     new_folder: gtk::MenuButton,
     folder_name: gtk::Entry,
     new_file: gtk::MenuButton,
@@ -288,6 +290,10 @@ impl SftpBrowser {
         path_row.append(&path);
         path_row.append(&spinner);
         path_row.append(&go);
+        let columns = icon_button(crate::icons::TOOL_SPLIT, gettext("Open in Two Columns"));
+        columns.add_css_class("sftp-columns");
+        columns.set_visible(false);
+        path_row.append(&columns);
         let follow = gtk::CheckButton::with_label(&gettext("Follow terminal folder"));
         follow.set_tooltip_text(Some(&gettext(
             "On: the list goes wherever the shell of the terminal goes",
@@ -456,6 +462,7 @@ impl SftpBrowser {
             hidden,
             follow,
             go,
+            columns,
             new_folder,
             folder_name,
             new_file,
@@ -826,20 +833,46 @@ impl SftpBrowser {
     /// Uploads files and folders of this computer into the folder that is shown.
     /// False if that is not possible now.
     pub fn upload(&self, files: Vec<PathBuf>) -> bool {
+        self.upload_waiting(files).is_some()
+    }
+
+    /// The same, with the answer that tells how it ended.
+    pub fn upload_waiting(
+        &self,
+        files: Vec<PathBuf>,
+    ) -> Option<tokio::sync::oneshot::Receiver<Option<Summary>>> {
         let state = self.0.state.borrow();
         let (Some(client), Some(into)) = (state.client.clone(), state.current.clone()) else {
-            return false;
+            return None;
         };
         drop(state);
         if files.is_empty() || self.0.dragging.get() {
-            return false;
+            return None;
         }
-        drop(
+        Some(
             self.0
                 .transfers
                 .add(client, Request::Upload { files, into }),
-        );
-        true
+        )
+    }
+
+    /// Downloads what is selected into a new folder of the cache, for
+    /// another server (GitHub issue 49): that folder and the files that
+    /// arrived. The folder is the caller's to remove.
+    pub async fn fetch_selected(&self) -> Option<(PathBuf, Vec<PathBuf>)> {
+        let items = self.selected_items()?;
+        self.fetch_into_cache(items).await
+    }
+
+    /// Whether these are the files of this computer.
+    pub fn is_local(&self) -> bool {
+        self.0.local
+    }
+
+    /// Shows "Open in Two Columns", which calls `f`.
+    pub fn connect_two_columns(&self, f: impl Fn() + 'static) {
+        self.0.columns.set_visible(true);
+        self.0.columns.connect_clicked(move |_| f());
     }
 
     /// Downloads what is selected into a folder of this computer. The answer
@@ -962,6 +995,12 @@ impl SftpBrowser {
     /// Downloads dragged entries into a new folder of the cache and returns the
     /// files that arrived.
     async fn fetch_dragged(&self, items: Vec<Item>) -> Option<Vec<PathBuf>> {
+        self.fetch_into_cache(items).await.map(|(_, paths)| paths)
+    }
+
+    /// Downloads entries into a new folder of the cache: the folder and the
+    /// files that arrived.
+    async fn fetch_into_cache(&self, items: Vec<Item>) -> Option<(PathBuf, Vec<PathBuf>)> {
         let into = io::run(drag_folder()).await??;
         let client = self.0.state.borrow().client.clone()?;
         let names: Vec<_> = items
@@ -982,7 +1021,7 @@ impl SftpBrowser {
                     paths.push(path);
                 }
             }
-            paths
+            (into, paths)
         })
         .await
     }
@@ -2271,20 +2310,27 @@ pub mod tests {
 
     pub const SERVER: &str = "/usr/lib/openssh/sftp-server";
 
+    /// sftp-server in a folder, on a pipe.
+    pub fn pipe_start(dir: &Path) -> crate::sftp::Start {
+        let script = format!("cd \"$1\" && exec {SERVER} -e");
+        let dir = dir.to_str().expect("path").to_owned();
+        ["sh", "-c", &script, "sh", &dir]
+            .map(str::to_owned)
+            .to_vec()
+            .into()
+    }
+
     impl SftpBrowser {
         /// A browser on sftp-server, started in `dir` as its home.
         pub fn on_pipe(dir: &Path) -> Self {
             let start = dir.to_owned();
-            Self::new(Box::new(move || {
-                let script = format!("cd \"$1\" && exec {SERVER} -e");
-                let dir = start.to_str().expect("path").to_owned();
-                Some(
-                    ["sh", "-c", &script, "sh", &dir]
-                        .map(str::to_owned)
-                        .to_vec()
-                        .into(),
-                )
-            }))
+            Self::new(Box::new(move || Some(pipe_start(&start))))
+        }
+
+        /// "Open in Two Columns", where it is shown.
+        pub fn press_two_columns(&self) {
+            assert!(self.0.columns.is_visible());
+            self.0.columns.emit_clicked();
         }
 
         /// Goes to a folder as if it was typed into the path field.

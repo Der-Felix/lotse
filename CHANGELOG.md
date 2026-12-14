@@ -29,6 +29,11 @@ published; none of them was uploaded.
   "Connect over SSH" logs in with the host and user of the session, port 22
   (GitHub issue 48).
 
+- "Open in Two Columns" in the files of the sidebar opens them in a tab of
+  their own, this computer on the left. The left column of a files tab can
+  show the server of another tab instead; files go from one to the other
+  through this computer (GitHub issue 49).
+
 ### Changed
 - MultiExec always shows its terminals side by side; the button "All at
   Once" is gone, and the end of a split brings the tiles back (GitHub

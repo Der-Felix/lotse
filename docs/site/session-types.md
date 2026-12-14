@@ -201,7 +201,20 @@ read again, new folder, hidden files) and sorting by name, size or date.
   shows how many transfers run or wait.
 - **The divider** between the columns can be moved; where it was left is kept
   in `settings.toml` (`files-divider`) for every files tab.
+- **Another server on the left:** in an SFTP tab, and in a tab opened with
+  "Open in Two Columns", the heading of the left column is a menu: "This
+  computer", or the server of another tab that is connected (SSH, SFTP, or
+  an RDP tab whose files were opened over SSH). Then the arrows copy from one
+  server to the other. Lotse downloads the selection into a folder of its
+  cache and uploads it from there; both steps are in the list of transfers,
+  and the folder goes afterwards. Nothing goes from server to server
+  directly.
 - The sidebar shows the sessions for these tabs, not a second browser.
+
+The browser in the sidebar of an SSH tab, or of an RDP tab whose files go
+over SSH, has a button "Open in Two Columns" at the end of its path field: it
+opens the same files in a tab of their own, in two columns, over the same
+connection. Closing that tab leaves the session as it is.
 
 
 ## FTP and FTPS
