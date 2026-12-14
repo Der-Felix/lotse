@@ -5829,12 +5829,13 @@ mod tests {
         let dialog = shown("session");
         check(&dialog, help::SESSION, Some("A session keeps how to reach"));
         let texts = infos(&dialog);
-        assert_eq!(texts.len(), 7, "{texts:?}");
+        assert_eq!(texts.len(), 8, "{texts:?}");
         for word in [
             "ssh -X",
             "ssh -A",
             "OSC 7",
             "ControlMaster",
+            "logoff",
             "plain text",
             "RDP and VNC",
             "ProxyJump",
