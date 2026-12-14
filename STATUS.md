@@ -2,6 +2,21 @@
 
 # Status
 
+## Release preparation of 1.8.1
+
+Part B of GitHub issue 42 (DECISIONS 404): a split is one tab with up to
+four panes. The tabs in its panes leave the strip, each tab keeps its own
+split, each pane can go back to its own tab or close, and the tab closes
+with all its panes. All open GitHub issues are fixed with it, but issue 1,
+which waits for its reporter.
+
+Tested in Debian 13 under WSL 2: 91 unit tests of the app, 264 of the
+core, all 160 UI tests in the build of the release, lintian without
+remarks. On Windows Server 2025: clippy, the unit tests (88 of the app,
+214 of the core) and the build. Not checked: the split by eye on a
+desktop (the dividers, the line above each pane, the "+N" on the tab),
+Windows 10 and 11.
+
 ## Release preparation of 1.8.0
 
 GitHub issues 44 to 49 (DECISIONS 398 to 403): Ctrl+C and Ctrl+V in the
