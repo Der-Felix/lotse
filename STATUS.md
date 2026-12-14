@@ -2,6 +2,23 @@
 
 # Status
 
+## Release preparation of 1.8.0
+
+GitHub issues 44 to 49 (DECISIONS 398 to 403): Ctrl+C and Ctrl+V in the
+session tree, signing out of RDP when disconnecting, a menu on tabs with
+"Bookmark This Session…", MultiExec only here for a while and for all open
+terminals, the files of an RDP tab over SSH, and the files of the sidebar
+in two columns with a second server on the left. 1.7.1 was never released;
+its changes are part of 1.8.0. Part B of issue 42 and the large settings
+window wait for the next version.
+
+Tested in Debian 13 under WSL 2: 90 unit tests of the app, 264 of the
+core, all 160 UI tests in the build of the release, lintian without
+remarks. On Windows Server 2025: clippy, the unit tests (87 of the app,
+214 of the core) and the build. Not checked: a real Windows RDP server
+for signing out (issue 45) and for its OpenSSH server (issue 48), the new
+menus and buttons by eye on a desktop, Windows 10 and 11.
+
 ## Release preparation of 1.7.1
 
 GitHub issues 29 and 31, reopened (DECISIONS 390, 391), 38 to 41 and 43
