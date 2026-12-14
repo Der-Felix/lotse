@@ -383,8 +383,6 @@ pub struct MainWindow {
     views: gtk::Stack,
     /// Keys of the sessions opened last, newest first.
     recent: RefCell<Vec<String>>,
-    /// The selected tab, remembered to know the one before it when it changes.
-    primary: RefCell<Option<adw::TabPage>>,
     sidebar: gtk::Box,
     side: Sidebar,
     toolbar: Toolbar,
@@ -665,7 +663,6 @@ impl MainWindow {
             sessions,
             toasts,
             split,
-            primary: RefCell::default(),
             status_dot,
             status_target,
             status_details,
@@ -756,6 +753,23 @@ impl MainWindow {
         this.strip.connect_menu({
             let call = call.clone();
             move |page, widget, x, y| call(&|this| this.tab_menu(page, widget, x, y))
+        });
+        // A split tab closes with all its panes (GitHub issue 42).
+        this.strip.connect_close({
+            let call = call.clone();
+            move |page| call(&|this| this.close_split_tab(page))
+        });
+        this.split.connect_pane({
+            let call = call.clone();
+            move |action, page| call(&|this| this.pane_action(action, page))
+        });
+        // Before the tab view selects another tab in place of a closing one.
+        this.tabs.connect_close_page({
+            let call = call.clone();
+            move |_, page| {
+                call(&|this| this.split_lost(page));
+                glib::Propagation::Proceed
+            }
         });
         this.strip.connect_home({
             let call = call.clone();
@@ -950,11 +964,11 @@ impl MainWindow {
         });
         self.add_action("next-tab", |this| {
             this.strip.show_home(false);
-            this.tabs.select_next_page();
+            this.select_shown_tab(1);
         });
         self.add_action("previous-tab", |this| {
             this.strip.show_home(false);
-            this.tabs.select_previous_page();
+            this.select_shown_tab(-1);
         });
         self.add_action("rdp-test", |this| {
             this.open_rdp_test();
@@ -1107,9 +1121,7 @@ impl MainWindow {
         let this = Rc::downgrade(self);
         shown.connect_activate(move |_, _| {
             if let Some(this) = this.upgrade() {
-                let on = this.split.orientation().is_some();
-                let orientation = this.split_orientation.get();
-                this.set_split((!on).then_some(orientation));
+                this.press_split();
             }
         });
         self.window.add_action(&shown);
@@ -1231,17 +1243,14 @@ impl MainWindow {
         });
         self.add_action("focus-tabs", |this| this.strip.focus_active());
         // The pane that the keyboard enters is the one that the status bar and
-        // the actions are about, until it enters the other one.
-        for (widget, second) in [
-            (self.split.holder().clone().upcast::<gtk::Widget>(), true),
-            (self.tabs.clone().upcast(), false),
-        ] {
+        // the actions are about, until it enters another one.
+        for (index, widget) in self.split.holders().into_iter().enumerate() {
             let focus = gtk::EventControllerFocus::new();
             let this = Rc::downgrade(self);
             focus.connect_enter(move |_| {
                 if let Some(this) = this.upgrade() {
-                    this.split.set_active(second);
-                    this.strip.set_secondary(this.split.page().as_ref());
+                    this.split.set_active(index);
+                    this.mark_splits();
                     this.follow_tab();
                     this.update_status();
                 }
@@ -1570,15 +1579,16 @@ impl MainWindow {
         self.sidebar.set_visible(shown);
     }
 
-    /// The tab that the user works in: the one in the second pane of a split
-    /// view if the keyboard was there last, else the selected one.
+    /// The tab that the user works in: the one in the pane of a split tab
+    /// that the keyboard was in last, else the selected one.
     fn active_page(&self) -> Option<adw::TabPage> {
         // On the start page no tab is worked in.
         if self.strip.home_shown() {
             return None;
         }
-        if self.split.is_active() {
-            return self.split.page();
+        self.follow_focus();
+        if let Some(page) = self.split.active_member() {
+            return Some(page);
         }
         // In the tiles of MultiExec: the tile with the keyboard.
         let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
@@ -1588,16 +1598,52 @@ impl MainWindow {
         self.tabs.selected_page()
     }
 
-    /// Tabs that can go into the second pane: all but the selected one and RDP
-    /// tabs, whose picture belongs to one place.
+    /// Tabs that can go into a pane of the selected one: all but the selected
+    /// one, those in a split already and RDP tabs, whose picture belongs to
+    /// one place.
     fn split_candidates(&self) -> Vec<adw::TabPage> {
         let selected = self.tabs.selected_page();
+        let split = self.split.groups().concat();
         let open = self.open.borrow();
         let pages = (0..self.tabs.n_pages()).map(|i| self.tabs.nth_page(i));
         pages
-            .filter(|page| Some(page) != selected.as_ref())
+            .filter(|page| Some(page) != selected.as_ref() && !split.contains(page))
             .filter(|page| open.iter().any(|s| s.page == *page && s.rdp.is_none()))
             .collect()
+    }
+
+    /// Selects the next or the previous tab of the strip, past the tabs in
+    /// the panes of a split tab.
+    fn select_shown_tab(&self, step: i32) {
+        let Some(selected) = self.tabs.selected_page() else {
+            return;
+        };
+        let mut position = self.tabs.page_position(&selected) + step;
+        while (0..self.tabs.n_pages()).contains(&position) {
+            let page = self.tabs.nth_page(position);
+            if !self.split.is_hidden(&page) {
+                self.tabs.set_selected_page(&page);
+                return;
+            }
+            position += step;
+        }
+    }
+
+    /// The Split button: one more pane for the selected tab, up to four; with
+    /// four, a single view again (GitHub issue 42).
+    fn press_split(self: &Rc<Self>) {
+        let count = self
+            .tabs
+            .selected_page()
+            .and_then(|page| self.split.group_of(&page))
+            .map_or(1, |members| members.len());
+        if count >= split::MOST {
+            self.set_split(None);
+        } else if count > 1 {
+            self.add_pane(self.split_orientation.get());
+        } else {
+            self.set_split(Some(self.split_orientation.get()));
+        }
     }
 
     /// Splits the view, changes how it is split, or ends the split.
@@ -1607,7 +1653,9 @@ impl MainWindow {
             self.set_tiles(false);
         }
         let Some(orientation) = orientation else {
-            self.split.clear();
+            if let Some(main) = self.tabs.selected_page() {
+                self.split.dissolve(&main);
+            }
             self.split_changed();
             // MultiExec shows its terminals at once again (GitHub issue 47).
             if !self.multi.borrow().is_empty() {
@@ -1618,30 +1666,157 @@ impl MainWindow {
         if self.tabs.selected_page().is_none() {
             self.open_local_terminal();
         }
+        let Some(main) = self.tabs.selected_page() else {
+            return;
+        };
+        if self.split.group_of(&main).is_some() {
+            // Only another way.
+            self.split.set_orientation(&main, orientation);
+            self.split_changed();
+            return;
+        }
+        self.add_pane(orientation);
+    }
+
+    /// One more pane for the selected tab: the tab after it, or a new local
+    /// terminal when there is none.
+    fn add_pane(self: &Rc<Self>, orientation: gtk::Orientation) {
+        let Some(main) = self.tabs.selected_page() else {
+            return;
+        };
+        if self
+            .split
+            .group_of(&main)
+            .is_some_and(|members| members.len() >= split::MOST)
+        {
+            self.show_message(&gettext("A tab is split into four panes at most."));
+            return;
+        }
         if self.split_candidates().is_empty() {
             // A new terminal beside the tab that is there, which stays selected.
-            let selected = self.tabs.selected_page();
             self.open_local_terminal();
-            if let Some(selected) = selected {
-                self.tabs.set_selected_page(&selected);
-            }
+            self.tabs.set_selected_page(&main);
         }
         let candidates = self.split_candidates();
-        let kept = self.split.page().filter(|page| candidates.contains(page));
-        // Else the tab after the selected one.
-        let selected = self.tabs.selected_page();
-        let position = selected.map_or(0, |page| self.tabs.page_position(&page));
+        let position = self.tabs.page_position(&main);
         let after = candidates
             .iter()
             .find(|page| self.tabs.page_position(page) > position);
-        match kept.or(after.cloned()).or(candidates.first().cloned()) {
-            Some(page) => self.split.show(&page, orientation),
-            None => {
-                self.split.clear();
-                self.show_message(&gettext("There is no tab to show beside this one."));
+        match after.or(candidates.first()).cloned() {
+            Some(page) => {
+                self.join(&main, &page, orientation);
             }
+            None => self.show_message(&gettext("There is no tab to show beside this one.")),
         }
         self.split_changed();
+    }
+
+    /// Puts a tab into a pane of `main`; among the tabs it goes after the
+    /// others of the split, where it comes back when the split ends.
+    fn join(
+        &self,
+        main: &adw::TabPage,
+        page: &adw::TabPage,
+        orientation: gtk::Orientation,
+    ) -> bool {
+        if !self.split.add(main, page, orientation) {
+            self.show_message(&gettext("A tab is split into four panes at most."));
+            return false;
+        }
+        let others = self.split.group_of(main).map_or(0, |m| m.len() - 2);
+        let before = self.tabs.page_position(page) < self.tabs.page_position(main);
+        let main_at = self.tabs.page_position(main) - i32::from(before);
+        let count = i32::try_from(others).unwrap_or(0);
+        let to = (main_at + count + 1).min(self.tabs.n_pages() - 1);
+        self.tabs.reorder_page(page, to);
+        true
+    }
+
+    /// The buttons above a pane.
+    fn pane_action(&self, action: split::PaneAction, page: &adw::TabPage) {
+        match action {
+            split::PaneAction::Close => {
+                self.tabs.close_page(page);
+            }
+            split::PaneAction::TakeOut => {
+                let Some(members) = self.split.group_of(page) else {
+                    return;
+                };
+                let worked = self.worked_member();
+                let rest = self.split.remove(page);
+                // The rest of the split stays in view.
+                if members.first() == Some(page) {
+                    let next = rest.or_else(|| members.iter().find(|m| *m != page).cloned());
+                    if let Some(next) = next {
+                        self.tabs.set_selected_page(&next);
+                    }
+                }
+                self.split.show_for(self.tabs.selected_page().as_ref());
+                self.keep_worked(worked.filter(|w| w != page), 0);
+                self.split_changed();
+            }
+        }
+    }
+
+    /// The tab of the pane worked in, if the selected tab is split.
+    fn worked_member(&self) -> Option<adw::TabPage> {
+        self.split.members().get(self.split.active()).cloned()
+    }
+
+    /// After panes moved, the one worked in is that of the same tab, else
+    /// the one at `fallback` or the last. Returns its tab.
+    fn keep_worked(&self, worked: Option<adw::TabPage>, fallback: usize) -> Option<adw::TabPage> {
+        let members = self.split.members();
+        if members.is_empty() {
+            return None;
+        }
+        let index = worked
+            .and_then(|w| members.iter().position(|m| *m == w))
+            .unwrap_or_else(|| fallback.min(members.len() - 1));
+        self.split.set_active(index);
+        members.get(index).cloned()
+    }
+
+    /// The close button of a tab of the strip: with a split, every tab in
+    /// its panes closes too.
+    fn close_split_tab(&self, page: &adw::TabPage) {
+        let members = self
+            .split
+            .group_of(page)
+            .unwrap_or_else(|| vec![page.clone()]);
+        for member in members.iter().rev() {
+            self.tabs.close_page(member);
+        }
+    }
+
+    /// The tabs of the strip show which are split: the name of the pane that
+    /// is worked in and the count of the others; those in panes are hidden.
+    fn mark_splits(&self) {
+        let groups = self.split.groups();
+        let shown = self.split.members();
+        for position in 0..self.tabs.n_pages() {
+            let page = self.tabs.nth_page(position);
+            let hidden = self.split.is_hidden(&page);
+            self.strip.set_hidden(&page, hidden);
+            if hidden {
+                continue;
+            }
+            let Some(members) = groups.iter().find(|m| m.first() == Some(&page)) else {
+                self.strip.set_group(&page, None);
+                continue;
+            };
+            let worked = if shown.first() == Some(&page) {
+                shown.get(self.split.active()).cloned()
+            } else {
+                None
+            };
+            let title = worked.unwrap_or_else(|| page.clone()).title();
+            let names: Vec<String> = members.iter().map(|m| m.title().to_string()).collect();
+            let names = names.join("\n");
+            self.strip
+                .set_group(&page, Some((&title, members.len() - 1, &names)));
+        }
+        self.split.retitle();
     }
 
     /// Opens the session of the tab that the user works in once more, in the
@@ -1660,6 +1835,15 @@ impl MainWindow {
             ));
             return;
         };
+        let main = self.split.main_of(&page);
+        if self
+            .split
+            .group_of(&main)
+            .is_some_and(|members| members.len() >= split::MOST)
+        {
+            self.show_message(&gettext("A tab is split into four panes at most."));
+            return;
+        }
         // A split ends the tiles of MultiExec, which goes on in tabs.
         if self.split.is_tiled() {
             self.set_tiles(false);
@@ -1672,9 +1856,9 @@ impl MainWindow {
         }
     }
 
-    /// A new tab that "Split With Same Session" waits for: into the second
-    /// pane beside the tab it came from, which stays selected. Returns
-    /// whether it went there.
+    /// A new tab that "Split With Same Session" waits for: into a new pane
+    /// of the tab it came from, which stays selected, with the keyboard.
+    /// Returns whether it went there.
     fn place_beside(&self, page: &adw::TabPage, kind: Kind) -> bool {
         let next = self.split_next.borrow_mut().take();
         let Some((orientation, from, wanted)) = next else {
@@ -1684,29 +1868,45 @@ impl MainWindow {
         if wanted != kind || !there {
             return false;
         }
-        self.tabs.set_selected_page(&from);
-        self.split.show(page, orientation);
-        self.split.set_active(true);
+        let main = self.split.main_of(&from);
+        if !self.join(&main, page, orientation) {
+            return false;
+        }
+        self.split.set_orientation(&main, orientation);
+        self.tabs.set_selected_page(&main);
+        self.split.show_for(Some(&main));
+        let members = self.split.members();
+        let index = members.iter().position(|m| m == page).unwrap_or(0);
+        self.split.set_active(index);
         self.split_changed();
         true
     }
 
-    /// The selected tab changed. It is never in both panes: if it was in the
-    /// second one, the tab that was selected before takes its place there.
-    fn follow_split(&self) {
+    /// The selected tab changed. A tab in a pane of another one is shown
+    /// there: its split tab is selected, with the keyboard in its pane.
+    fn follow_split(self: &Rc<Self>) {
         let selected = self.tabs.selected_page();
-        let before = self.primary.replace(selected.clone());
-        let Some(orientation) = self.split.orientation() else {
-            return;
-        };
-        if self.split.page() != selected {
-            return;
-        }
-        self.split.clear();
-        let candidates = self.split_candidates();
-        let next = before.filter(|page| candidates.contains(page));
-        if let Some(page) = next.or(candidates.first().cloned()) {
-            self.split.show(&page, orientation);
+        if let Some(selected) = &selected {
+            let main = self.split.main_of(selected);
+            if main != *selected {
+                let members = self.split.group_of(&main).unwrap_or_default();
+                let index = members.iter().position(|m| m == selected).unwrap_or(0);
+                // Which shows the split, by this function once more.
+                self.tabs.set_selected_page(&main);
+                self.split.set_active(index);
+                self.split_changed();
+                // The tab view gives the keyboard to the tab it shows, after
+                // this: the pane gets it back then.
+                let weak = Rc::downgrade(self);
+                glib::idle_add_local_once(move || {
+                    let Some(this) = weak.upgrade() else { return };
+                    if this.tabs.selected_page().as_ref() == Some(&main) {
+                        this.split.set_active(index);
+                        this.split_changed();
+                    }
+                });
+                return;
+            }
         }
         self.split_changed();
     }
@@ -1725,24 +1925,69 @@ impl MainWindow {
         }
     }
 
-    /// A tab is gone. If it was in the second pane, another one takes its place.
-    fn split_lost(&self, page: &adw::TabPage) {
-        let orientation = self.split.orientation();
-        let active = self.split.is_active();
-        if !self.split.forget(page) {
+    /// A tab closes or is gone: it leaves its split, whose rest stays in
+    /// view, with the keyboard in the pane it was in or the one before.
+    fn split_lost(self: &Rc<Self>, page: &adw::TabPage) {
+        let members = self.split.group_of(page);
+        let active = self.split.active();
+        let shown = self.split.members().first() == members.as_ref().and_then(|m| m.first());
+        let before = self.worked_member().filter(|w| w != page);
+        let rest = self.split.forget(page);
+        let Some(members) = members else {
             return;
+        };
+        if members.first() == Some(page) && self.tabs.selected_page().as_ref() == Some(page) {
+            let next = rest
+                .clone()
+                .or_else(|| members.iter().find(|m| *m != page).cloned());
+            if let Some(next) = next {
+                self.tabs.set_selected_page(&next);
+            }
         }
-        let candidates = self.split_candidates();
-        let next = candidates.iter().find(|other| *other != page);
-        if let (Some(next), Some(orientation)) = (next, orientation) {
-            self.split.show(next, orientation);
-            // Whoever worked in the second pane goes on there.
-            self.split.set_active(active);
+        self.split.show_for(self.tabs.selected_page().as_ref());
+        let mut worked = None;
+        if shown && rest.is_some() {
+            // The same tab as before, if it was not the one that went.
+            worked = self.keep_worked(before, active);
         }
         self.split_changed();
+        // The tab goes after this, and GTK moves the keyboard as it goes: the
+        // pane gets it back then.
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            let Some(this) = weak.upgrade() else { return };
+            let members = this.split.members();
+            if let Some(index) = worked.and_then(|page| members.iter().position(|m| *m == page)) {
+                this.split.set_active(index);
+                this.mark_splits();
+            }
+            this.focus_worked_pane();
+        });
     }
 
+    /// The keyboard to the pane that is worked in, unless the user is typing
+    /// somewhere else in the window.
+    fn focus_worked_pane(&self) {
+        let focus = gtk::prelude::RootExt::focus(&self.window);
+        if focus.is_some_and(|widget| !widget.is_ancestor(self.split.area())) {
+            return;
+        }
+        let page = self
+            .split
+            .active_member()
+            .or_else(|| self.tabs.selected_page());
+        let content = page
+            .filter(|_| !self.strip.home_shown())
+            .and_then(|page| self.split.content(&page));
+        if let Some(content) = content {
+            self.focus_content(&content);
+        }
+    }
+
+    /// The panes of the selected tab are put in place, and everything that
+    /// shows them follows.
     fn split_changed(&self) {
+        self.split.show_for(self.tabs.selected_page().as_ref());
         let name = match self.split.orientation() {
             Some(gtk::Orientation::Horizontal) => "horizontal",
             Some(_) => "vertical",
@@ -1756,30 +2001,39 @@ impl MainWindow {
         }
         let shown = self.split.orientation().is_some().to_variant();
         self.window.change_action_state("split-shown", &shown);
-        self.strip.set_secondary(self.split.page().as_ref());
+        self.mark_splits();
         // The content of tabs may have moved, and the keyboard with it or to
         // nowhere. It goes to the pane that is worked in, unless the user is
         // typing somewhere else in the window.
-        let focus = gtk::prelude::RootExt::focus(&self.window);
-        if focus.is_none_or(|widget| widget.is_ancestor(self.split.widget())) {
-            let content = self
-                .active_page()
-                .and_then(|page| self.split.content(&page));
-            if let Some(content) = content {
-                self.focus_content(&content);
-            }
-        }
+        self.focus_worked_pane();
         self.update_status();
     }
 
-    /// Moves the keyboard to the other pane of a split view.
-    fn focus_other_pane(&self) {
-        let page = if self.split.is_active() {
-            self.tabs.selected_page()
-        } else {
-            self.split.page()
+    /// The pane that has the keyboard is the one worked in. GTK gives the
+    /// keyboard back by itself after panes moved, without saying so to the
+    /// pane; the keyboard elsewhere in the window changes nothing.
+    fn follow_focus(&self) {
+        let Some(focus) = gtk::prelude::RootExt::focus(&self.window) else {
+            return;
         };
-        if let Some(content) = page.and_then(|page| self.split.content(&page)) {
+        let holders = self.split.holders();
+        if let Some(index) = holders.iter().position(|h| focus.is_ancestor(h)) {
+            if index != self.split.active() {
+                self.split.set_active(index);
+                self.mark_splits();
+            }
+        }
+    }
+
+    /// Moves the keyboard to the next pane of a split tab, round.
+    fn focus_other_pane(&self) {
+        self.follow_focus();
+        let members = self.split.members();
+        if members.len() < 2 {
+            return;
+        }
+        let next = &members[(self.split.active() + 1) % members.len()];
+        if let Some(content) = self.split.content(next) {
             self.focus_content(&content);
         }
     }
@@ -1957,8 +2211,8 @@ impl MainWindow {
     fn set_tiles(&self, on: bool) {
         let pages = self.multi.borrow().clone();
         if on && pages.len() >= 2 {
-            if self.split.page().is_some() {
-                self.split.clear();
+            if !self.split.groups().is_empty() {
+                self.split.dissolve_all();
                 self.split_changed();
             }
             self.strip.show_home(false);
@@ -3019,7 +3273,7 @@ impl MainWindow {
                 match action.name().as_str() {
                     "bookmark" => this.bookmark_tab(&page),
                     "edit" => this.edit_tab_session(&page),
-                    _ => this.tabs.close_page(&page),
+                    _ => this.close_split_tab(&page),
                 }
             });
             group.add_action(&action);
@@ -4274,7 +4528,7 @@ impl MainWindow {
             move || {
                 if let Some(this) = weak.upgrade() {
                     let shown = this.tabs.selected_page().as_ref() == Some(&page)
-                        || this.split.page().as_ref() == Some(&page);
+                        || this.split.members().contains(&page);
                     if !shown {
                         this.strip.set_activity(&page, true);
                     }
@@ -4524,7 +4778,9 @@ impl MainWindow {
         if on {
             if self.split.orientation().is_some() {
                 // The picture gets the whole screen.
-                self.split.clear();
+                if let Some(main) = self.tabs.selected_page() {
+                    self.split.dissolve(&main);
+                }
                 self.split_changed();
             }
             self.sidebar_before.set(self.sidebar.is_visible());
@@ -5504,25 +5760,46 @@ mod tests {
         activate("vertical");
         assert_eq!(window.tabs.n_pages(), count + 1);
         assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
-        let two = window.split.page().expect("second pane");
+        let two = window.split.members()[1].clone();
         assert_ne!(two, one);
         assert_eq!(two.title(), "probe (2)");
         assert_eq!(window.split.orientation(), Some(gtk::Orientation::Vertical));
-        assert!(window.split.is_active());
+        assert_eq!(window.split.active(), 1);
         assert_eq!(window.active_page().as_ref(), Some(&two));
+        // One tab in the strip (GitHub issue 42).
+        assert!(window.strip.is_hidden(&two) && !window.strip.is_hidden(&one));
         wait_until("two", || text(&two).contains("ready"));
         // Its own process.
         assert_ne!(text(&one).trim(), text(&two).trim());
 
-        // From the second pane: that tab once more, beside it.
+        // From the second pane: that tab once more, in a third pane of the
+        // same tab, with the keyboard.
         activate("horizontal");
         assert_eq!(window.tabs.n_pages(), count + 2);
-        assert_eq!(window.tabs.selected_page().as_ref(), Some(&two));
-        let three = window.split.page().expect("second pane");
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
+        let members = window.split.members();
+        assert_eq!(members.len(), 3);
+        let three = members[2].clone();
         assert!(three != one && three != two);
+        assert_eq!(three.title(), "probe (3)");
+        assert_eq!(window.active_page().as_ref(), Some(&three));
         assert_eq!(
             window.split.orientation(),
             Some(gtk::Orientation::Horizontal)
+        );
+        // A fourth, and no fifth.
+        activate("vertical");
+        assert_eq!(window.split.members().len(), 4);
+        let pages = window.tabs.n_pages();
+        window.messages.borrow_mut().clear();
+        activate("vertical");
+        settle(100);
+        assert_eq!(window.tabs.n_pages(), pages);
+        let said = window.messages.borrow().clone();
+        assert!(
+            said.iter()
+                .any(|m| m.starts_with("A tab is split into four")),
+            "{said:?}"
         );
 
         // An RDP tab is not opened twice: a message, no tab.
@@ -5535,7 +5812,7 @@ mod tests {
         activate("horizontal");
         settle(100);
         assert_eq!(window.tabs.n_pages(), pages);
-        assert_eq!(window.split.page(), None);
+        assert!(window.split.members().is_empty());
         let said = window.messages.borrow().clone();
         assert!(
             said.iter()
@@ -5568,8 +5845,10 @@ mod tests {
                 .to_vec(),
             title: title.into(),
         };
-        let holder = window.split.holder().clone();
-        assert!(!holder.is_visible() && state() == "none");
+        let holder = window.split.holders()[1].clone();
+        let holder = holder.downcast::<adw::Bin>().expect("pane");
+        assert!(holder.child().is_none() && state() == "none");
+        assert!(window.split.dividers().is_empty());
 
         // With one tab, the local terminal of the start, splitting opens
         // another one beside it; the tab that was there stays selected.
@@ -5579,25 +5858,23 @@ mod tests {
         activate("win.split", "horizontal");
         assert_eq!(window.tabs.n_pages(), 2);
         assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
-        let local = window.split.page().expect("second pane");
+        let local = window.split.members()[1].clone();
         assert_ne!(local, one);
         assert_eq!(state(), "horizontal");
-        assert_eq!(
-            window.split.widget().orientation(),
-            gtk::Orientation::Horizontal
-        );
-        // The tab is still a tab; its content is in the second pane.
-        assert!(holder.is_visible());
+        let divider = || window.split.dividers()[0].clone();
+        assert_eq!(divider().orientation(), gtk::Orientation::Horizontal);
+        // The tab is still a tab, hidden from the strip; its content is in
+        // the second pane. The strip shows one tab for both (GitHub issue 42).
         let local_content = holder.child().expect("content");
         assert_eq!(window.split.content(&local).as_ref(), Some(&local_content));
         assert!(shown(&local).is::<gtk::Label>());
         assert_eq!(shown(&one), one_content);
         assert_eq!(window.open.borrow().len(), 2);
+        assert!(window.strip.is_hidden(&local) && !window.strip.is_hidden(&one));
+        let tab_text = |page: &adw::TabPage| window.strip.shown_label(page).expect("tab");
+        assert_eq!(tab_text(&one), (one.title().to_string(), Some("+1".into())));
         settle(300);
-        let (width, position) = (
-            window.split.widget().width(),
-            window.split.widget().position(),
-        );
+        let (width, position) = (divider().width(), divider().position());
         assert!((position - width / 2).abs() < 20, "{position} of {width}");
         let label_of = |page: &adw::TabPage| {
             let open = window.open.borrow();
@@ -5618,14 +5895,11 @@ mod tests {
         // The other way, with the same tabs.
         activate("win.split", "vertical");
         assert_eq!(state(), "vertical");
-        assert_eq!(
-            window.split.widget().orientation(),
-            gtk::Orientation::Vertical
-        );
-        assert_eq!(window.split.page().as_ref(), Some(&local));
+        assert_eq!(divider().orientation(), gtk::Orientation::Vertical);
+        assert_eq!(window.split.members(), [one.clone(), local.clone()]);
 
-        // The pane that the keyboard was in last decides what the status bar
-        // and the actions are about.
+        // The pane that the keyboard was in last decides what the status bar,
+        // the actions and the name on the tab are about.
         let other_pane = || {
             WidgetExt::activate_action(&window.window, "win.other-pane", None).expect("action");
             settle(100);
@@ -5636,6 +5910,7 @@ mod tests {
         assert_eq!(window.selected_session().expect("session").page, local);
         assert!(window.selected_terminal().is_some());
         assert_eq!(window.status_target.label(), label_of(&local));
+        assert_eq!(tab_text(&one).0, local.title().to_string());
         // Splitting the other way keeps the pane that is worked in.
         activate("win.split", "horizontal");
         settle(100);
@@ -5651,38 +5926,159 @@ mod tests {
         settle(100);
         assert_eq!(window.active_page().as_ref(), Some(&one));
         assert_eq!(window.status_target.label(), label_of(&one));
+        assert_eq!(tab_text(&one).0, one.title().to_string());
 
-        // A third tab: selecting it keeps the second pane as it is.
+        // A third tab shows alone; the split stays with its own tab.
         window.open_terminal(&command("three"), Some("three".into()));
         let three = window.tabs.selected_page().expect("page");
-        assert_eq!(window.split.page().as_ref(), Some(&local));
-        // "Close tab" closes the tab of the pane that is worked in, and
-        // another tab takes its place there.
-        assert_eq!(window.status_target.label(), label_of(&three));
-        other_pane();
+        assert!(window.split.members().is_empty() && state() == "none");
+        assert!(window.split.dividers().is_empty());
+        assert!(window.strip.is_hidden(&local));
+        assert_eq!(tab_text(&three), ("three".into(), None));
+        // Selecting a tab that is in a pane shows its split, with the
+        // keyboard in that pane.
+        window.tabs.set_selected_page(&local);
+        settle(100);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
         assert_eq!(window.active_page().as_ref(), Some(&local));
-        assert_eq!(window.status_target.label(), label_of(&local));
-        assert_ne!(label_of(&three), label_of(&local));
+        assert!(focus_in(&local_content));
+        assert_eq!(state(), "vertical");
+        // Next and previous tab go past the tabs in panes.
+        WidgetExt::activate_action(&window.window, "win.next-tab", None).expect("action");
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&three));
+        WidgetExt::activate_action(&window.window, "win.previous-tab", None).expect("action");
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
+
+        // Split once more: a third pane with the tab that was free, one big
+        // pane and two beside it the other way; then a fourth, a new local
+        // terminal, in two rows of two; then a single view again.
+        let press = || {
+            WidgetExt::activate_action(&window.window, "win.split-shown", None).expect("action");
+            settle(100);
+        };
+        press();
+        assert_eq!(
+            window.split.members(),
+            [one.clone(), local.clone(), three.clone()]
+        );
+        let ways = || {
+            window
+                .split
+                .dividers()
+                .iter()
+                .map(|d| d.orientation())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ways(),
+            [gtk::Orientation::Vertical, gtk::Orientation::Horizontal]
+        );
+        assert_eq!(tab_text(&one).1.as_deref(), Some("+2"));
+        press();
+        let members = window.split.members();
+        assert_eq!((members.len(), window.tabs.n_pages()), (4, 4));
+        let four = members[3].clone();
+        assert_eq!(
+            ways(),
+            [
+                gtk::Orientation::Vertical,
+                gtk::Orientation::Horizontal,
+                gtk::Orientation::Horizontal
+            ]
+        );
+        assert!(
+            [&local, &three, &four]
+                .iter()
+                .all(|p| window.strip.is_hidden(p))
+        );
+        assert_eq!(tab_text(&one).1.as_deref(), Some("+3"));
+        // The tabs in the panes stay next to their tab.
+        let positions: Vec<i32> = members
+            .iter()
+            .map(|p| window.tabs.page_position(p))
+            .collect();
+        assert_eq!(positions, [0, 1, 2, 3]);
+        // Ctrl+Shift+O goes round all four.
+        shown(&one).grab_focus();
+        settle(100);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            other_pane();
+            seen.push(window.active_page().expect("page"));
+        }
+        assert_eq!(
+            seen,
+            [local.clone(), three.clone(), four.clone(), one.clone()]
+        );
+        press();
+        assert!(window.split.members().is_empty() && state() == "none");
+        assert!(members.iter().all(|p| !window.strip.is_hidden(p)));
+        assert_eq!(tab_text(&one), (one.title().to_string(), None));
+        assert!(
+            window
+                .split
+                .content(&three)
+                .is_some_and(|c| c.parent() == Some(three.child()))
+        );
+
+        // The buttons above a pane: one tab back into the strip, and one closed.
+        activate("win.split", "horizontal");
+        press();
+        press();
+        assert_eq!(window.split.members().len(), 4);
+        // The keyboard in the last pane stays with its tab when a pane
+        // before it goes.
+        let content = window.split.content(&four).expect("content");
+        window.focus_content(&content);
+        settle(100);
+        assert_eq!(window.active_page().as_ref(), Some(&four));
+        window.pane_action(split::PaneAction::TakeOut, &three);
+        settle(100);
+        assert_eq!(
+            window.split.members(),
+            [one.clone(), local.clone(), four.clone()]
+        );
+        assert_eq!(window.active_page().as_ref(), Some(&four));
+        assert!(focus_in(&content));
+        assert!(!window.strip.is_hidden(&three));
+        assert_eq!(window.split.content(&three), Some(shown(&three)));
+        window.pane_action(split::PaneAction::Close, &four);
+        settle(200);
+        assert_eq!(window.tabs.n_pages(), 3);
+        assert_eq!(window.split.members(), [one.clone(), local.clone()]);
+        // "Close tab" closes the tab of the pane that is worked in; the rest
+        // of the split stays.
+        window.pane_action(split::PaneAction::TakeOut, &one);
+        settle(100);
+        // Without its first tab the split goes on with the next one.
+        assert!(window.split.members().is_empty());
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&local));
+        window.tabs.set_selected_page(&one);
+        activate("win.split", "vertical");
+        press();
+        assert_eq!(window.split.members().len(), 3);
+        let second = window.split.members()[1].clone();
+        other_pane();
+        assert_eq!(window.active_page().as_ref(), Some(&second));
         WidgetExt::activate_action(&window.window, "win.close-tab", None).expect("action");
         settle(200);
-        assert_eq!(window.tabs.n_pages(), 2);
-        assert_eq!(window.split.page().as_ref(), Some(&one));
-        assert_eq!(window.tabs.selected_page().as_ref(), Some(&three));
-        // The keyboard stays in the second pane, with the tab that is there now.
-        assert!(focus_in(&one_content));
-        assert_eq!(window.active_page().as_ref(), Some(&one));
-
-        // Selecting the tab of the second pane swaps the two, and the keyboard
-        // goes with the selection.
+        assert_eq!(window.split.members().len(), 2);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
+        assert_eq!(window.split.active(), 1);
+        let rest = window.split.members()[1].clone();
+        assert!(focus_in(&window.split.content(&rest).expect("content")));
+        // The close button of the tab closes all its panes.
+        window.open_terminal(&command("free"), Some("free".into()));
+        let free = window.tabs.selected_page().expect("page");
         window.tabs.set_selected_page(&one);
         settle(100);
-        assert_eq!(window.split.page().as_ref(), Some(&three));
-        assert_eq!(shown(&one), one_content);
-        assert_eq!(state(), "vertical");
-        assert!(focus_in(&one_content));
-        assert_eq!(window.active_page().as_ref(), Some(&one));
+        window.strip.close(&one);
+        settle(300);
+        assert_eq!(window.tabs.n_pages(), 1);
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&free));
+        assert!(window.split.groups().is_empty());
 
-        // A local terminal whose program ends while it is in the second pane.
+        // A local terminal whose program ends while it is in a pane.
         let short = Command {
             env: Vec::new(),
             argv: ["sh", "-c", "sleep 1"].map(str::to_owned).to_vec(),
@@ -5690,51 +6086,41 @@ mod tests {
         };
         window.open_terminal(&short, None);
         let short = window.tabs.selected_page().expect("page");
-        window.tabs.set_selected_page(&three);
-        assert_eq!(window.split.page().as_ref(), Some(&short));
+        window.tabs.set_selected_page(&free);
+        activate("win.split", "horizontal");
+        assert_eq!(window.split.members(), [free.clone(), short.clone()]);
         // Meanwhile the user types somewhere else, and goes on doing so.
         window.quick_entry.grab_focus();
-        wait_until("the end of the program", || window.tabs.n_pages() == 2);
+        wait_until("the end of the program", || window.tabs.n_pages() == 1);
         settle(100);
         assert!(focus_in(window.quick_entry.upcast_ref()));
-        assert_eq!(window.split.page().as_ref(), Some(&one));
-        assert_eq!(window.tabs.selected_page().as_ref(), Some(&three));
-        // Closing the last other tab leaves nothing for the second pane.
-        window.tabs.close_page(&three);
-        settle(100);
-        assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
-        assert_eq!((window.split.page(), state().as_str()), (None, "none"));
-        assert!(!holder.is_visible() && holder.child().is_none());
-        assert_eq!(shown(&one), one_content);
-        assert_eq!(one_content.parent(), Some(one.child()));
+        assert!(window.split.members().is_empty() && state() == "none");
+        assert_eq!(window.tabs.selected_page().as_ref(), Some(&free));
+        assert!(holder.child().is_none());
+        assert!(!window.strip.is_hidden(&free));
 
-        // An RDP tab never goes into the second pane. Alone, it gets a
-        // terminal beside it and stays where it is.
+        // An RDP tab never goes into a pane. Alone, it gets a terminal
+        // beside it and stays where it is.
         let rdp = window.open_rdp_test();
         let rdp_page = window.tabs.selected_page().expect("page");
-        window.tabs.close_page(&one);
+        window.tabs.close_page(&free);
         settle(100);
         assert_eq!(window.tabs.n_pages(), 1);
         activate("win.split", "horizontal");
         assert_eq!(window.tabs.n_pages(), 2);
         assert_eq!(window.tabs.selected_page().as_ref(), Some(&rdp_page));
-        let beside = window.split.page().expect("second pane");
+        let beside = window.split.members()[1].clone();
         assert_ne!(beside, rdp_page);
         assert_eq!(shown(&rdp_page), *rdp.widget());
-        // Selecting the tab of the second pane cannot swap: the split ends.
-        window.tabs.set_selected_page(&beside);
-        assert_eq!((window.split.page(), state().as_str()), (None, "none"));
-        assert_eq!(shown(&rdp_page), *rdp.widget());
         // Full screen for RDP ends a split.
-        window.tabs.set_selected_page(&rdp_page);
-        activate("win.split", "vertical");
-        assert_eq!(window.split.page().as_ref(), Some(&beside));
         window.set_fullscreen(true);
         assert_eq!(state(), "none");
+        assert!(!window.strip.is_hidden(&beside));
         window.set_fullscreen(false);
         // The window may go while it is split.
+        window.tabs.set_selected_page(&rdp_page);
         activate("win.split", "horizontal");
-        assert!(window.split.page().is_some());
+        assert!(!window.split.members().is_empty());
         window.window.destroy();
         settle(300);
     }
@@ -6293,12 +6679,18 @@ mod tests {
         dialog.close();
         settle(200);
 
-        // Split shows two tabs and says so; pressed again, one.
+        // Split shows two tabs and says so; pressed again, a pane more, up
+        // to four; then one (GitHub issue 42).
         assert!(!toolbar.split.is_active());
         toolbar.split.emit_clicked();
         settle(200);
         assert!(window.split.orientation().is_some() && toolbar.split.is_active());
         assert_eq!(window.tabs.n_pages(), 2);
+        toolbar.split.emit_clicked();
+        toolbar.split.emit_clicked();
+        settle(200);
+        assert_eq!(window.split.members().len(), 4);
+        assert!(toolbar.split.is_active());
         toolbar.split.emit_clicked();
         settle(200);
         assert!(window.split.orientation().is_none() && !toolbar.split.is_active());
@@ -6306,18 +6698,19 @@ mod tests {
         activate("split", Some("vertical".to_variant()));
         settle(200);
         assert!(toolbar.split.is_active());
-        toolbar.split.emit_clicked();
+        activate("split", Some("none".to_variant()));
+        settle(200);
         toolbar.split.emit_clicked();
         settle(200);
         assert_eq!(window.split.orientation(), Some(gtk::Orientation::Vertical));
-        toolbar.split.emit_clicked();
-        settle(200);
         // A split that ends because its second tab is closed is no longer
         // shown as pressed.
+        activate("split", Some("none".to_variant()));
+        settle(200);
         toolbar.split.emit_clicked();
         settle(200);
         assert!(toolbar.split.is_active());
-        let second = window.split.page().expect("second pane");
+        let second = window.split.members()[1].clone();
         window.tabs.close_page(&second);
         settle(300);
         assert!(window.split.orientation().is_none() && !toolbar.split.is_active());
@@ -7719,7 +8112,7 @@ mod tests {
                 WidgetExt::activate_action(&window.window, "win.split-same", Some(&value))
                     .expect("action");
                 until("second tab", || window.tabs.n_pages() > count).await;
-                let two = window.split.page().expect("second pane");
+                let two = window.split.members()[1].clone();
                 assert_ne!(two, one);
                 assert_eq!(window.tabs.selected_page().as_ref(), Some(&one));
                 let content = window.split.content(&two).expect("content");

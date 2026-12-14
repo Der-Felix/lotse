@@ -29,8 +29,10 @@ text: **Session** (the dialog for a new session), **Tools**, **View**,
 **Split**, **MultiExec**, **Tunneling**, **Settings** and, at the right,
 **Help** (this documentation with F1, keyboard shortcuts, what is new,
 about Lotse). After an update, Lotse says once what is new in the version.
-Split and MultiExec stay pressed while two tabs are shown or while input
-goes to several terminals; pressed again, they end it. "View" sets the
+Split stays pressed while the selected tab is split; pressed again, it adds
+a pane, up to four, and with four it goes back to a single view. MultiExec
+stays pressed while input goes to several terminals; pressed again, it ends
+it. "View" sets the
 sidebar, whether its vertical tabs and the quick-connect field are shown
 (`show-rail` and `show-quick-connect` in settings.toml), the size of the
 toolbar (large symbols above the text, or compact
@@ -285,26 +287,36 @@ Tabs can be dragged onto another tab to take its place.
 
 ### Split view
 
-"Split" shows a second tab beside the selected one, and pressed again goes back
-to a single view. "View" chooses how: "Side by side", "One above the other",
-or "Single view"; the button then turns on the way chosen last. There are two
-panes, not more.
+"Split" splits the selected tab: a second tab goes into a pane beside it.
+Pressed again, it adds one more pane, up to four; with four, it goes back to
+a single view. "View" chooses how: "Side by side", "One above the other", or
+"Single view", which ends the split of the selected tab; the button then
+turns on the way chosen last. Two panes stand side by side or one above the
+other; three are one large pane with two beside it the other way; four are
+two rows of two. The dividers can be dragged.
 
-- The tab in the second pane stays a tab in the strip, where it is marked. Its
-  session is not touched.
-- The selected tab is never in both panes. Selecting the tab of the second pane
-  swaps the two.
-- With only one tab open, splitting opens a local terminal in the second pane.
+- A split tab is one tab in the strip. It shows the name of the pane that is
+  worked in and how many panes more, such as "+2"; its tooltip names all of
+  them. The tabs in the other panes leave the strip while they are there;
+  their sessions are not touched.
+- Each tab has its own split: selecting another tab shows that one, and the
+  split comes back with its tab.
+- Each pane has a line with its name, "Move to Own Tab", which puts it back in
+  the strip as a tab of its own, and a close button for that pane alone. The
+  close button of the tab in the strip closes all its panes.
+- The tab after the selected one goes into the new pane, if it is not split
+  itself or an RDP tab; else a new local terminal.
 - "Same session side by side" and "Same session one above the other" in
   "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
-  that has the keyboard once more, as a new tab in the second pane. This works
+  that has the keyboard once more, in a new pane of the same tab. This works
   for SSH, telnet and local terminals. An SSH session goes over the shared
   connection where there is one, so without a new login; on Windows it logs
   in again.
-- RDP tabs never go into the second pane, and RDP fullscreen ends the split.
-- The status bar, copy, paste, SFTP, Tunnel and "close tab" follow the pane
-  that the keyboard was in last. Ctrl+Shift+O moves the keyboard to the other
-  pane.
+- RDP tabs never go into a pane beside another tab, and RDP fullscreen ends
+  the split.
+- The status bar, copy, paste, SFTP, Tunnel and "close tab" (Ctrl+Shift+W) follow
+  the pane that the keyboard was in last. Ctrl+Shift+O moves the keyboard to
+  the next pane, round.
 - The split is not stored; a new window starts with a single view.
 
 

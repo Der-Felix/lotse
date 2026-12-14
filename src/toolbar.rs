@@ -54,7 +54,7 @@ pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
         (
             "win.other-pane",
             "<Ctrl><Shift>o",
-            gettext("Other pane of a split view"),
+            gettext("Next pane of a split tab"),
         ),
         (
             "win.focus-tabs",
@@ -236,7 +236,7 @@ impl Toolbar {
             &content(crate::icons::TOOL_SPLIT, "tool-split", &gettext("Split")),
             "win.split-shown",
         );
-        split.set_tooltip_text(Some(&gettext("Show two tabs at once")));
+        split.set_tooltip_text(Some(&gettext("Split the tab, up to four panes")));
         root.append(&split);
         let multi = toggle(
             &content(

@@ -5963,3 +5963,71 @@ of one number.
       folder of the cache gone, this computer again),
       `sshd_files_open_in_two_columns` (the button, the new tab, the menu
       without its own tab, the left column on the server).
+
+## Issue 42, part B (2026-12-14)
+
+404. **A split is one tab with up to four panes.** GitHub issue 42 asks,
+    besides the same session beside itself (decision 397), to show the
+    panes of a split in a single tab, not one tab per pane, and for up to
+    four of them. Changes decision 397 and the split view of before.
+    - A split belongs to a tab of the strip, its first pane. The tabs in
+      its other panes stay pages of the tab view (sessions, connections,
+      their place untouched) but leave the strip while they are there.
+      Every tab may have a split of its own; selecting another tab shows
+      that tab alone or with its own split, and the split comes back with
+      its tab. Before, the second pane belonged to the window and stayed
+      beside whichever tab was selected.
+    - Selecting a tab that is in a pane by other ways (the session tree,
+      MultiExec, a closing neighbour) selects its split tab and puts the
+      keyboard into that pane. Next and Previous tab and the arrow keys in
+      the strip go past the hidden tabs. A tab that joins a split moves
+      behind the others of it among the pages, so that a split that ends
+      puts them back next to their tab.
+    - Layout: two panes as chosen (side by side or one above the other);
+      three are one large pane and two beside it the other way; four are
+      two rows of two. Dividers are GtkPaned, set to the middle once their
+      size is known. The tree of dividers is built anew when the count or
+      the way changes, and it leaves the window first: a GtkPaned that
+      loses a child in the window looks for the keyboard and warns when it
+      is elsewhere.
+    - The tab in the strip shows the name of the pane worked in and "+N";
+      its tooltip names all. Each pane has a line with its name, "Move to
+      Own Tab" and a close button; these buttons take no keyboard, so that
+      it stays in the terminals. The close button, the middle button and
+      Delete on the tab close all its panes; "Close tab" (Ctrl+Shift+W)
+      and the tab menu's "Close Tab" for the pane worked in, resp. the
+      whole tab.
+    - "Split" adds a pane up to four and with four goes back to a single
+      view; "Single view" ends the split of the selected tab; "Side by
+      side" and "One above the other" change the way of a split that
+      stands. "Same session ..." adds a pane as well, and refuses a fifth
+      with a message.
+    - The pane worked in follows the keyboard: GTK gives it back by itself
+      after panes moved, without telling the pane, so the window reads the
+      pane from the focus whenever it asks for the tab worked in; the
+      keyboard elsewhere in the window changes nothing. After a tab of a
+      pane closed, or a tab in a pane was selected, the pane gets the
+      keyboard back once GTK is done (idle).
+    - When a pane goes (closed, or moved to its own tab), the keyboard
+      stays with the tab it was in, not with the place: the window keeps
+      the tab of the pane worked in, not its index (found by the review
+      before the commit).
+    - Known and left: a tab of the strip dragged or moved with
+      Ctrl+Shift+arrow away from the hidden tabs of its split leaves them
+      where they are among the pages; when the split ends they show there.
+      No tab is lost. Escape in the strip gives the keyboard to the first
+      pane, not to the one worked in.
+    - MultiExec's tiles end every split, as they ended the split before;
+      RDP fullscreen ends the split of its tab; RDP tabs still never go
+      into a pane beside another tab.
+    - Tests: `the_view_splits_both_ways` (two, three and four panes, the
+      strip, selecting a hidden tab, next and previous tab, Ctrl+Shift+O
+      round, Move to Own Tab, closing a pane, the tab and the window, RDP),
+      `the_same_session_opens_beside_itself` (up to four, no fifth), with
+      the keyboard kept when a pane before it goes,
+      `tabs_take_the_keyboard_and_change_places` (hidden tabs, the count,
+      closing through the window), `panes_stand_two_three_and_four_ways`,
+      and the toolbar test (the button up to four and back).
+    - Also: `two_columns_copy_between_two_servers` waited for the copied
+      file to exist and read it before it was whole; it waits for its
+      content now.

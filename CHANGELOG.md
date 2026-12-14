@@ -10,6 +10,18 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Changed
+- A split is one tab with up to four panes (GitHub issue 42): the tabs in
+  its panes leave the strip, the tab shows the name of the pane worked in
+  and how many more, and each tab keeps its own split. "Split" adds a pane
+  up to four; three panes are one large and two beside it, four are two
+  rows of two. Each pane has "Move to Own Tab" and a close button; the
+  close button of the tab closes all its panes. Ctrl+Shift+O goes round
+  the panes, and Next and Previous tab go past those in panes.
+
+### Fixed
+- A UI test of the two columns read a copied file before it was whole.
+
 ## [1.8.0] - 2026-12-14
 
 Version 1.7.1 was prepared but never released; its changes are part of

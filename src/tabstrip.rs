@@ -75,6 +75,9 @@ pub fn kind_image(kind: Kind) -> gtk::Image {
 /// Opens the menu of a tab, on its widget at a point of it.
 type MenuHandler = Box<dyn Fn(&adw::TabPage, &gtk::Widget, f64, f64)>;
 
+/// Closes a tab of the strip, with the tabs in its panes (GitHub issue 42).
+type CloseHandler = Box<dyn Fn(&adw::TabPage)>;
+
 #[derive(Clone)]
 pub struct TabStrip {
     root: gtk::ScrolledWindow,
@@ -85,6 +88,8 @@ pub struct TabStrip {
     /// The right mouse button, the menu key or Shift+F10 on a tab (GitHub
     /// issue 46).
     on_menu: Rc<RefCell<Option<MenuHandler>>>,
+    /// The close button, the middle button and Delete on a tab.
+    on_close: Rc<RefCell<Option<CloseHandler>>>,
 }
 
 type HomeHandler = Box<dyn Fn(bool)>;
@@ -139,6 +144,7 @@ impl TabStrip {
             tabs: tabs.clone(),
             widgets: Rc::default(),
             on_menu: Rc::default(),
+            on_close: Rc::default(),
             home: Rc::new(HomeTab {
                 tab: home_tab.clone(),
                 shown: Cell::new(false),
@@ -166,9 +172,9 @@ impl TabStrip {
                     glib::Propagation::Stop
                 }
                 gdk::Key::Right | gdk::Key::KP_Right => {
-                    let first = (strip.tabs.n_pages() > 0)
-                        .then(|| strip.tab_of(&strip.tabs.nth_page(0)))
-                        .flatten();
+                    let first = strip
+                        .shown_position(0, 1)
+                        .and_then(|first| strip.tab_of(&strip.tabs.nth_page(first)));
                     if let Some(tab) = first {
                         tab.grab_focus();
                     }
@@ -230,6 +236,19 @@ impl TabStrip {
     /// Runs when the start page is shown or gives way to the tabs.
     pub fn connect_menu(&self, handler: impl Fn(&adw::TabPage, &gtk::Widget, f64, f64) + 'static) {
         *self.on_menu.borrow_mut() = Some(Box::new(handler));
+    }
+
+    /// What closes a tab of the strip, in place of closing only its page.
+    pub fn connect_close(&self, handler: impl Fn(&adw::TabPage) + 'static) {
+        *self.on_close.borrow_mut() = Some(Box::new(handler));
+    }
+
+    /// Closes a tab as its close button does.
+    pub fn close(&self, page: &adw::TabPage) {
+        match &*self.on_close.borrow() {
+            Some(handler) => handler(page),
+            None => self.tabs.close_page(page),
+        }
     }
 
     fn open_menu(&self, page: &adw::TabPage, x: f64, y: f64) {
@@ -321,12 +340,15 @@ impl TabStrip {
         close.add_css_class("flat");
         close.set_valign(gtk::Align::Center);
         close.set_tooltip_text(Some(&gettext("Close tab")));
+        let strip = self.downgrade();
         close.connect_clicked(glib::clone!(
-            #[weak(rename_to = tabs)]
-            self.tabs,
             #[weak]
             page,
-            move |_| tabs.close_page(&page)
+            move |_| {
+                if let Some(strip) = strip.upgrade() {
+                    strip.close(&page);
+                }
+            }
         ));
         tab.append(&close);
 
@@ -350,17 +372,17 @@ impl TabStrip {
             .button(gdk::BUTTON_MIDDLE)
             .name(MIDDLE_CLICK)
             .build();
+        let strip = self.downgrade();
         middle.connect_released(glib::clone!(
-            #[weak(rename_to = tabs)]
-            self.tabs,
             #[weak]
             page,
             #[weak]
             tab,
             move |click, _, x, y| {
                 click.set_state(gtk::EventSequenceState::Claimed);
-                if tab.contains(x, y) {
-                    tabs.close_page(&page);
+                match strip.upgrade() {
+                    Some(strip) if tab.contains(x, y) => strip.close(&page),
+                    _ => {}
                 }
             }
         ));
@@ -447,6 +469,7 @@ impl TabStrip {
             widgets: Rc::downgrade(&self.widgets),
             home: Rc::downgrade(&self.home),
             on_menu: Rc::downgrade(&self.on_menu),
+            on_close: Rc::downgrade(&self.on_close),
         }
     }
 
@@ -511,15 +534,106 @@ impl TabStrip {
             .is_some_and(|tab| tab.has_css_class("activity"))
     }
 
-    /// Marks the tab that the second pane of a split view shows.
-    pub fn set_secondary(&self, page: Option<&adw::TabPage>) {
-        for (p, tab) in self.widgets.borrow().iter() {
-            if Some(p) == page {
+    /// Hides the tab of a page that is in a pane of another tab, or shows it
+    /// again (GitHub issue 42).
+    pub fn set_hidden(&self, page: &adw::TabPage, hidden: bool) {
+        if let Some(tab) = self.tab_of(page) {
+            tab.set_visible(!hidden);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_hidden(&self, page: &adw::TabPage) -> bool {
+        self.tab_of(page).is_some_and(|tab| !tab.is_visible())
+    }
+
+    /// The tab of a split: the name of the pane that is worked in, and how
+    /// many panes more, with the names of all as tooltip. None: the tab of
+    /// its page alone.
+    pub fn set_group(&self, page: &adw::TabPage, group: Option<(&str, usize, &str)>) {
+        let Some(tab) = self.tab_of(page) else { return };
+        let label = tab
+            .first_child()
+            .and_then(|image| image.next_sibling())
+            .and_downcast::<gtk::Label>();
+        let mut count = None;
+        let mut child = tab.first_child();
+        while let Some(widget) = child {
+            if widget.has_css_class("split-count") {
+                count = widget.downcast::<gtk::Label>().ok();
+                break;
+            }
+            child = widget.next_sibling();
+        }
+        match group {
+            Some((title, more, names)) => {
+                if let Some(label) = &label {
+                    label.set_label(title);
+                }
+                let count = count.unwrap_or_else(|| {
+                    let count = gtk::Label::builder()
+                        .css_classes(["split-count"])
+                        .valign(gtk::Align::Center)
+                        .build();
+                    // Before the close button, which is last.
+                    count.insert_before(&tab, tab.last_child().as_ref());
+                    count
+                });
+                count.set_label(&format!("+{more}"));
+                count.set_tooltip_text(Some(names));
                 tab.add_css_class("split");
-            } else {
+                tab.update_property(&[gtk::accessible::Property::Label(&format!(
+                    "{title} +{more}"
+                ))]);
+            }
+            None => {
+                if let Some(label) = &label {
+                    label.set_label(&page.title());
+                }
+                if let Some(count) = count {
+                    tab.remove(&count);
+                }
                 tab.remove_css_class("split");
+                tab.update_property(&[gtk::accessible::Property::Label(&page.title())]);
             }
         }
+    }
+
+    /// The text of the tab of a page, and its count of panes more.
+    #[cfg(test)]
+    pub fn shown_label(&self, page: &adw::TabPage) -> Option<(String, Option<String>)> {
+        let tab = self.tab_of(page)?;
+        let label = tab
+            .first_child()?
+            .next_sibling()
+            .and_downcast::<gtk::Label>()?;
+        let mut count = None;
+        let mut child = tab.first_child();
+        while let Some(widget) = child {
+            if widget.has_css_class("split-count") {
+                count = widget
+                    .downcast_ref::<gtk::Label>()
+                    .map(|l| l.label().to_string());
+            }
+            child = widget.next_sibling();
+        }
+        Some((label.label().to_string(), count))
+    }
+
+    /// The position of the first tab from `from` on, going by `step`, that is
+    /// shown in the strip.
+    fn shown_position(&self, from: i32, step: i32) -> Option<i32> {
+        let mut position = from;
+        while (0..self.tabs.n_pages()).contains(&position) {
+            let shown = self
+                .tab_of(&self.tabs.nth_page(position))
+                .is_some_and(|tab| tab.is_visible());
+            if shown {
+                return Some(position);
+            }
+            position += step;
+        }
+        None
     }
 
     /// A key on the tab of `page`. True if it was used.
@@ -552,6 +666,13 @@ impl TabStrip {
             gdk::Key::End | gdk::Key::KP_End => Some(last),
             _ => None,
         };
+        // Past the tabs that are in the panes of another one.
+        let step = step.map(|to| {
+            let way = if to < position { -1 } else { 1 };
+            self.shown_position(to, way)
+                .or_else(|| self.shown_position(to, -way))
+                .unwrap_or(position)
+        });
         match (key, step) {
             // With Ctrl+Shift the tab itself moves and keeps the keyboard.
             (_, Some(to)) if moves => {
@@ -578,7 +699,7 @@ impl TabStrip {
                 }
             }
             (gdk::Key::Delete | gdk::Key::KP_Delete, _) => {
-                self.tabs.close_page(page);
+                self.close(page);
                 self.focus_active();
             }
             _ => return false,
@@ -657,6 +778,7 @@ struct WeakStrip {
     widgets: std::rc::Weak<RefCell<Vec<(adw::TabPage, gtk::Box)>>>,
     home: std::rc::Weak<HomeTab>,
     on_menu: std::rc::Weak<RefCell<Option<MenuHandler>>>,
+    on_close: std::rc::Weak<RefCell<Option<CloseHandler>>>,
 }
 
 impl WeakStrip {
@@ -668,6 +790,7 @@ impl WeakStrip {
             widgets: self.widgets.upgrade()?,
             home: self.home.upgrade()?,
             on_menu: self.on_menu.upgrade()?,
+            on_close: self.on_close.upgrade()?,
         })
     }
 }
@@ -872,17 +995,27 @@ mod tests {
         strip.middle_click(&page, 4.0, 4.0);
         turn(100);
         assert_eq!(strip.titles(), ["d", "b", "a"]);
-        strip.set_secondary(Some(&pages[1]));
-        let marked = |strip: &TabStrip| {
-            let widgets = strip.widgets.borrow();
-            let split = widgets.iter().filter(|(_, tab)| tab.has_css_class("split"));
-            split
-                .map(|(page, _)| page.title().to_string())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(marked(&strip), ["b"]);
-        strip.set_secondary(None);
-        assert!(marked(&strip).is_empty());
+        // A split tab (GitHub issue 42): the tab in its pane is hidden, and
+        // the arrow keys go past it; the tab says how many panes more.
+        let (d, b, a) = (tabs.nth_page(0), tabs.nth_page(1), tabs.nth_page(2));
+        strip.set_hidden(&b, true);
+        strip.set_group(&d, Some(("b", 1, "d\nb")));
+        assert!(strip.is_hidden(&b) && !strip.is_hidden(&a));
+        assert_eq!(strip.shown_label(&d), Some(("b".into(), Some("+1".into()))));
+        assert!(strip.key(&d, gdk::Key::Right, none));
+        assert_eq!(strip.focused().as_deref(), Some("a"));
+        assert!(strip.key(&a, gdk::Key::Left, none));
+        assert_eq!(strip.focused().as_deref(), Some("d"));
+        // Closing goes to the window, which closes the whole split.
+        let closed = Rc::new(RefCell::new(Vec::new()));
+        let seen = closed.clone();
+        strip.connect_close(move |page| seen.borrow_mut().push(page.title().to_string()));
+        assert!(strip.key(&d, gdk::Key::Delete, none));
+        assert_eq!(*closed.borrow(), ["d"]);
+        assert_eq!(strip.titles(), ["d", "b", "a"]);
+        strip.set_group(&d, None);
+        strip.set_hidden(&b, false);
+        assert_eq!(strip.shown_label(&d), Some(("d".into(), None)));
         window.destroy();
         turn(100);
     }

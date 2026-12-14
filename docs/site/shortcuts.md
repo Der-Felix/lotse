@@ -17,7 +17,7 @@ are only here.
 | Ctrl+F | Filter the session tree, while the keyboard is not in a tab (in a terminal, RDP or VNC tab the key goes to the program there) |
 | Ctrl+Shift+Page Down / Page Up | Next / previous tab |
 | Ctrl+Shift+L | Go to the quick connect entry |
-| Ctrl+Shift+O | Go to the other pane of the split view |
+| Ctrl+Shift+O | Go to the next pane of a split tab |
 | Ctrl+Shift+F6 | Put the keyboard on the tab strip |
 | Ctrl+Shift+B | Show or hide the sidebar |
 | Ctrl+Shift+R | Refresh: read sessions, profiles, settings and saved tunnels again |

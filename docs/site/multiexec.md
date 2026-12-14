@@ -29,8 +29,8 @@ of the selected tab; a click in another tile moves it there. Their tabs
 stay in the strip: choosing another tab shows that one alone, choosing one
 of them shows the tiles again.
 
-Splitting the view ends the tiles, and MultiExec goes on in the tabs; when
-the split ends, the tiles are back.
+Splitting a tab ends the tiles and every split, and MultiExec goes on in
+the tabs; when the split ends, the tiles are back.
 
 ## Only here, for a while
 
