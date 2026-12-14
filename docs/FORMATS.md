@@ -214,6 +214,7 @@ One file per RDP session. The file name without `.toml` identifies the profile.
     keyboard-layout = 0x0407      # Windows layout; default: the local one
     clipboard = "both"            # "both" (default), "from-server" or "off"
     decode = "auto"               # "auto" (default), "gpu" or "cpu"
+    sign-out = true               # "Disconnect" signs out first; default false (since 1.8)
     icon = "windows"              # symbol in the tree, see "Symbols" below
     gateway = ["bastion"]         # optional SSH gateway, see below
     comment = "Room 4"            # optional note, one line (since 1.1)

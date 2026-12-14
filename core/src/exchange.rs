@@ -400,6 +400,9 @@ fn table_of(session: &NewSession, kept: &[Saved]) -> Table {
         }
         table.insert("clipboard", value(session.clipboard.name()));
         table.insert("decode", value(session.decode.name()));
+        if session.sign_out {
+            table.insert(crate::rdp::profile::SIGN_OUT, value(true));
+        }
     }
     if matches!(session.kind, Kind::Rdp | Kind::Vnc) {
         if let Ok(gateway) = session.gateway() {
@@ -735,6 +738,7 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
     if kind == Kind::Rdp {
         session.clipboard = r.name("clipboard", ClipMode::from_name).unwrap_or_default();
         session.decode = r.name("decode", Decode::from_name).unwrap_or_default();
+        session.sign_out = r.flag(crate::rdp::profile::SIGN_OUT);
     }
     if matches!(kind, Kind::Rdp | Kind::Vnc) {
         match Gateway::from_table(r.table) {

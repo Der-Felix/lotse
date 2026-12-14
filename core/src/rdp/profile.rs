@@ -13,6 +13,8 @@ use crate::ssh_config;
 /// More profiles than this are not read.
 const MAX_FILES: usize = 1000;
 pub const DEFAULT_PORT: u16 = 3389;
+/// The key of `Profile::sign_out`.
+pub const SIGN_OUT: &str = "sign-out";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Profile {
@@ -29,6 +31,8 @@ pub struct Profile {
     pub layout: u32,
     pub clipboard: ClipMode,
     pub decode: Decode,
+    /// "Disconnect" signs out on the server first (GitHub issue 45).
+    pub sign_out: bool,
     /// The symbol of the profile in the tree.
     pub icon: Option<Icon>,
     /// An SSH gateway that the desktop is reached through.
@@ -119,6 +123,10 @@ impl Profile {
                 .unwrap_or_default(),
             clipboard,
             decode,
+            sign_out: table
+                .get(SIGN_OUT)
+                .and_then(|v| v.as_bool())
+                .unwrap_or_default(),
             icon: table
                 .get(crate::extras::ICON)
                 .and_then(|v| v.as_str())

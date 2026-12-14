@@ -330,6 +330,8 @@ pub struct NewSessionDialog {
     config_note: gtk::Label,
     clipboard: gtk::DropDown,
     decode: gtk::DropDown,
+    /// RDP: "Disconnect" signs out on the server first (GitHub issue 45).
+    sign_out: gtk::Switch,
     /// A serial line.
     device: gtk::Entry,
     baud: gtk::DropDown,
@@ -668,6 +670,7 @@ impl NewSessionDialog {
                 &gettext("Graphics hardware (GPU)"),
                 &gettext("Processor (CPU)"),
             ]),
+            sign_out: switch(),
             device: entry(Some(EXAMPLE_DEVICE.to_owned())),
             baud: choice(
                 &BAUD_RATES
@@ -911,6 +914,19 @@ impl NewSessionDialog {
         );
         add(&advanced, gettext("Clipboard"), this.clipboard.upcast_ref());
         add(&advanced, gettext("Decoding"), this.decode.upcast_ref());
+        add_beside(
+            &advanced,
+            gettext("Sign out when disconnecting"),
+            this.sign_out.upcast_ref(),
+            noted(
+                &this.sign_out,
+                &gettext("Sign out when disconnecting"),
+                &gettext(
+                    "RDP has no way for the client to sign out. Lotse opens Run in the session with Windows+R, types logoff and presses Enter, then waits for the server to end the session. In a locked session the text would go into the password field: unlock it first.",
+                ),
+                &gettext("\"Disconnect\" signs out on the server first"),
+            ),
+        );
 
         // The font and its reset in one line, below it whether it is the
         // one of the settings: a note as under the other fields.
@@ -1509,6 +1525,7 @@ impl NewSessionDialog {
         let decode = Decode::ALL.iter().position(|d| *d == session.decode);
         self.decode
             .set_selected(decode.and_then(|d| u32::try_from(d).ok()).unwrap_or(0));
+        self.sign_out.set_active(session.sign_out);
         self.favorite.set_active(session.favorite);
         self.jump_host.set_active(session.jump_host);
         let ssh = &session.ssh;
@@ -1564,7 +1581,9 @@ impl NewSessionDialog {
             ..SshOptions::default()
         };
         let rdp = session.kind == Kind::Rdp
-            && (session.clipboard != ClipMode::default() || session.decode != Decode::default());
+            && (session.clipboard != ClipMode::default()
+                || session.decode != Decode::default()
+                || session.sign_out);
         let terminal = !extras.terminal_font.is_empty()
             || extras.terminal_colors.is_some()
             || !extras.record_to.is_empty();
@@ -1631,6 +1650,7 @@ impl NewSessionDialog {
                 .get(self.decode.selected() as usize)
                 .copied()
                 .unwrap_or_default(),
+            sign_out: kind == Kind::Rdp && self.sign_out.is_active(),
             // A line to add a station that holds no station: one that is
             // refused, so that the dialog says so.
             gateway: if matches!(kind, Kind::Rdp | Kind::Vnc) {
@@ -1700,6 +1720,7 @@ impl NewSessionDialog {
         self.domain.set_visible(rdp);
         self.clipboard.set_visible(rdp);
         self.decode.set_visible(rdp);
+        self.sign_out.set_visible(rdp);
         self.host.set_visible(!serial);
         self.port.set_visible(!serial);
         self.user.set_visible(matches!(
@@ -1899,6 +1920,7 @@ impl NewSessionDialog {
         for row in [
             &self.favorite,
             &self.jump_host,
+            &self.sign_out,
             &self.x11,
             &self.agent,
             &self.compression,
@@ -2612,6 +2634,10 @@ impl NewSessionDialog {
 
     pub fn clipboard_shown(&self) -> bool {
         self.clipboard.get_visible()
+    }
+
+    pub fn sign_out_shown(&self) -> bool {
+        self.sign_out.get_visible()
     }
 
     /// The labels of the text and choice fields that are shown, in a fixed

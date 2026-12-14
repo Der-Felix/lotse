@@ -949,6 +949,32 @@ void lotse_rdp_key(lotse_rdp* rdp, uint32_t keycode, bool pressed)
 	(void)freerdp_input_send_keyboard_event_ex(input, pressed, FALSE, scancode);
 }
 
+void lotse_rdp_type(lotse_rdp* rdp, const uint16_t* units, size_t count)
+{
+	/* The scancodes of a to z on a US keyboard. */
+	static const uint8_t letters[26] = { 0x1e, 0x30, 0x2e, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17,
+		                                 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13,
+		                                 0x1f, 0x14, 0x16, 0x2f, 0x11, 0x2d, 0x15, 0x2c };
+	rdpContext* context = &rdp->context->common.context;
+	rdpInput* input = context->input;
+	const bool unicode = freerdp_settings_get_bool(context->settings, FreeRDP_UnicodeInput);
+	for (size_t i = 0; i < count; i++)
+	{
+		const uint16_t unit = units[i];
+		if (unicode)
+		{
+			(void)freerdp_input_send_unicode_keyboard_event(input, 0, unit);
+			(void)freerdp_input_send_unicode_keyboard_event(input, KBD_FLAGS_RELEASE, unit);
+		}
+		else if (unit >= 'a' && unit <= 'z')
+		{
+			const uint8_t code = letters[unit - 'a'];
+			(void)freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, code);
+			(void)freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, code);
+		}
+	}
+}
+
 void lotse_rdp_move(lotse_rdp* rdp, uint16_t x, uint16_t y)
 {
 	(void)freerdp_input_send_mouse_event(rdp->context->common.context.input, PTR_FLAGS_MOVE, x, y);

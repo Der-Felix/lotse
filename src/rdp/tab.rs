@@ -19,6 +19,11 @@ use super::proto::{Button, ClipMode, Decode, MAX_SIZE, MIN_SIZE, Status, ToWorke
 use super::secret::Secret;
 use super::session::{Certificate, Event, Fault, Kind, Session};
 use super::view::RemoteView;
+
+/// How long Windows takes to open Run before "logoff" is typed into it.
+const RUN_OPENS: Duration = Duration::from_millis(1500);
+/// How long the server has to end the session after that.
+const SIGN_OUT_WAIT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 15 });
 use crate::i18n::gettext;
 use crate::platform::rdp::Ending;
 use crate::platform::{Account, passwords, paths};
@@ -56,6 +61,10 @@ pub struct RdpTab {
     /// The session ended as it should, by the server or the user, without
     /// an error (GitHub issue 29).
     ended_well: Cell<bool>,
+    /// "Disconnect" has asked the server to sign out (GitHub issue 45).
+    signing_out: Cell<bool>,
+    /// Said at the end instead of what the worker reports.
+    end_note: RefCell<Option<String>>,
     clipboard: Cell<bool>,
     /// Changes of the local clipboard so far, and the one the server knows.
     changes: Cell<u64>,
@@ -258,6 +267,8 @@ impl RdpTab {
             wheel: Cell::default(),
             connected: Cell::new(false),
             reached: Cell::new(false),
+            signing_out: Cell::new(false),
+            end_note: RefCell::default(),
             ended_well: Cell::new(false),
             clipboard: Cell::new(false),
             changes: Cell::new(0),
@@ -548,7 +559,16 @@ impl RdpTab {
         self.bar.disconnect.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
                 this.release_keys();
-                this.send(&ToWorker::Disconnect);
+                let sign_out = !this.vnc.get()
+                    && this.connected.get()
+                    && !this.signing_out.get()
+                    && this.profile.borrow().as_ref().is_some_and(|p| p.sign_out);
+                if sign_out {
+                    this.sign_out();
+                } else {
+                    // A second click while signing out: at once.
+                    this.send(&ToWorker::Disconnect);
+                }
             }
         });
         // A hidden tab must not keep the shortcuts of the whole desktop.
@@ -558,6 +578,49 @@ impl RdpTab {
                 this.release_keys();
                 this.update_shortcuts();
             }
+        });
+    }
+
+    /// RDP has no request of the client to sign out: Windows+R opens Run,
+    /// "logoff" goes in as Unicode, whatever the layout, and Enter runs it.
+    /// The server then ends the session as a logoff, a regular end. If it
+    /// does not in time, the tab disconnects and says so (GitHub issue 45).
+    fn sign_out(self: &Rc<Self>) {
+        self.signing_out.set(true);
+        self.bar.disconnect.set_tooltip_text(Some(&gettext(
+            "Signing out on the server… Click again to disconnect at once",
+        )));
+        let attempt = self.attempt.get();
+        // Super_L and R as XKB keycodes, as the rest of the input.
+        let keys = [(133, true), (27, true), (27, false), (133, false)];
+        for (keycode, pressed) in keys {
+            self.send_input(&ToWorker::Key { keycode, pressed });
+        }
+        let still = move |this: &Self| this.attempt.get() == attempt && this.connected.get();
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(RUN_OPENS, move || {
+            let Some(this) = weak.upgrade().filter(|this| still(this)) else {
+                return;
+            };
+            this.send_input(&ToWorker::Type {
+                text: "logoff".into(),
+            });
+            for pressed in [true, false] {
+                this.send_input(&ToWorker::Key {
+                    keycode: 36,
+                    pressed,
+                });
+            }
+        });
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(SIGN_OUT_WAIT, move || {
+            let Some(this) = weak.upgrade().filter(|this| still(this)) else {
+                return;
+            };
+            this.end_note.replace(Some(gettext(
+                "The server did not sign out in time, so Lotse disconnected. The session may still run on the server.",
+            )));
+            this.send(&ToWorker::Disconnect);
         });
     }
 
@@ -1040,6 +1103,7 @@ impl RdpTab {
     fn prepare(self: &Rc<Self>, profile: &Profile) -> (u32, u32) {
         *self.profile.borrow_mut() = Some(profile.clone());
         self.attempt.set(self.attempt.get() + 1);
+        self.end_note.take();
         self.reached.set(false);
         self.ended_well.set(false);
         self.verified.take();
@@ -1541,6 +1605,11 @@ impl RdpTab {
 
     /// Back to the state before a connection.
     fn reset(&self) {
+        if self.signing_out.replace(false) {
+            self.bar
+                .disconnect
+                .set_tooltip_text(Some(&gettext("Disconnect")));
+        }
         self.pressed.take();
         self.buttons.take();
         self.position.take();
@@ -1557,6 +1626,8 @@ impl RdpTab {
     }
 
     fn show_end(&self, text: &str) {
+        let note = self.end_note.take();
+        let text = note.as_deref().unwrap_or(text);
         self.reset();
         self.view.set_texture(None);
         self.again.set_visible(self.profile.borrow().is_some());

@@ -286,6 +286,11 @@ pub enum ToWorker {
         name: String,
         port: u16,
     },
+    /// Text typed as Unicode characters, whatever the keyboard layout of
+    /// the server (GitHub issue 45).
+    Type {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -552,6 +557,7 @@ impl ToWorker {
                 .u32(*height),
             Self::KeySym { keysym, pressed } => Writer::new(23).u32(*keysym).bool(*pressed),
             Self::Through { name, port } => Writer::new(24).short(name).u16(*port),
+            Self::Type { text } => Writer::new(25).short(text),
         }
         .0
     }
@@ -664,6 +670,7 @@ impl ToWorker {
                     name: r.short()?,
                     port: r.u16()?,
                 },
+                25 => Self::Type { text: r.short()? },
                 _ => return None,
             })
         })
@@ -888,6 +895,9 @@ mod tests {
             ToWorker::Through {
                 name: "desk.example.org".into(),
                 port: 3389,
+            },
+            ToWorker::Type {
+                text: "logoff ä€😀".into(),
             },
         ]
     }

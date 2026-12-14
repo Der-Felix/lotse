@@ -4,7 +4,10 @@
  * text, a long text, something that is neither text nor a picture, and paste
  * text. F6 and F4 make it copy a picture and a picture with a header that lies,
  * F5 makes it paste a picture. F3 ends the session as a user's logoff does,
- * F2 as an idle timeout does. Listens on 127.0.0.1 only, requires NLA.
+ * F2 as an idle timeout does. Windows+R, then "logoff" typed as Unicode and
+ * Enter end it as a logoff too, as the Run box of Windows does; after F11
+ * they do nothing, as where Run is turned off. Listens on 127.0.0.1 only,
+ * requires NLA.
  *
  * Usage: rdp-test-server PORT CERT KEY SAM [redirect]
  *
@@ -51,6 +54,13 @@ typedef struct
 	UINT32 new_width, new_height;
 	/* Why the server is to end the session, as Windows tells it; 0 for not. */
 	UINT32 end_reason;
+	/* Windows is held down; Windows+R opened "Run", and what was typed into
+	 * it since; F11 turned "Run" off. */
+	bool windows_down;
+	bool run_open;
+	char typed[16];
+	size_t typed_len;
+	bool no_run;
 } client;
 
 #define REPORT(...)          \
@@ -199,8 +209,42 @@ static void open_clipboard(client* c)
 	REPORT("clip start %d", c->clip->Start(c->clip) == CHANNEL_RC_OK);
 }
 
+/* Windows+R, "logoff" and Enter, as the Run box of Windows takes them. */
+static void run_box(client* c, UINT16 flags, UINT8 code)
+{
+	const bool down = !(flags & KBD_FLAGS_RELEASE);
+	if (code == 0x5b && (flags & KBD_FLAGS_EXTENDED))
+		c->windows_down = down;
+	else if (down && code == 0x13 && c->windows_down && !c->no_run)
+	{
+		c->run_open = true;
+		c->typed_len = 0;
+	}
+	else if (down && code == 0x57)
+		c->no_run = true;
+	else if (down && code == 0x1c && c->run_open)
+	{
+		c->run_open = false;
+		c->typed[c->typed_len] = 0;
+		REPORT("run %s", c->typed);
+		if (strcmp(c->typed, "logoff") == 0)
+			c->end_reason = ERRINFO_LOGOFF_BY_USER;
+	}
+}
+
+static BOOL on_unicode(rdpInput* input, UINT16 flags, UINT16 code)
+{
+	client* c = (client*)input->context;
+	const bool down = !(flags & KBD_FLAGS_RELEASE);
+	REPORT("unicode %04x %s", code, down ? "down" : "up");
+	if (down && c->run_open && code >= 0x20 && code < 0x7f && c->typed_len + 1 < sizeof(c->typed))
+		c->typed[c->typed_len++] = (char)code;
+	return TRUE;
+}
+
 static BOOL on_key(rdpInput* input, UINT16 flags, UINT8 code)
 {
+	run_box((client*)input->context, flags, code);
 	if (!(flags & KBD_FLAGS_RELEASE) && code >= 0x3e && code <= 0x44)
 		copy_or_paste((client*)input->context, code);
 	if (!(flags & KBD_FLAGS_RELEASE) && (code == 0x3d || code == 0x3c))
@@ -312,9 +356,11 @@ static DWORD WINAPI serve(LPVOID arg)
 	freerdp_settings_set_bool(s, FreeRDP_RdpSecurity, FALSE);
 	freerdp_settings_set_uint32(s, FreeRDP_ColorDepth, 32);
 	freerdp_settings_set_bool(s, FreeRDP_SupportDynamicChannels, TRUE);
+	freerdp_settings_set_bool(s, FreeRDP_UnicodeInput, TRUE);
 	peer->PostConnect = post_connect;
 	peer->Activate = activate;
 	peer->context->input->KeyboardEvent = on_key;
+	peer->context->input->UnicodeKeyboardEvent = on_unicode;
 	peer->context->input->MouseEvent = on_mouse;
 	peer->context->input->ExtendedMouseEvent = on_mouse_ex;
 	peer->context->input->SynchronizeEvent = on_sync;

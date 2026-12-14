@@ -329,6 +329,7 @@ passwords. These keys are read:
 | `keyboard-layout` | integer | Windows keyboard layout, such as `0x0407`. Default: derived from the local layout, then from the locale, then US. |
 | `clipboard` | string | `"both"` (default), `"from-server"` or `"off"`. See below. |
 | `decode` | string | `"auto"` (default), `"gpu"` or `"cpu"`. See below. |
+| `sign-out` | boolean | "Disconnect" signs out on the server first; default `false`. See below. |
 
 Example:
 
@@ -381,11 +382,34 @@ passwords are limited to 511 bytes.
 | Send Ctrl+Alt+Del | Sends that key combination to the server. |
 | Scaling: fit / off | Fit scales the image to the tab. Off shows it 1:1, centered, without scroll bars; a larger image is cut off. |
 | System shortcuts: on / off | On sends shortcuts such as Alt+Tab or Super to the server while the image has the focus. On is the default. The desktop may ask once for permission. |
-| Disconnect | Ends the session. |
+| Disconnect | Ends the connection. The session itself goes on running on the server, as after closing the window of the Remote Desktop client of Windows, unless "Sign out when disconnecting" is on (see below). |
 
 Lotse's own Ctrl+Shift shortcuts always stay local. The status bar shows the
 target, "RDP · NLA", the resolution, the clipboard setting and the decoding
 path. Shortcut inhibition was not tested under Wayland.
+
+### Signing out when disconnecting
+
+RDP has no way for the client to sign out of a session: a disconnected
+session goes on running on the server. "Sign out when disconnecting" in the
+"Advanced" tab of an RDP session (`sign-out = true` in its file) changes what
+"Disconnect" does. Lotse then
+
+1. presses Windows+R in the session, which opens "Run",
+2. types `logoff` there, as Unicode characters, so that the keyboard layout
+   of the server does not matter, and presses Enter,
+3. waits up to 15 seconds for the server to end the session; that is a
+   regular end, as when you sign out yourself.
+
+If the server has not ended it by then (where "Run" is turned off by a
+policy, for example), Lotse disconnects and says that the session may still
+run on the server. A second click on "Disconnect" while it waits disconnects
+at once. Closing the tab or the window only disconnects.
+
+**Unlock a locked session first:** on the lock screen `logoff` and Enter go
+into the password field, which counts as a failed sign-in. On the server,
+the policy "Set time limit for disconnected sessions" ends sessions that
+stay disconnected, without any client.
 
 ### RDP and the clipboard
 

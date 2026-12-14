@@ -203,6 +203,7 @@ fn read_own(home: &Path, config_dir: &Path, target: &Target) -> Result<NewSessio
                 favorite: found.favorite,
                 clipboard: found.clipboard,
                 decode: found.decode,
+                sign_out: found.sign_out,
                 extras: crate::extras::Extras {
                     icon: found.icon,
                     comment: found.comment,
@@ -674,6 +675,10 @@ pub fn update(
                 // The default is not written down, so that it can change.
                 if session.decode != Decode::default() || table.contains_key("decode") {
                     document::set(table, "decode", session.decode.name());
+                }
+                let sign_out = crate::rdp::profile::SIGN_OUT;
+                if session.sign_out || table.contains_key(sign_out) {
+                    document::set(table, sign_out, session.sign_out);
                 }
                 match session.extras.icon {
                     Some(icon) => document::set(table, crate::extras::ICON, icon.name()),
@@ -1956,6 +1961,21 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("user = \"me\"") && !text.contains("folder"));
+        assert!(!text.contains("sign-out"), "{text}");
+        // Signing out is written when it is on, and read back (GitHub
+        // issue 45); off again, it stays in the file as false.
+        let mut signing = session.clone();
+        signing.sign_out = true;
+        update(&home.0, &config, &office, &signing).expect("update");
+        let on = fs::read_to_string(home.rdp("office")).expect("read");
+        assert!(on.contains("sign-out = true\n"), "{on}");
+        assert!(read(&home.0, &config, &office).expect("read").sign_out);
+        update(&home.0, &config, &office, &session).expect("update");
+        let off = fs::read_to_string(home.rdp("office")).expect("read");
+        assert!(off.contains("sign-out = false\n"), "{off}");
+        assert!(!read(&home.0, &config, &office).expect("read").sign_out);
+        let text = off.replace("sign-out = false\n", "");
+        fs::write(home.rdp("office"), &text).expect("write");
         // The names in sessions.toml follow; the file name still means it.
         assert!(home.tree().contains("\"rdp:Desk 17\"") && home.tree().contains("'office'"));
         assert_eq!(home.favorites(), ["legacy", "web1", "Desk 17"]);

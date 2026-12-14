@@ -105,6 +105,7 @@ unsafe extern "C" {
     pub fn lotse_rdp_clip_take(rdp: *mut Rdp, size: *mut u32, kind: *mut u32) -> *mut u8;
     pub fn lotse_rdp_clip_free(data: *mut u8);
     pub fn lotse_rdp_key(rdp: *mut Rdp, keycode: u32, pressed: bool);
+    pub fn lotse_rdp_type(rdp: *mut Rdp, units: *const u16, count: usize);
     pub fn lotse_rdp_move(rdp: *mut Rdp, x: u16, y: u16);
     pub fn lotse_rdp_button(rdp: *mut Rdp, button: u8, pressed: bool, x: u16, y: u16);
 }

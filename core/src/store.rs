@@ -79,6 +79,8 @@ pub struct NewSession {
     pub clipboard: ClipMode,
     /// RDP only.
     pub decode: Decode,
+    /// RDP only: "Disconnect" signs out on the server first.
+    pub sign_out: bool,
     /// SSH only.
     pub ssh: SshOptions,
     /// A serial line only; its device is the "host".
@@ -524,6 +526,9 @@ fn save_rdp(config_dir: &Path, session: &NewSession, port: u16) -> Result<Saved,
     // The default is not written down, so that it can change.
     if session.decode != Decode::default() {
         text += &format!("decode = {}\n", quote(session.decode.name()));
+    }
+    if session.sign_out {
+        text += &format!("{} = true\n", crate::rdp::profile::SIGN_OUT);
     }
     if let Some(icon) = session.extras.icon {
         text += &format!("{} = {}\n", crate::extras::ICON, quote(icon.name()));
@@ -1716,14 +1721,20 @@ mod tests {
         // The usual way of decoding is not written down, another one is.
         let written = fs::read_to_string(&saved.file).expect("profile");
         assert!(!written.contains("decode"), "{written}");
+        assert!(!written.contains("sign-out"), "{written}");
         let cpu = NewSession {
             name: "cpu only".into(),
             decode: Decode::Cpu,
+            sign_out: true,
             ..session.clone()
         };
         let cpu = home.save(&cpu).expect("save");
         let written = fs::read_to_string(&cpu.file).expect("profile");
         assert!(written.contains("decode = \"cpu\"\n"), "{written}");
+        assert!(written.contains("sign-out = true\n"), "{written}");
+        let (profiles, _) = profile::load_all(&home.0.join(".config"));
+        let read = profiles.iter().find(|p| p.name == "cpu only").expect("cpu");
+        assert!(read.sign_out);
         fs::remove_file(&cpu.file).expect("remove");
         assert!(saved.file.ends_with("lotse/rdp.d/b-ro-1.toml"));
         assert_eq!(mode(&saved.file), 0o600);

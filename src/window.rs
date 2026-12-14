@@ -12460,6 +12460,7 @@ mod tests {
         settle(100);
         assert!(!dialog.can_save());
         assert!(!dialog.domain_shown() && !dialog.clipboard_shown());
+        assert!(!dialog.sign_out_shown());
         assert_eq!(dialog.error_text(), None);
         dialog.fill(&NewSession {
             name: "a b".into(),
@@ -12536,16 +12537,20 @@ mod tests {
             folder: "Brand/New".into(),
             favorite: false,
             clipboard: ClipMode::Off,
+            sign_out: true,
             ..ssh
         });
         assert!(dialog.clipboard_shown());
         assert!(dialog.domain_shown());
+        // Signing out on "Disconnect" (GitHub issue 45).
+        assert!(dialog.sign_out_shown() && dialog.shown().sign_out);
         assert!(dialog.can_save());
         dialog.press_save();
         let file = glib::user_config_dir().join("lotse/rdp.d/win-box.toml");
         wait_until("profile", || file.exists());
         let text = std::fs::read_to_string(&file).expect("profile");
         assert!(text.contains("clipboard = \"off\""), "{text}");
+        assert!(text.contains("sign-out = true"), "{text}");
         wait_until("reload", || tree().contains(&"Win box".to_owned()));
         assert_eq!(
             std::fs::read(home.join(".ssh/config")).expect("config"),
@@ -15197,6 +15202,73 @@ mod tests {
         wait_until("remote offer", || clipboard.content().is_some());
         settle(300);
         assert_eq!(paste(&window).as_deref(), Some("Gr\u{fc}\u{df}e\nx"));
+        window.window.close();
+        settle(200);
+    }
+
+    /// "Disconnect" of a profile with "sign-out" signs out first: Windows+R,
+    /// "logoff" as Unicode and Enter, and the server ends the session as a
+    /// logoff. Where Run does nothing, the tab disconnects after a while and
+    /// says so; without "sign-out" it disconnects at once (GitHub issue 45).
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_disconnect_signs_out_first() {
+        let window = rdp_window();
+        let open = |tab: &Rc<RdpTab>| {
+            wait_until("image", || tab.texture().is_some());
+            settle(300);
+            assert!(tab.reached());
+        };
+        let runs = || {
+            server_log()
+                .iter()
+                .filter(|l| l.starts_with("run "))
+                .count()
+        };
+
+        // Off: no Windows+R, the plain end of the connection.
+        let tab = log_in(&window, "once");
+        open(&tab);
+        tab.press("disconnect");
+        wait_until("end", || tab.message_text().is_some());
+        assert_eq!(runs(), 0);
+        assert!(!server_log().iter().any(|l| l.starts_with("unicode ")));
+        window
+            .tabs
+            .close_page(&window.tabs.selected_page().expect("page"));
+        settle(200);
+
+        // On: signed out, a regular end.
+        let tab = log_in_as(&window, "once", |profile| profile.sign_out = true);
+        open(&tab);
+        tab.press("disconnect");
+        wait_until("signed out", || tab.message_text().is_some());
+        assert!(logged("run logoff"), "{:?}", server_log());
+        assert!(logged("unicode 006c down") && logged("unicode 0066 up"));
+        assert!(logged(&format!("end {:x} 1", 0xc)), "{:?}", server_log());
+        assert_eq!(
+            tab.message_text().as_deref(),
+            Some("The connection has ended.")
+        );
+        assert!(tab.ended_well());
+        window
+            .tabs
+            .close_page(&window.tabs.selected_page().expect("page"));
+        settle(200);
+
+        // Run turned off on the server (F11 there): disconnected after a
+        // while, with a note that the session may still run.
+        let tab = log_in_as(&window, "once", |profile| profile.sign_out = true);
+        open(&tab);
+        tab.tap(95);
+        settle(200);
+        tab.press("disconnect");
+        settle(2500);
+        assert_eq!(runs(), 1, "{:?}", server_log());
+        assert!(tab.message_text().is_none());
+        wait_until("given up", || tab.message_text().is_some());
+        let text = tab.message_text().expect("text");
+        assert!(text.contains("did not sign out in time"), "{text}");
         window.window.close();
         settle(200);
     }

@@ -414,6 +414,7 @@ fn drop_input(state: &State, client: &Client) {
             Incoming::End => state.stop.set(true),
             Incoming::Message(
                 ToWorker::Key { .. }
+                | ToWorker::Type { .. }
                 | ToWorker::MouseMove { .. }
                 | ToWorker::MouseButton { .. }
                 | ToWorker::Wheel { .. },
@@ -606,6 +607,10 @@ fn handle(state: &State, client: &Client, message: ToWorker, handles: &[Handle])
         ToWorker::Key { keycode, pressed } => unsafe {
             ffi::lotse_rdp_key(client.0, keycode, pressed);
         },
+        ToWorker::Type { text } => {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            unsafe { ffi::lotse_rdp_type(client.0, units.as_ptr(), units.len()) }
+        }
         ToWorker::MouseMove { x, y } => unsafe {
             ffi::lotse_rdp_move(client.0, clamp(x), clamp(y));
         },

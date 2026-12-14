@@ -5881,3 +5881,28 @@ of one number.
       it shows ticked when all are, and partly when some are.
     - Test: `multi_exec_sends_to_the_chosen_terminals_only` (the box of all
       in each state, the split and its end, "Only Here" and back).
+
+400. **Sign out when disconnecting an RDP session.** GitHub issue 45 asks
+    for "Disconnect" to sign out on the server.
+    - RDP has no request of the client to sign out: the Shutdown Request
+      PDU is refused while a user is signed in, and mstsc has no such
+      button either. What remains is what a user does: Windows+R, `logoff`,
+      Enter. A setting of the session, off by default (`sign-out = true`),
+      not a second button: the issue wants the button it has.
+    - `logoff` goes as Unicode key events (new message `ToWorker::Type`,
+      `lotse_rdp_type` in the shim), so that the layout of the server does
+      not matter; a server without Unicode input gets the scancodes of a US
+      layout for a to z, where l, o, g and f sit in the same places on the
+      usual layouts. Windows+R and Enter go as keys, as Ctrl+Alt+Del does.
+    - Run gets 1.5 s to open; then 15 s for the server to end the session,
+      which is the regular end of a logoff (decision 390). After that Lotse
+      disconnects and says that the session may still run. A second click
+      disconnects at once. Closing the tab or the window only disconnects:
+      no window waits for a server.
+    - The danger, in the help and next to the switch: on a locked session
+      the text goes into the password field, one failed sign-in.
+    - Tests: `rdp_control_disconnect_signs_out_first` against the test
+      server, which now takes Unicode input and ends the session as a logoff
+      for Windows+R, "logoff" and Enter, and ignores them after F11; the
+      dialog test and the core tests for the file. Not tested: a real
+      Windows server (none here).

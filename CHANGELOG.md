@@ -17,6 +17,9 @@ published; none of them was uploaded.
   for a while, and "All open terminals" in its dialog ticks them all
   (GitHub issue 47).
 
+- RDP sessions can sign out on the server when "Disconnect" is clicked:
+  "Sign out when disconnecting" in the session dialog (GitHub issue 45).
+
 ### Changed
 - MultiExec always shows its terminals side by side; the button "All at
   Once" is gone, and the end of a split brings the tiles back (GitHub

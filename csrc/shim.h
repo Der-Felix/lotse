@@ -138,6 +138,9 @@ void lotse_rdp_clip_free(uint8_t* data);
 
 /* Input. Keycodes are X11/XKB keycodes (evdev + 8). */
 void lotse_rdp_key(lotse_rdp* rdp, uint32_t keycode, bool pressed);
+/* Types UTF-16 text as Unicode key events; where the server takes none,
+ * the letters a to z as the keys of a US layout. */
+void lotse_rdp_type(lotse_rdp* rdp, const uint16_t* units, size_t count);
 void lotse_rdp_move(lotse_rdp* rdp, uint16_t x, uint16_t y);
 /* Buttons: 1 left, 2 right, 3 middle, 4 back, 5 forward. */
 void lotse_rdp_button(lotse_rdp* rdp, uint8_t button, bool pressed, uint16_t x, uint16_t y);
