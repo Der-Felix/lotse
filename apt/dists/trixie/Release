@@ -1,12 +1,12 @@
 Architectures: amd64
 Codename: trixie
 Components: main
-Date: Thu, 10 Dec 2026 11:51:51 +0000
+Date: Mon, 14 Dec 2026 14:53:31 +0000
 Description: Lotse for Debian trixie
 Label: Lotse
 Origin: Lotse
 Suite: trixie
 SHA256:
- 595d3d6d73982efea1b620255ace6f14bd82e9fdc4e389bb0fde0526a05231ab            13629 main/binary-amd64/Packages
- cb26b6c4db3a70f7ad3ce490281435a5cb91854a83555fd81ee6de8abfa07177             2378 main/binary-amd64/Packages.gz
- fed5c5fc9841a990830da9a8c62fba18476a7145ba15e9355790af3a4f980ec9             2252 main/binary-amd64/Packages.xz
+ f54726802aaf717a9bf552e1f6a940542d2d8bf457dde03074db24de11902c65            15576 main/binary-amd64/Packages
+ 8c8b1a5575c9e252f102c5e895699e40d145faa71ef08b95e0dedf53e8595c95             2576 main/binary-amd64/Packages.gz
+ 9c065f13fb27024fe6bd3445ca803e8da7a83456f51fed5cc2630a4732cbd3cf             2416 main/binary-amd64/Packages.xz

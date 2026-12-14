@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.7.0</span>
+  <span class="version">1.8.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -37,7 +37,8 @@
 <main>
 <h1 id="the-file-browser">The file browser</h1>
 <p>The files of an SSH tab are in the tab <strong>Sftp</strong> of the rail, which is there
-only while the tab that is worked in is a connected SSH session; for every
+only while the tab that is worked in is a connected SSH session or an RDP
+session (<a href="#the-files-of-an-rdp-tab">the files of an RDP tab</a>); for every
 other tab and on the start page it is not shown at all. The sidebar follows
 the tab that is worked in:</p>
 <ul>
@@ -88,6 +89,27 @@ renames. Every change on the server asks first:</p>
 <p>A click on a column header sorts; folders always come first. A double click enters a folder. A symbolic
 link is entered if the server says that it leads to a folder. In the sidebar
 the first row is "..", which goes up; it is never part of a selection.</p>
+<h2 id="the-files-of-an-rdp-tab">The files of an RDP tab</h2>
+<p>An RDP tab has the tab Sftp as well, for the files of the same computer over
+SSH. It is not chosen by itself: a click on it shows "Connect over SSH", with
+the host and the user of the RDP session, port 22. The button logs in, and
+asks for a password or passphrase in a dialog if ssh needs one; then the
+browser works as for an SSH tab. The domain of the RDP session goes into the
+name as <code>DOMAIN\user</code>, and a gateway of the RDP session is the way there as
+well (<code>ssh -J</code>).</p>
+<p>On Linux and macOS the login is a shared connection: an SSH tab to the same
+computer that is open already is used without a second login, and one opened
+afterwards uses this one. On Windows every login stands by itself.</p>
+<p>The computer needs an SSH server. Windows has one as an optional feature:</p>
+<ol>
+<li>Settings, System, Optional features, "View features", search for
+   "OpenSSH Server", install it.</li>
+<li>In "Services", set "OpenSSH SSH Server" to start automatically, and start
+   it. In PowerShell as administrator the same is
+   <code>Start-Service sshd</code> and <code>Set-Service -Name sshd -StartupType Automatic</code>.</li>
+<li>The installation opens port 22 in the Windows firewall for it.</li>
+</ol>
+<p>A Linux desktop with xrdp has an SSH server in the package <code>openssh-server</code>.</p>
 <h2 id="opening-a-file">Opening a file</h2>
 <p>A double click on a file in the sidebar downloads it and opens it with the
 program of the desktop for its type:</p>

@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.7.0</span>
+  <span class="version">1.8.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -40,14 +40,15 @@
 command on five servers, typed once. It is in the toolbar ("MultiExec") and
 in the "Tools" menu ("MultiExec: Send Input to Several Terminals…").</p>
 <h2 id="turning-it-on">Turning it on</h2>
-<p>The button asks which terminal tabs take part; at least two. Running SSH,
+<p>The button asks which terminal tabs take part; at least two. "All open
+terminals" at the top ticks all of them at once, or none. Running SSH,
 telnet, serial and local terminals can take part; RDP, VNC, SFTP and FTP
 tabs and terminals whose session has ended cannot. The "?" at the top
 right of the dialog opens this page. From then on, what you type or paste
 in one of them goes to all of them, at once. While it is on,</p>
 <ul>
 <li>a band above the tabs says so, with the number and the names of the
-  terminals, and has the buttons "All at Once" and "Stop MultiExec";</li>
+  terminals, and has the buttons "Only Here" and "Stop MultiExec";</li>
 <li>every terminal that takes part has a thin orange line around it, and its
   tab an orange edge at the top;</li>
 <li>the MultiExec button of the toolbar stays pressed.</li>
@@ -58,9 +59,13 @@ tiles, each with the name of its tab above it. The keyboard is in the tile
 of the selected tab; a click in another tile moves it there. Their tabs
 stay in the strip: choosing another tab shows that one alone, choosing one
 of them shows the tiles again.</p>
-<p>"All at Once" in the band, pressed at first, goes back to one tab at a
-time and back to the tiles. Splitting the view also ends the tiles;
-MultiExec itself goes on in either case.</p>
+<p>Splitting the view ends the tiles, and MultiExec goes on in the tabs; when
+the split ends, the tiles are back.</p>
+<h2 id="only-here-for-a-while">Only here, for a while</h2>
+<p>"Only Here" in the band pauses MultiExec without ending it: what you type
+or paste goes only to the terminal you type in, the tiles stay, and the
+orange lines are gone while it is pressed. Press it again, and what you
+type goes to all of them once more.</p>
 <h2 id="turning-it-off">Turning it off</h2>
 <p>It ends with "Stop MultiExec" or the pressed button, when one of the
 terminals that take part is closed or its session ends, and with the

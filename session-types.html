@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.7.0</span>
+  <span class="version">1.8.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -219,8 +219,20 @@ read again, new folder, hidden files) and sorting by name, size or date.</p>
   shows how many transfers run or wait.</li>
 <li><strong>The divider</strong> between the columns can be moved; where it was left is kept
   in <code>settings.toml</code> (<code>files-divider</code>) for every files tab.</li>
+<li><strong>Another server on the left:</strong> in an SFTP tab, and in a tab opened with
+  "Open in Two Columns", the heading of the left column is a menu: "This
+  computer", or the server of another tab that is connected (SSH, SFTP, or
+  an RDP tab whose files were opened over SSH). Then the arrows copy from one
+  server to the other. Lotse downloads the selection into a folder of its
+  cache and uploads it from there; both steps are in the list of transfers,
+  and the folder goes afterwards. Nothing goes from server to server
+  directly.</li>
 <li>The sidebar shows the sessions for these tabs, not a second browser.</li>
 </ul>
+<p>The browser in the sidebar of an SSH tab, or of an RDP tab whose files go
+over SSH, has a button "Open in Two Columns" at the end of its path field: it
+opens the same files in a tab of their own, in two columns, over the same
+connection. Closing that tab leaves the session as it is.</p>
 <h2 id="ftp-and-ftps">FTP and FTPS</h2>
 <p>An FTP tab shows the files of an FTP server in two columns, as an SFTP tab
 does (see <a href="session-types.html#two-columns">Two columns</a>), with upload and download in the queue of the
@@ -384,6 +396,11 @@ passwords. These keys are read:</p>
 <td>string</td>
 <td><code>"auto"</code> (default), <code>"gpu"</code> or <code>"cpu"</code>. See below.</td>
 </tr>
+<tr>
+<td><code>sign-out</code></td>
+<td>boolean</td>
+<td>"Disconnect" signs out on the server first; default <code>false</code>. See below.</td>
+</tr>
 </tbody>
 </table>
 <p>Example:</p>
@@ -449,13 +466,33 @@ passwords are limited to 511 bytes.</p>
 </tr>
 <tr>
 <td>Disconnect</td>
-<td>Ends the session.</td>
+<td>Ends the connection. The session itself goes on running on the server, as after closing the window of the Remote Desktop client of Windows, unless "Sign out when disconnecting" is on (see below).</td>
 </tr>
 </tbody>
 </table>
 <p>Lotse's own Ctrl+Shift shortcuts always stay local. The status bar shows the
 target, "RDP · NLA", the resolution, the clipboard setting and the decoding
 path. Shortcut inhibition was not tested under Wayland.</p>
+<h3 id="signing-out-when-disconnecting">Signing out when disconnecting</h3>
+<p>RDP has no way for the client to sign out of a session: a disconnected
+session goes on running on the server. "Sign out when disconnecting" in the
+"Advanced" tab of an RDP session (<code>sign-out = true</code> in its file) changes what
+"Disconnect" does. Lotse then</p>
+<ol>
+<li>presses Windows+R in the session, which opens "Run",</li>
+<li>types <code>logoff</code> there, as Unicode characters, so that the keyboard layout
+   of the server does not matter, and presses Enter,</li>
+<li>waits up to 15 seconds for the server to end the session; that is a
+   regular end, as when you sign out yourself.</li>
+</ol>
+<p>If the server has not ended it by then (where "Run" is turned off by a
+policy, for example), Lotse disconnects and says that the session may still
+run on the server. A second click on "Disconnect" while it waits disconnects
+at once. Closing the tab or the window only disconnects.</p>
+<p><strong>Unlock a locked session first:</strong> on the lock screen <code>logoff</code> and Enter go
+into the password field, which counts as a failed sign-in. On the server,
+the policy "Set time limit for disconnected sessions" ends sessions that
+stay disconnected, without any client.</p>
 <h3 id="rdp-and-the-clipboard">RDP and the clipboard</h3>
 <p><strong>While the RDP image has the focus, the server can read text and pictures in
 your clipboard,</strong> also without you pasting anything there: the protocol lets the
