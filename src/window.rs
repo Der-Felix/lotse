@@ -228,6 +228,13 @@ struct Session {
     /// session, "Bookmark This Session…" (GitHub issue 46). `None` for a
     /// local terminal.
     bookmark: RefCell<Option<NewSession>>,
+    /// Where an RDP tab shows the files of its computer over SSH (GitHub
+    /// issue 48); `None` for any other tab.
+    files_target: RefCell<Option<Target>>,
+    /// The login for them, once the user asked for it.
+    files_login: RefCell<Option<crate::sftp::Start>>,
+    /// What the sidebar shows before: "Connect over SSH".
+    files_offer: RefCell<Option<gtk::Widget>>,
 }
 
 /// What "Split With Same Session" opens: the session of a tab once more.
@@ -265,6 +272,19 @@ impl Session {
     /// the sidebar.
     fn is_ssh(&self) -> bool {
         self.kind == Kind::Ssh
+    }
+
+    /// An RDP tab whose computer may have its files shown over SSH.
+    fn offers_ssh_files(&self) -> bool {
+        self.files_target.borrow().is_some()
+    }
+
+    /// What the sidebar shows of the files of this tab, once it showed them.
+    fn files_widget(&self) -> Option<gtk::Widget> {
+        if let Some(browser) = &*self.browser.borrow() {
+            return Some(browser.widget().clone().upcast());
+        }
+        self.files_offer.borrow().clone()
     }
 
     /// What the dots show. The ssh of an SFTP tab leaves once the shared
@@ -321,6 +341,19 @@ fn files_start(
         env,
         login: Some((session.label.clone(), stations)),
     })
+}
+
+/// The socket at which the files of an RDP tab ask what ssh asks: on
+/// Windows the pipe of Lotse, elsewhere one beside the shared connections.
+async fn files_askpass(control_dir: Option<PathBuf>) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return crate::askpass::serving();
+    }
+    let dir = control_dir?;
+    let bound = gio::spawn_blocking(move || crate::askpass::bind(&dir)).await;
+    let (socket, listener) = bound.ok()?.ok()?;
+    crate::askpass::serve_on(listener);
+    Some(socket)
 }
 
 /// How often shared connections are asked whether they are alive.
@@ -868,6 +901,7 @@ impl MainWindow {
 
     fn setup_actions(self: &Rc<Self>) {
         self.setup_tab_menu();
+        self.add_action("files-over-ssh", |this| this.connect_files_over_ssh());
         *self.keep_alive.borrow_mut() = Some(self.clone());
         let weak = Rc::downgrade(self);
         let this = weak.clone();
@@ -2335,10 +2369,12 @@ impl MainWindow {
         if let Some(gateway) = profile.gateway.clone() {
             let tab = self.open_through(&title, key, Kind::Rdp, profile, gateway);
             self.note_bookmark(&tab, bookmark);
+            self.note_files(&tab, profile.ssh_target());
             return tab;
         }
         let tab = self.add_rdp_tab(&title, key);
         self.note_bookmark(&tab, bookmark);
+        self.note_files(&tab, profile.ssh_target());
         let profile = profile.clone();
         let weak = Rc::downgrade(&tab);
         // The view gets its size in the next frame.
@@ -2389,11 +2425,111 @@ impl MainWindow {
 
     /// What "Bookmark This Session…" shows for the tab of this desktop.
     fn note_bookmark(&self, tab: &Rc<RdpTab>, bookmark: NewSession) {
-        let open = self.open.borrow();
-        let ours = |s: &&Rc<Session>| s.rdp.as_ref().is_some_and(|t| Rc::ptr_eq(t, tab));
-        if let Some(session) = open.iter().find(ours) {
+        if let Some(session) = self.session_of_desktop(tab) {
             session.bookmark.replace(Some(bookmark));
         }
+    }
+
+    /// Where the files of the computer of this desktop are, over SSH.
+    fn note_files(&self, tab: &Rc<RdpTab>, target: Target) {
+        if let Some(session) = self.session_of_desktop(tab) {
+            session.files_target.replace(Some(target));
+        }
+        self.update_status();
+    }
+
+    fn session_of_desktop(&self, tab: &Rc<RdpTab>) -> Option<Rc<Session>> {
+        let open = self.open.borrow();
+        let ours = |s: &&Rc<Session>| s.rdp.as_ref().is_some_and(|t| Rc::ptr_eq(t, tab));
+        open.iter().find(ours).cloned()
+    }
+
+    /// "Connect over SSH" in the sidebar of an RDP tab (GitHub issue 48): a
+    /// login of its own for the files, which may ask what ssh asks in a
+    /// dialog. On Linux it shares the connection of an SSH tab of the same
+    /// computer, or is shared by the next one.
+    fn connect_files_over_ssh(self: &Rc<Self>) {
+        let Some(session) = self.selected_session() else {
+            return;
+        };
+        let Some(target) = session.files_target.borrow().clone() else {
+            return;
+        };
+        if session.files_login.borrow().is_some() {
+            return;
+        }
+        let this = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let prepared = gio::spawn_blocking(|| ssh::prepare(platform::ssh()))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten();
+            let command = platform::ssh().command(&target, prepared.as_deref());
+            let Some(argv) = lotse_core::ssh::sftp_login_command(&command.argv) else {
+                return;
+            };
+            let mut env = command.env.clone();
+            if let Some(socket) = files_askpass(prepared).await {
+                env.extend(crate::askpass::environment(
+                    &socket,
+                    &crate::carriers::askpass_program(),
+                ));
+            }
+            let mut stations = target
+                .jump
+                .as_deref()
+                .map(lotse_core::chain::split)
+                .unwrap_or_default();
+            stations.push(target.host.clone());
+            session.files_login.replace(Some(crate::sftp::Start {
+                argv,
+                env,
+                login: Some((target.label(), stations)),
+            }));
+            let Some(this) = this.upgrade() else { return };
+            let shown = this.selected_session();
+            if this.shows_sftp() && shown.is_some_and(|s| Rc::ptr_eq(&s, &session)) {
+                this.show_sftp(true);
+            }
+        });
+    }
+
+    /// "Connect over SSH", with what it does, for the sidebar of an RDP tab.
+    fn files_offer_of(&self, session: &Session) -> gtk::Widget {
+        if let Some(offer) = &*session.files_offer.borrow() {
+            return offer.clone();
+        }
+        let target = session.files_target.borrow().clone().unwrap_or_default();
+        let text = match &target.user {
+            Some(user) => gettext(
+                "Lotse can log in to {host} as {user} over SSH, on port 22, and show its files here.",
+            )
+            .replace("{user}", user),
+            None => gettext(
+                "Lotse can log in to {host} over SSH, on port 22, and show its files here.",
+            ),
+        }
+        .replace("{host}", &target.host);
+        let note = gettext(
+            "The computer needs an SSH server. On Windows that is the optional feature \"OpenSSH Server\".",
+        );
+        let button = gtk::Button::with_mnemonic(&gettext("_Connect over SSH"));
+        button.add_css_class("pill");
+        button.add_css_class("suggested-action");
+        button.set_halign(gtk::Align::Center);
+        button.set_action_name(Some("win.files-over-ssh"));
+        let page = adw::StatusPage::builder()
+            .icon_name("folder-remote-symbolic")
+            .title(gettext("Files over SSH"))
+            .description(format!("{text}\n\n{note}"))
+            .child(&button)
+            .build();
+        page.add_css_class("compact");
+        let page: gtk::Widget = page.upcast();
+        self.side.browsers.add_child(&page);
+        session.files_offer.replace(Some(page.clone()));
+        page
     }
 
     /// A desktop tab behind an SSH gateway: it logs in to the gateway in a
@@ -3519,6 +3655,9 @@ impl MainWindow {
             gateway: None,
             again: RefCell::default(),
             bookmark: RefCell::new(Some(bookmark)),
+            files_target: RefCell::default(),
+            files_login: RefCell::default(),
+            files_offer: RefCell::default(),
         });
         self.open.borrow_mut().push(session.clone());
         let (weak, window) = (Rc::downgrade(&session), self.window.downgrade());
@@ -3966,6 +4105,9 @@ impl MainWindow {
             gateway: None,
             again: RefCell::new((kind == Kind::Local).then(|| Again::Local(command.clone()))),
             bookmark: RefCell::default(),
+            files_target: RefCell::default(),
+            files_login: RefCell::default(),
+            files_offer: RefCell::default(),
         });
         *own.borrow_mut() = Rc::downgrade(&session);
         if let Some(browser) = browser {
@@ -4181,6 +4323,9 @@ impl MainWindow {
             gateway: gateway.clone(),
             again: RefCell::default(),
             bookmark: RefCell::default(),
+            files_target: RefCell::default(),
+            files_login: RefCell::default(),
+            files_offer: RefCell::default(),
         });
         self.open.borrow_mut().push(session.clone());
         let this = Rc::downgrade(self);
@@ -4326,8 +4471,10 @@ impl MainWindow {
     /// Whether the selected tab is an SSH session whose connection stands:
     /// only then is there a tab Sftp.
     fn files_offered(&self) -> Option<Rc<Session>> {
-        self.selected_session()
-            .filter(|s| s.is_ssh() && s.running.get() && s.connected.get() == Some(true))
+        self.selected_session().filter(|s| {
+            (s.is_ssh() && s.running.get() && s.connected.get() == Some(true))
+                || s.offers_ssh_files()
+        })
     }
 
     /// Switches the sidebar between the files of the selected SSH tab and
@@ -4338,9 +4485,15 @@ impl MainWindow {
         self.side.sftp.set_visible(session.is_some());
         let show = show && session.is_some();
         if let (true, Some(session)) = (show, session) {
-            let browser = self.browser_of(&session);
-            self.side.browsers.set_visible_child(browser.widget());
-            browser.start();
+            if session.offers_ssh_files() && session.files_login.borrow().is_none() {
+                // An RDP tab whose files were not asked for yet.
+                let offer = self.files_offer_of(&session);
+                self.side.browsers.set_visible_child(&offer);
+            } else {
+                let browser = self.browser_of(&session);
+                self.side.browsers.set_visible_child(browser.widget());
+                browser.start();
+            }
         }
         let other = self.side.other.get();
         self.side
@@ -4456,7 +4609,12 @@ impl MainWindow {
             return browser.clone();
         }
         let (master, of) = (session.master, Rc::downgrade(session));
-        let browser = SftpBrowser::new(Box::new(move || files_start(master, &of)));
+        let browser = if session.offers_ssh_files() {
+            // The login that "Connect over SSH" made.
+            SftpBrowser::new(Box::new(move || of.upgrade()?.files_login.borrow().clone()))
+        } else {
+            SftpBrowser::new(Box::new(move || files_start(master, &of)))
+        };
         browser.set_sidebar();
         browser.set_server_name(&session.label);
         if session.extras.follow_folder {
@@ -4667,7 +4825,9 @@ impl MainWindow {
         }
         let current = self.selected_session();
         let ssh = current.as_ref().is_some_and(|s| s.is_ssh());
-        // The tab Sftp exists only for a connected SSH tab, not greyed out.
+        let files = ssh || current.as_ref().is_some_and(|s| s.offers_ssh_files());
+        // The tab Sftp exists only for a connected SSH tab, or an RDP tab,
+        // not greyed out.
         let offered = self.files_offered().is_some();
         self.side.sftp.set_visible(offered);
         if !offered && self.shows_sftp() {
@@ -4676,15 +4836,15 @@ impl MainWindow {
         }
         if self.shows_sftp() {
             // The files are those of the selected tab.
-            let shown = current.as_ref().and_then(|s| s.browser.borrow().clone());
+            let shown = current.as_ref().and_then(|s| s.files_widget());
             let visible = self.side.browsers.visible_child();
-            if !ssh || shown.as_ref().map(|b| b.widget().upcast_ref()) != visible.as_ref() {
+            if !files || shown != visible {
                 match current.as_ref().filter(|_| ssh && self.follows_tabs()) {
                     // Automatic: a hidden sidebar stays hidden.
                     Some(session) => {
                         self.show_files_of(session);
                     }
-                    None => self.show_sftp(ssh),
+                    None => self.show_sftp(files),
                 }
                 return;
             }
@@ -8841,6 +9001,80 @@ mod tests {
                 })
                 .await;
                 assert!(!control_sockets(false).is_empty());
+                flag.set(true);
+                window.window.close();
+            });
+        });
+        assert!(done.get());
+    }
+
+    /// Run with: scripts/ui-test.sh. An RDP tab offers the files of its
+    /// computer over SSH (GitHub issue 48): first "Connect over SSH", then
+    /// the files, over a connection that an SSH tab could share. The test
+    /// server of RDP has no SSH: the login goes to the local sshd instead.
+    #[test]
+    #[ignore = "needs a display, the local ssh server and the RDP test server"]
+    fn sshd_rdp_server_files_over_ssh() {
+        let done = Rc::new(Cell::new(false));
+        let flag = done.clone();
+        run_with_ssh(move |window| {
+            let flag = flag.clone();
+            glib::spawn_future_local(async move {
+                let (profile, _) = rdp_test_server();
+                assert!(!window.side.sftp.is_visible());
+                let _tab = window.open_rdp(&profile);
+                let session = window.selected_session().expect("session");
+                assert_eq!(session.kind, Kind::Rdp);
+                let target = session.files_target.borrow().clone();
+                assert_eq!(
+                    target,
+                    Some(Target {
+                        user: Some("lotsetest".into()),
+                        host: "127.0.0.1".into(),
+                        port: Some(22),
+                        jump: None,
+                    })
+                );
+                // The sshd of the test, as ~/.ssh/config names it.
+                session
+                    .files_target
+                    .replace(Some(Target::alias("rdp-files")));
+                until("offered", || window.side.sftp.is_visible()).await;
+                // Not by itself: the login may ask.
+                assert!(!window.shows_sftp());
+                window.choose_sftp(true);
+                assert!(window.shows_sftp());
+                let offer = session.files_offer.borrow().clone().expect("offer");
+                assert_eq!(window.side.browsers.visible_child().as_ref(), Some(&offer));
+                assert!(session.browser.borrow().is_none());
+                WidgetExt::activate_action(&window.window, "win.files-over-ssh", None)
+                    .expect("action");
+                until("browser", || session.browser.borrow().is_some()).await;
+                let browser = session.browser.borrow().clone().expect("browser");
+                assert_eq!(
+                    window.side.browsers.visible_child().as_ref(),
+                    Some(browser.widget().upcast_ref())
+                );
+                until("listing", || !browser.names().is_empty()).await;
+                let login = session.files_login.borrow().clone().expect("login");
+                assert!(
+                    login
+                        .argv
+                        .ends_with(&["--".into(), "rdp-files".into(), "sftp".into()])
+                );
+                assert!(login.argv.iter().any(|a| a == "ControlMaster=auto"));
+                // A connection that the next SSH tab of the computer shares.
+                until("shared", || !control_sockets(false).is_empty()).await;
+                // The sessions, and back: the files stay.
+                window.choose_sftp(false);
+                window.choose_sftp(true);
+                assert_eq!(
+                    window.side.browsers.visible_child().as_ref(),
+                    Some(browser.widget().upcast_ref())
+                );
+                let page = window.tabs.selected_page().expect("page");
+                window.tabs.close_page(&page);
+                until("gone", || !window.side.sftp.is_visible()).await;
                 flag.set(true);
                 window.window.close();
             });

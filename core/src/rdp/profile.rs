@@ -167,6 +167,26 @@ impl Profile {
         }))
     }
 
+    /// The SSH login on the computer of the desktop, for its files (GitHub
+    /// issue 48): its host and user on port 22, through its gateway. A
+    /// domain is written as Windows' OpenSSH takes it, `DOMAIN\user`.
+    pub fn ssh_target(&self) -> Target {
+        let user = match (self.user.is_empty(), self.domain.is_empty()) {
+            (true, _) => None,
+            (false, true) => Some(self.user.clone()),
+            (false, false) => Some(format!("{}\\{}", self.domain, self.user)),
+        };
+        Target {
+            user,
+            host: self.host.clone(),
+            port: Some(22),
+            jump: self
+                .gateway
+                .as_ref()
+                .map(|gateway| crate::chain::join(gateway.stations())),
+        }
+    }
+
     /// Identifies a stored profile among all hosts.
     pub fn key(&self) -> String {
         format!("rdp:{}", self.id)
@@ -371,6 +391,32 @@ pub fn load(config_dir: &Path) -> Loaded {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_files_of_a_desktop_go_over_ssh_on_port_22() {
+        let profile = Profile::from_url("rdp://me@desk.example:3390")
+            .expect("rdp")
+            .expect("valid");
+        let target = profile.ssh_target();
+        assert_eq!(
+            target,
+            Target {
+                user: Some("me".into()),
+                host: "desk.example".into(),
+                port: Some(22),
+                jump: None,
+            }
+        );
+        let mut profile = profile;
+        profile.domain = "LAB".into();
+        profile.gateway =
+            crate::gateway::Gateway::new(vec!["bastion".into(), "inner".into()]).expect("stations");
+        let target = profile.ssh_target();
+        assert_eq!(target.user.as_deref(), Some("LAB\\me"));
+        assert_eq!(target.jump.as_deref(), Some("bastion,inner"));
+        profile.user.clear();
+        assert_eq!(profile.ssh_target().user, None);
+    }
 
     #[test]
     fn urls() {

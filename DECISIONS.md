@@ -5922,3 +5922,20 @@ of one number.
     - Tests: `tab_menu_bookmarks_and_edits` (a local terminal, a typed
       address, a host of the tree, closing), and
       `typed_connections_give_the_values_of_a_session` in the core.
+
+402. **The files of an RDP tab, over SSH.** GitHub issue 48 asks for the
+    SFTP browser beside an RDP session, as MobaXterm offers it.
+    - The tab Sftp of the rail is there for every RDP tab with a profile
+      (not for the test pattern). It does not turn to the files by itself,
+      since the login may ask: it shows "Connect over SSH" with the host and
+      user of the session, port 22 (`Profile::ssh_target`; a domain as
+      `DOMAIN\user`, the gateway as `ssh -J`).
+    - The login is the command of an SSH tab with `-T -s -- host sftp`
+      (`ssh::sftp_login_command`, as Windows uses it for SSH tabs), with
+      askpass for its questions. On Linux it carries ControlMaster=auto: an
+      SSH tab to the same computer is shared, or shares it later; on
+      Windows it stands alone (DECISIONS 317).
+    - The help explains how Windows gets its OpenSSH server.
+    - Tests: `sshd_rdp_server_files_over_ssh` (the target, the offer, the
+      listing, the shared connection, the sidebar coming back),
+      `the_files_of_a_desktop_go_over_ssh_on_port_22` in the core.

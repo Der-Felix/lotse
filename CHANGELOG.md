@@ -25,6 +25,10 @@ published; none of them was uploaded.
   Session…" edits the session of the tree, and "Close Tab" (GitHub issue
   46).
 
+- An RDP tab shows the files of its computer over SSH in the sidebar:
+  "Connect over SSH" logs in with the host and user of the session, port 22
+  (GitHub issue 48).
+
 ### Changed
 - MultiExec always shows its terminals side by side; the button "All at
   Once" is gone, and the end of a split brings the tiles back (GitHub
