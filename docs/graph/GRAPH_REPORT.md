@@ -3,7 +3,7 @@
 Made by scripts/code-map.sh with graphify 0.9.106 from lotse 1.8.0.
 
 ## Corpus Check
-- 202 files · ~486,585 words
+- 202 files · ~486,586 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 33 file(s) not represented in the graph (top: (none) 10, .toml 5, .in 4)
 
