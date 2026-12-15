@@ -9,6 +9,11 @@ follows MobaXterm; it is a native GTK 4 program and free software.
 
 ![An SSH tab with the file browser in the sidebar](docs/design/after/2-ssh-sftp.png)
 
+| | | |
+|---|---|---|
+| ![A tab split into three panes](docs/design/after/6-split.png) | ![The settings with the looks](docs/design/after/7-settings-appearance.png) | ![The session dialog for SSH](docs/design/after/4-dialog-ssh.png) |
+| A tab split into up to four panes | Looks for the window and the terminals | Sessions with all their options |
+
 **Documentation:** https://der-felix.github.io/lotse/, with
 [guides](https://der-felix.github.io/lotse/guides.html) from the first SSH
 session to a database over a tunnel. Installed with the package, F1 opens
@@ -25,8 +30,13 @@ the same pages from `/usr/share/doc/lotse/html`.
   terminal tab.
 - **RDP** through FreeRDP 3 with NLA, also behind an SSH gateway; **VNC,
   telnet, serial lines, SFTP and FTP/FTPS** tabs, and local terminals.
-- **MultiExec**, a **session tree** with folders and favorites, and
+- **Tabs split into up to four panes**, **MultiExec** to type into several
+  terminals at once, a **session tree** with folders and favorites, and
   **MobaXterm in both directions** (import and export).
+- **A settings window** (Ctrl+Comma) with looks that set the window and the
+  terminals in one click, accent colors, terminal color schemes such as
+  Solarized, Dracula, Nord, Gruvbox, One Dark and Tango, your own schemes
+  as files, and keyboard shortcuts to change.
 - **Plain text configuration**: TOML and ssh configuration. Passwords only
   in the system's password store, never in a file.
 
@@ -63,9 +73,13 @@ From source, with the Rust of Debian 13 (rustc 1.85, no rustup):
     cd lotse
     cargo run
 
-Windows: a preview, as a setup program and a zip in the releases since
-1.6.0 ([installation](https://der-felix.github.io/lotse/installation.html)),
-or built from the source with MSYS2 ([docs/PACKAGING.md](docs/PACKAGING.md)).
+Windows: a preview, tested on Windows Server 2025 so far, as a setup
+program and a zip with every release
+([installation](https://der-felix.github.io/lotse/installation.html)), or
+built from the source with MSYS2 ([docs/PACKAGING.md](docs/PACKAGING.md)).
+On Windows, Lotse uses the OpenSSH of Windows, without shared connections:
+the tab, the file browser and the tunnels of a host each log in by
+themselves.
 macOS is planned, not ported ([docs/PORTING.md](docs/PORTING.md)).
 
 ## Code map

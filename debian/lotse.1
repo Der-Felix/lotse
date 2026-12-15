@@ -10,8 +10,10 @@ lotse \- native remote client with SSH, SFTP, FTPS, RDP and VNC tabs
 .SH DESCRIPTION
 .B lotse
 is a graphical remote client.
-It shows sessions in a sidebar tree and opens them in tabs, which can be
-shown side by side in a split view.
+It shows sessions in a sidebar tree and opens them in tabs.
+"Split" in the toolbar splits a tab into up to four panes, side by side or
+one above the other, each showing another tab or the same session once
+more; the split is not stored.
 Sessions are opened from the sidebar, with the quick connect entry, which
 accepts
 .IR user @ host : port
@@ -116,6 +118,30 @@ The passphrase of a new key is handed to
 through a pipe, never in an argument or a file.
 Ping, the port check and opening all sessions of a folder are also in the
 menu of a row of the session tree.
+.PP
+MultiExec sends what is typed in one terminal tab to all the terminals
+that were chosen for it, until it is stopped; a band above the tabs shows
+while it is on.
+.PP
+Sessions are imported from MobaXterm
+.RI ( .mxtsessions ,
+.I MobaXterm.ini
+or a page of HTML with its links), and exported for another computer or for
+MobaXterm.
+Passwords, keys and host keys are never imported or exported.
+.SS Settings
+"Settings" in the toolbar, or Ctrl+Comma, opens the settings window, with
+the pages General, Appearance, Terminal, SSH and Keyboard Shortcuts and a
+search over all of them.
+Each change applies at once and is written to
+.IR ~/.config/lotse/settings.toml ,
+whose comments stay.
+The looks on the page Appearance set the colour scheme of the window, the
+accent colour and the colours of the terminals in one step.
+Terminal colour schemes of one's own are TOML files in
+.IR ~/.config/lotse/themes/ .
+The page Keyboard Shortcuts gives the shortcuts of the window other keys;
+they need Ctrl, Alt or Super.
 .SH OPTIONS
 .TP
 .BR \-c ", " \-\-connect =\fINAME\fR
