@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.8.1</span>
+  <span class="version">1.9.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -141,7 +141,7 @@ cannot be changed here. Symbol, comment, terminal look and folder are kept in
   above and below it stay. Its saved tunnels are removed only if you tick
   the box for them in that question.</li>
 <li>If no copy of the file can be made, nothing is written.</li>
-<li>"Edit Hosts of ~/.ssh/config" in Settings (<code>edit_ssh_config</code> in
+<li>"Edit hosts of ~/.ssh/config" in the settings, page SSH (<code>edit_ssh_config</code> in
   settings.toml) switches this off; the dialog then only shows the values.</li>
 </ul>
 <h3 id="shared-connections">Shared connections</h3>
@@ -175,8 +175,8 @@ login.</p>
   <code>connection-notice = false</code> in <code>settings.toml</code> switches it off. Lotse
   writes it into the terminal only; it is not sent to the server.</li>
 <li>The load of the server (CPU, memory, network, how full / is) can be shown
-  as further fields. It is off by default; switch it on under Settings,
-  "Server Load in the Status Bar" (<code>server-load = true</code>), or for one session
+  as further fields. It is off by default; switch it on in the settings,
+  page Terminal, "Server load in the status bar" (<code>server-load = true</code>), or for one session
   in its dialog (tab Advanced: as in the settings, on, off). Every 5 seconds,
   while the tab is the one worked in and its connection stands, Lotse runs
   <code>env LC_ALL=C df -P /; head -n 1 /proc/stat; cat /proc/meminfo /proc/net/dev</code>

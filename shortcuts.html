@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.8.1</span>
+  <span class="version">1.9.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -36,7 +36,7 @@
 </nav>
 <main>
 <h1 id="keyboard-shortcuts">Keyboard shortcuts</h1>
-<p>All shortcuts but F1 and Ctrl+F use Ctrl+Shift, some with Alt as well, so
+<p>All shortcuts but F1, Ctrl+F and Ctrl+Comma use Ctrl+Shift, some with Alt as well, so
 that the other keys stay with the programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
 window in the program; the keys of the tab strip and of the terminal below
 are only here.</p>
@@ -94,7 +94,11 @@ are only here.</p>
 </tr>
 <tr>
 <td>Ctrl+Shift+R</td>
-<td>Refresh: read sessions, profiles, settings and saved tunnels again</td>
+<td>Read sessions, profiles, settings, own colors and saved tunnels again</td>
+</tr>
+<tr>
+<td>Ctrl+Comma</td>
+<td>Open the settings</td>
 </tr>
 <tr>
 <td>Ctrl+Shift+E</td>
@@ -115,9 +119,18 @@ are only here.</p>
 </tbody>
 </table>
 <h2 id="changing-the-shortcuts">Changing the shortcuts</h2>
-<p>Every shortcut of this table but F1 can be given other keys in
-<code>~/.config/lotse/settings.toml</code>, in a table <code>[shortcuts]</code>: the name of the
-shortcut and its keys as GTK writes them, or <code>""</code> for none.</p>
+<p>Every shortcut of this table but F1 can be given other keys in the
+settings (Ctrl+Comma), page "Keyboard Shortcuts": click its row and press
+the new keys; "No Keys" leaves it without, Escape keeps the keys it has.
+The keys need Ctrl, Alt or Super, so that typing still reaches the tab, and
+keys that another shortcut has are refused with its name. The button at the
+end of a changed row gives it its default keys again. "Keyboard Shortcuts"
+in "Help" leads there as well ("Change in the Settings…").</p>
+<p>Keys without Shift are taken before the program in a tab sees them: with
+Ctrl+T for a new tab, Ctrl+T no longer reaches bash or a Windows server.</p>
+<p>The keys are kept in <code>~/.config/lotse/settings.toml</code>, in a table
+<code>[shortcuts]</code>: the name of the shortcut and its keys as GTK writes them, or
+<code>""</code> for none. They can be written there by hand as well:</p>
 <pre><code>[shortcuts]
 new-tab = "&lt;Ctrl&gt;t"
 next-tab = "&lt;Ctrl&gt;Tab"
@@ -128,20 +141,20 @@ split-vertical = "&lt;Ctrl&gt;parenright"
 <p>The names are <code>new-tab</code>, <code>close-tab</code>, <code>copy</code>, <code>paste</code>, <code>find</code>, <code>next-tab</code>,
 <code>previous-tab</code>, <code>quick-connect</code>, <code>other-pane</code>, <code>focus-tabs</code>,
 <code>toggle-sidebar</code>, <code>reload-sessions</code>, <code>split-horizontal</code>, <code>split-vertical</code>,
-<code>split-same-horizontal</code> and <code>split-same-vertical</code>. Keys without Shift are taken before the program in a tab
-sees them: with <code>new-tab = "&lt;Ctrl&gt;t"</code>, Ctrl+T no longer reaches bash or a
-Windows server. A name or keys that cannot be used are reported below the
-session tree, and that shortcut keeps its keys. "Keyboard Shortcuts" in
-"Help" shows the keys in use and the name of each shortcut. Its button
-"Change in settings.toml…" opens the file; where it has no table
+<code>split-same-horizontal</code>, <code>split-same-vertical</code> and <code>preferences</code>. A name
+or keys that cannot be used are reported below the session tree, and that
+shortcut keeps its keys; keys that two shortcuts have by hand are marked in
+the settings. "Keyboard Shortcuts" in "Help" shows the keys in use and the
+name of each shortcut. Its button "Change in settings.toml…" (and "Open
+settings.toml…" in the settings) opens the file; where it has no table
 <code>[shortcuts]</code> yet, one is added at its end with every shortcut as a
 comment, by its name and with its keys:</p>
 <pre><code>[shortcuts]
 # new-tab = "&lt;Ctrl&gt;&lt;Shift&gt;t"
 # close-tab = "&lt;Ctrl&gt;&lt;Shift&gt;w"
 </code></pre>
-<p>Take the <code>#</code> from a line and change its keys; "Refresh" in the settings
-menu (Ctrl+Shift+R) reads them again.</p>
+<p>Take the <code>#</code> from a line and change its keys; "Read Sessions and Settings
+Again" in Tools (Ctrl+Shift+R) reads them again.</p>
 <p>On the tab strip (after Ctrl+Shift+F6):</p>
 <table>
 <thead>
