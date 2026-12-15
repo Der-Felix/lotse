@@ -55,6 +55,17 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.9.0" date="2026-12-15">
+      <description>
+        <ul>
+          <li>Settings in a window of their own, with Ctrl+Comma, a page for each area and a search</li>
+          <li>Looks that set the window and the terminals in one click, and an accent color</li>
+          <li>More terminal colors: Dracula, Nord, Gruvbox, One Dark, Tango, and your own as files</li>
+          <li>Keyboard shortcuts are changed in the settings</li>
+          <li>The note of what is new after an update can be switched off</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.8.1" date="2026-12-14">
       <description>
         <ul>

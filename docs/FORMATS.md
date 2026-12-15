@@ -47,6 +47,7 @@ database.
 | `~/.config/lotse/rdp.d/*.toml` | yes | yes | RDP profiles. No passwords. |
 | `~/.config/lotse/rdp_known_hosts.toml` | yes | yes | Fingerprints of accepted RDP certificates. |
 | `~/.config/lotse/tunnels.toml` | yes | yes, as a whole | Tunnels kept for sessions. |
+| `~/.config/lotse/themes/*.toml` | yes | new files only | Own color schemes of the terminal. |
 | `~/.cache/lotse/drag/` | yes | yes | Files dragged out of the SFTP browser, removed after a day. |
 | `~/.cache/lotse/open/` | yes | yes | Files opened from the file browser, removed with their tab. |
 | `~/.local/state/lotse/recent.toml` | yes | yes | The sessions opened last, for the start page. |
@@ -69,8 +70,11 @@ purpose, because they could make it log secrets.
                                # are in no folder
     window-buttons = "system"  # "system" (default): what the desktop says;
                                # "all": always minimize, maximize, close
-    terminal-colors = "dark"   # "dark" (default), "light", "solarized-dark"
-                               # or "solarized-light"
+    terminal-colors = "dark"   # "dark" (default), "light", "solarized-dark",
+                               # "solarized-light", "dracula", "nord",
+                               # "gruvbox-dark", "gruvbox-light",
+                               # "one-dark", "tango-dark", "tango-light",
+                               # or the name of an own scheme (below)
     terminal-font = "Monospace 11"  # a font and its size, as the font
                                # chooser writes it
     sftp_sidebar_auto = true   # true (default): the sidebar shows the files
@@ -87,7 +91,7 @@ purpose, because they could make it log secrets.
                                # beside it. One word, as the user named it
     text-size = 100            # the text of the window in percent of its
                                # size in the stylesheet, 75 to 200; the
-                               # menu offers 90, 100, 110, 125 and 150.
+                               # settings offer 90, 100, 110, 125 and 150.
                                # The terminals have their own font.
                                # Written once it was changed
     connection-notice = true   # true (default): an SSH tab first shows a
@@ -125,14 +129,43 @@ purpose, because they could make it log secrets.
                                # (ssh: any exit but 255; telnet, serial:
                                # 0; RDP: ended without an error). Written
                                # once it was turned on
+    accent-color = "lotse"     # "lotse" (default): Lotse's own accent;
+                               # "system": that of the desktop; or "blue",
+                               # "teal", "green", "yellow", "orange", "red",
+                               # "pink", "purple", "slate". Written once it
+                               # was changed
+    whats-new = true           # true (default): after an update a note of
+                               # what is new; false: none (Help, What's New
+                               # still has it). Written once it was changed
 
     [shortcuts]                # other keys for shortcuts of the window,
     new-tab = "<Ctrl>t"        # by name (see the page on keyboard
-    split-vertical = ""        # shortcuts); "" for none. Read only,
-                               # never written by Lotse
+    split-vertical = ""        # shortcuts); "" for none. The settings
+                               # window writes the keys it is given and
+                               # keeps the comments of the table
 
 A value that is not understood counts as its default and is reported with its
 line.
+
+## ~/.config/lotse/themes/NAME.toml
+
+An own color scheme of the terminal, named by the file without `.toml`
+(letters, digits, `-` and `_`, up to 64; not the name of a built-in
+scheme). Settings and sessions name it as `terminal-colors = "NAME"`.
+"Copy to Own File…" in the settings writes a new one, never over an
+existing file. Read at the start and with Ctrl+Shift+R; at most 100 files.
+
+    name = "My colors"        # shown in the lists; the file name if missing
+    foreground = "#d8dee9"    # "#rrggbb" or "#rgb"
+    background = "#2e3440"
+    palette = [               # 16 colors: black, red, green, yellow, blue,
+      "#3b4252", "#bf616a",   # magenta, cyan, white, then the same bright
+      ...
+    ]
+
+A file with a mistake is reported with its line and not used. A scheme
+whose file is gone stays named in the settings and sessions; the terminals
+show the dark colors until it is there again.
 
 ## ~/.config/lotse/sessions.toml
 
@@ -320,8 +353,8 @@ Every kind may also have these keys (since 1.1); none is required:
     icon = "network"              # symbol in the tree, see "Symbols" below
     # telnet and serial only: the terminal of the session
     terminal-font = "Monospace 13"   # default: the font of settings.toml
-    terminal-colors = "light"     # "dark", "light", "solarized-dark" or
-                                  # "solarized-light"; default: settings.toml
+    terminal-colors = "light"     # a scheme as in settings.toml, built in
+                                  # or own; default: settings.toml
     record-to = "~/recordings"    # every tab of the session is recorded into
                                   # a new file in this folder
     comment = "Rack 3"            # a note of yours, one line of at most 500

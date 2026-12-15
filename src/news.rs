@@ -6,7 +6,7 @@ use adw::prelude::*;
 use crate::i18n::gettext;
 
 /// The versions that have news, newest first.
-pub const VERSIONS: &[&str] = &["1.8.1", "1.8.0", "1.7.0"];
+pub const VERSIONS: &[&str] = &["1.9.0", "1.8.1", "1.8.0", "1.7.0"];
 
 /// Where all changes are listed.
 const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md";
@@ -15,6 +15,19 @@ const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md
 /// notes of the metainfo, so they share their translation.
 pub fn items(version: &str) -> Vec<String> {
     match version {
+        "1.9.0" => vec![
+            gettext(
+                "Settings in a window of their own, with Ctrl+Comma, a page for each area and a search",
+            ),
+            gettext(
+                "Looks that set the window and the terminals in one click, and an accent color",
+            ),
+            gettext(
+                "More terminal colors: Dracula, Nord, Gruvbox, One Dark, Tango, and your own as files",
+            ),
+            gettext("Keyboard shortcuts are changed in the settings"),
+            gettext("The note of what is new after an update can be switched off"),
+        ],
         "1.8.1" => vec![gettext(
             "A split is one tab with up to four panes, each with its name, Move to Own Tab and Close",
         )],

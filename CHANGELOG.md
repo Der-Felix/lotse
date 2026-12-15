@@ -10,6 +10,36 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-15
+
+### Added
+- A settings window in the middle, opened with "Settings" in the toolbar
+  or Ctrl+Comma: the pages General, Appearance, Terminal, SSH and Keyboard
+  Shortcuts, with a search over all of them. Every change applies at once
+  and stays in settings.toml.
+- Looks that set the color scheme of the window, the accent color and the
+  colors of the terminals in one click: Lotse dark and light, As the
+  system, Solarized, Dracula, Nord, Gruvbox, One Dark and Tango.
+- An accent color: Lotse's own, that of the desktop, or one of nine
+  (`accent-color` in settings.toml).
+- Terminal colors Dracula, Nord, Gruvbox dark and light, One Dark, Tango
+  dark and light, and own schemes as TOML files in
+  `~/.config/lotse/themes/`; "Copy to Own File…" starts one from the
+  colors chosen.
+- Keyboard shortcuts are changed in the settings: a click on a row and
+  the new keys; keys of another shortcut are refused, and a changed row
+  goes back to its default with one click.
+- The note of what is new after an update can be switched off
+  (`whats-new = false`).
+
+### Changed
+- The Settings menu is gone. View keeps the sidebar and the split, and
+  "Refresh" is in Tools as "Read Sessions and Settings Again".
+- The dialog for the colors and the font of the terminals is the page
+  Terminal of the settings.
+- Monokai, planned among the new terminal colors, is left out: the license
+  of its colors is not clear.
+
 ## [1.8.1] - 2026-12-14
 
 ### Changed

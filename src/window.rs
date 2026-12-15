@@ -7044,10 +7044,10 @@ mod tests {
         // Under Help, at any time: the newest.
         WidgetExt::activate_action(&window.window, "win.whats-new", None).expect("action");
         settle(300);
-        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.8.1"));
+        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.9.0"));
         let dialog = window.window.visible_dialog().expect("dialog");
         let texts = format!("{:?}", texts_below(dialog.upcast_ref()));
-        assert!(texts.contains("up to four panes"), "{texts}");
+        assert!(texts.contains("with Ctrl+Comma"), "{texts}");
         dialog.force_close();
         settle(200);
         window.window.close();

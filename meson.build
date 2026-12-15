@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 project('lotse',
-  version: '1.8.1',
+  version: '1.9.0',
   meson_version: '>= 1.0',
   license: 'GPL-3.0-or-later',
 )

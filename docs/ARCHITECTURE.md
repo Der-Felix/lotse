@@ -2,7 +2,7 @@
 
 # Architecture
 
-State: 2026-12-14, version 1.8.1. This describes what is in the tree on
+State: 2026-12-15, version 1.9.0. This describes what is in the tree on
 Linux; the Windows port (a preview, decisions 317 to 342) is in
 docs/PORTING.md and docs/PACKAGING.md, as is macOS. Decisions and
 their reasons are in DECISIONS.md, cited here as "decision N". What was tested
@@ -111,6 +111,8 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `remote.rs` | Names and texts of a server: `display`, `is_plain_name`, `local_name`, `part_name`, sorting, paths. |
 | `sessions.rs` | The session tree from the SSH configuration, RDP profiles and `sessions.toml`. |
 | `settings.rs` | `settings.toml`. |
+| `themes.rs` | Own color schemes of the terminal, TOML files in `lotse/themes/`: reading them, a copy as a new file (decision 408). |
+| `presets.rs` | The looks: color scheme, accent color and terminal colors in one step (decision 406). |
 | `ssh.rs` | `Target` parser, the ssh command lines, trait `Launcher`. |
 | `ssh_config.rs` | Read-only parser of `~/.ssh/config` for the tree; `read_regular`. |
 | `ssh_config_edit.rs` | Editing and deleting simple host blocks of `~/.ssh/config`: finding the block as ssh does, the plan of changed lines, the backup copies and the write (decisions 291, 292). |
@@ -131,7 +133,8 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 |---|---|
 | `main.rs` | Entry: worker, telnet or serial line, askpass helper, or application. |
 | `window.rs` | Main window: quick connect, tabs, status bar, actions. |
-| `toolbar.rs` | Title bar, toolbar (large or compact), its menus, the table of keyboard shortcuts, the dialogs of "Help". |
+| `toolbar.rs` | Title bar, toolbar (large or compact), its menus, the table of keyboard shortcuts and what keys they may have, the dialogs of "Help". |
+| `preferences.rs` | The settings window: pages General, Appearance, Terminal, SSH and Keyboard Shortcuts (decisions 405 and 410). |
 | `help.rs` | The documentation in the browser (installed pages, else the website), the "?" of the dialogs, the "i" of settings and the sentence at the top of a dialog. |
 | `sidebar.rs` | Session tree widget. |
 | `stations.rs` | The ordered list of SSH stations in the session dialog: jump hosts, the gateway of RDP and VNC (decision 290). |
@@ -140,7 +143,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `tabstrip.rs` | Own tab strip on top of `AdwTabView`; keyboard and drag reordering. |
 | `split.rs` | Split view: a tab with up to four panes in nested `GtkPaned`s, which borrow the contents of tabs hidden from the strip. |
 | `terminal.rs` | Trait `Terminal`: what the program needs from a terminal widget. |
-| `theme.rs` | Stylesheet (`data/style.css`), color scheme, terminal colors. |
+| `theme.rs` | Stylesheet (`data/style.css`), color scheme, accent color, terminal colors (built in and own). |
 | `i18n.rs` | gettext through glib; binds the domain through the platform layer. |
 | `io.rs` | The tokio runtime and helpers to run commands with a time limit. |
 | `ssh_masters.rs` | The shared connections of this process; start-up and shut-down. |
@@ -150,7 +153,7 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `multi_exec.rs` | MultiExec: the band and the dialog; input to the chosen terminals. |
 | `terminal_view.rs` | Around a terminal: connect again, search bar, recording note. |
 | `terminal_log.rs` | Recording of a terminal into a file, on a thread of its own. |
-| `terminal_settings.rs` | The dialog for colors and font of the terminals. |
+| `terminal_settings.rs` | The font dialog of the terminals. |
 | `icons.rs` | The names of Lotse's own symbols (compiled in from data/icons/lotse); folders and files from the icon theme where it draws them in colors, Lotse's otherwise. |
 | `widgets.rs` | Buttons with symbol and text, or a symbol with a tooltip; empty states. |
 | `form.rs` | A form of two columns, labels right-aligned before their fields, closing up where fields are hidden (session dialog). |
@@ -458,6 +461,7 @@ All plain text. Paths are relative to the configuration directory
 | `lotse/rdp.d/*.toml` | `core/src/rdp/profile.rs`, `core/src/store.rs` | new files only |
 | `lotse/rdp_known_hosts.toml` | `core/src/rdp/known.rs` | as a whole, atomically |
 | `lotse/tunnels.toml` | `core/src/tunnels.rs` | as a whole |
+| `lotse/themes/*.toml` | `core/src/themes.rs` | new files only, with "Copy to Own File…" |
 | `~/.ssh/config` | `core/src/ssh_config.rs`, `core/src/store.rs` | one Include line, after consent, with a backup |
 | `~/.ssh/lotse_config.d/*.conf` | `core/src/store.rs` | new files only |
 

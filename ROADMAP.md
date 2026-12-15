@@ -11,27 +11,6 @@ What Lotse has today, compared with MobaXterm, is in
 [docs/FEATURES.md](docs/FEATURES.md); what it does not do yet, in
 [the known limits](docs/site/limits.md).
 
-## Next: 1.8, a preferences window
-
-The settings move from the menus into one window in the middle, with a
-tab for each area, opened with the Settings button and Ctrl+Comma. The
-details may still change.
-
-- **General**: what the window does at the start, and the note of what is
-  new after an update (it can be turned off).
-- **Appearance**: presets that set the look in one step, and each setting
-  on its own as well: light or dark, accent colour, text size, size of the
-  toolbar, sidebar and quick connect.
-- **Terminal**: more colour schemes (such as Dracula, Nord, Gruvbox,
-  One Dark, Tango), own schemes as TOML files in `~/.config/lotse/themes/`,
-  the font, the notices of the terminal.
-- **SSH**: the settings that `settings.toml` has for SSH today, such as
-  whether Lotse may edit hosts in `~/.ssh/config`.
-- **Keyboard shortcuts**: changed in the window, not only in
-  `settings.toml`.
-
-Everything stays in `settings.toml`, as plain text.
-
 ## Later
 
 Worth having and possible within the rules of the project; not scheduled.
@@ -45,6 +24,8 @@ Worth having and possible within the rules of the project; not scheduled.
 - **Syntax highlighting** of the terminal output.
 - **Macros**: recorded keystrokes, played back in one or several tabs.
 - **More translations**; German is there, others through `po/`.
+- **Own looks** in the settings beside those of Lotse, and a choice of
+  what the window opens with at the start.
 
 ## Platforms and distribution
 

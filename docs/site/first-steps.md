@@ -351,6 +351,8 @@ and never overwritten.
   "Include line in ~/.ssh/config" (see [the one change to
   ~/.ssh/config](session-types.md#the-one-change-to-sshconfig)) and "Sidebar
   follows the tab" (see [the file browser](file-browser.md)).
+- **Keyboard Shortcuts**: other keys for the shortcuts of the window; see
+  [keyboard shortcuts](shortcuts.md#changing-the-shortcuts).
 
 #### Own colors of the terminals
 

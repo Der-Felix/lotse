@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: GPL-3.0-or-later
-.TH LOTSE 1 2026-12-14 "lotse 1.8.1" "User Commands"
+.TH LOTSE 1 2026-12-15 "lotse 1.9.0" "User Commands"
 .SH NAME
 lotse \- native remote client with SSH, SFTP, FTPS, RDP and VNC tabs
 .SH SYNOPSIS
@@ -165,7 +165,11 @@ Fingerprints of FTPS server certificates that were accepted.
 Tunnels saved for sessions.
 .TP
 .I ~/.config/lotse/settings.toml
-Settings such as the colour scheme.
+Settings such as the colour scheme and the keyboard shortcuts, as the
+settings window (Ctrl+Comma) writes them.
+.TP
+.I ~/.config/lotse/themes/*.toml
+Own colour schemes of the terminal, one per file.
 .TP
 .I ~/.config/lotse/ssh_config
 Written only with

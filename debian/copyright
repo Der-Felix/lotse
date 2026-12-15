@@ -90,6 +90,11 @@ Comment:
 Files: *
 Copyright: 2026 Felix
 License: GPL-3.0-or-later
+Comment: The color schemes of the terminal in src/theme.rs use the color
+ values that their authors publish for terminals: Solarized (Ethan
+ Schoonover), Dracula, Nord, Gruvbox and One Dark, each under the MIT
+ license, and Tango (Tango Desktop Project), in the public domain. Only
+ the values are taken, no code or files of these projects.
 
 Files: data/io.github.der_felix.lotse.metainfo.xml.in
  Cargo.lock

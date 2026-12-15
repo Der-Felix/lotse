@@ -6031,3 +6031,76 @@ of one number.
     - Also: `two_columns_copy_between_two_servers` waited for the copied
       file to exist and read it before it was whole; it waits for its
       content now.
+
+## The settings window (2026-12-15)
+
+405. **The settings are a window, not a menu.** Asked for on 2026-12-10:
+    a large window in the middle with a page for each area, a look that
+    sets everything at once and each setting on its own, and more colors
+    for the terminals with own ones beside them. Planned as 1.8 in the
+    roadmap; 1.8.0 and 1.8.1 carried the issues instead, so it is 1.9.0.
+    - `AdwPreferencesDialog` of libadwaita 1.7: pages General, Appearance,
+      Terminal, SSH and Keyboard shortcuts, with its search over all rows.
+      No new dependency; the same on Windows. The button Settings opens it
+      (no menu any more), and so does Ctrl+Comma: the one shortcut without
+      Shift besides F1, as in other programs; no terminal program uses it.
+    - Every row changes the setting at once through the window, which
+      stores it as before and hands every change back to the open window
+      (also those of the View menu, of Refresh and of a look), so that the
+      rows always show the settings as they are. Nothing to confirm.
+    - The View menu keeps what is done to the window (sidebar, its tabs,
+      quick connect, split) and an entry to the page Appearance; the size
+      of the toolbar and of the text and the color scheme left it.
+      "Refresh" is in Tools as "Read Sessions and Settings Again". The
+      actions of the old entries stay: the tests and the shortcuts use
+      them.
+    - The Include line can be switched in the window. Off is "Only in
+      Lotse" of the question about it (decision 359). On clears Lotse's
+      own configuration at once, so that ssh reads its own files again;
+      the line itself is added only after the question with its backup,
+      when a session is saved, as before.
+406. **Looks (presets) are not stored.** A look sets the color scheme of
+    the window, the accent color and the colors of the terminals. The
+    settings keep the three values, and a look counts as chosen while all
+    three match it; changing one of them by itself leaves no look chosen.
+    So a look adds no key to settings.toml and cannot disagree with it.
+    Eleven looks, Lotse's dark one first (the default). Own looks are left
+    for later.
+407. **Accent color.** `accent-color`: "lotse" (the default: Lotse's own
+    accent, which differs between dark and light), "system" (that of the
+    desktop, followed while Lotse runs) or one of the nine accent colors of
+    GNOME, taken from libadwaita (`AdwAccentColor`), never written down
+    here. It is one rule at the end of the stylesheet that sets --accent
+    for both schemes, with white text on it as libadwaita draws its own.
+408. **More terminal colors, and own ones as files.** Dracula, Nord,
+    Gruvbox dark and light, One Dark, Tango dark and light come with Lotse,
+    with the colors their authors give for terminals (MIT, Tango public
+    domain). Monokai was planned and left out: the license of its colors
+    is not clear. Own schemes are TOML files in ~/.config/lotse/themes/,
+    named by the file (letters, digits, - and _), with name, foreground,
+    background and the 16 colors of the palette as "#rrggbb" or "#rgb".
+    A file with a mistake is reported with its line and not used; a file
+    with the name of a built-in scheme is refused. Settings and sessions
+    name an own scheme as the built-in ones; a name whose file is gone is
+    kept and shown in the lists, and the terminals show the dark colors
+    meanwhile. "Copy to Own File…" writes the chosen colors into a new file
+    (never over an existing one) and opens it. Refresh reads the folder
+    again. `Node` of the session tree is larger by that and allows
+    clippy's large_enum_variant: the tree is built once per reading.
+409. **The note of news can be switched off.** `whats-new = false` (the
+    setting on the page General): the new version is still noted, so that
+    switching it on again does not bring old news; Help, What's New keeps
+    showing it.
+410. **Shortcuts are changed on a page of the settings.** GitHub issues 20
+    and 33 brought [shortcuts] in settings.toml; the page "Keyboard
+    Shortcuts" changes the same table. A click on a row asks for the keys
+    in a small dialog that takes the next keys pressed (the key without
+    Shift, as the defaults name it). Refused, with the reason in the
+    dialog: keys without Ctrl, Alt or Super (typing would no longer reach
+    the tab), F1, and keys that another shortcut has. Keys that two
+    shortcuts got by hand in the file are marked on both rows, not
+    changed. "No Keys" leaves a shortcut without; the button at the end of
+    a changed row gives back the default, which then leaves the table.
+    Saving keeps the comments of the table and any value that is not text
+    (it is reported as before). Help, Keyboard Shortcuts leads to the page;
+    its button for settings.toml stays, and the page has it as well.

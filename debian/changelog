@@ -1,3 +1,16 @@
+lotse (1.9.0-1) trixie; urgency=medium
+
+  * New upstream version 1.9.0.
+    - A settings window with pages General, Appearance, Terminal, SSH and
+      Keyboard Shortcuts, opened with Ctrl+Comma; the Settings menu is
+      gone.
+    - Looks for the window and the terminals, an accent color, more
+      terminal colors and own ones as TOML files.
+    - Keyboard shortcuts can be changed in the settings.
+  * debian/copyright: name the sources of the terminal colors.
+
+ -- Felix <212129953+Der-Felix@users.noreply.github.com>  Tue, 15 Dec 2026 16:39:59 +0100
+
 lotse (1.8.1-1) trixie; urgency=medium
 
   * New upstream version 1.8.1.

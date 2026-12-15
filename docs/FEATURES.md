@@ -53,6 +53,8 @@ Four classes for Lotse:
 | Search in the output | yes | **There** |
 | Recording of a session to a file | yes (logs) | **There**: per tab, or every tab of a session into its folder (since 1.1) |
 | Question before pasting several lines | partly | **There** |
+| Color schemes of the terminal | yes | **There**: eleven built in (since 1.9 also Dracula, Nord, Gruvbox, One Dark, Tango) and own ones as TOML files |
+| Settings window, keyboard shortcuts changed in it | yes | **There** (since 1.9): pages for each area with a search; looks for window and terminals in one click |
 | Syntax highlighting of the output | yes | **Later** |
 | Macros (recorded keystrokes) | yes | **Later** |
 | Local terminal | yes (Cygwin bash) | **There**: the user's `$SHELL` |
