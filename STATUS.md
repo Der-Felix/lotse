@@ -2,6 +2,23 @@
 
 # Status
 
+## Release preparation of 1.9.0
+
+The settings window (DECISIONS 405 to 410): the Settings button and
+Ctrl+Comma open a window with the pages General, Appearance, Terminal, SSH
+and Keyboard Shortcuts and a search. Eleven looks set the window and the
+terminals in one click; an accent color; Dracula, Nord, Gruvbox, One Dark
+and Tango among the terminal colors, and own schemes as TOML files; the
+shortcuts are changed on their page; the note of what is new can be
+switched off. The Settings menu is gone. Monokai was left out, the license
+of its colors being unclear. Issue 1 still waits for its reporter.
+
+Tested in Debian 13 under WSL 2: 92 unit tests of the app, 270 of the
+core, all 161 UI tests in the build of the release, lintian without
+remarks. Not checked: the window by eye on a desktop (the pictures of the
+looks, the accent colors with the desktop's own, pressing keys for a
+shortcut, which the tests do without real key presses), Windows 10 and 11.
+
 ## Release preparation of 1.8.1
 
 Part B of GitHub issue 42 (DECISIONS 404): a split is one tab with up to
