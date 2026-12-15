@@ -8858,8 +8858,9 @@ mod tests {
     /// Run with: scripts/ui-test.sh; for docs/design with
     /// scripts/screenshots.sh. The views that DESIGN.md describes, drawn into
     /// PNG files: the start page, an SSH tab with the SFTP sidebar, an SFTP
-    /// tab, the session dialog of each kind (and the tab Advanced of SSH) and
-    /// the preview of an import.
+    /// tab, the session dialog of each kind (and the tab Advanced of SSH),
+    /// the preview of an import, a tab split into three panes and three
+    /// pages of the settings.
     #[test]
     #[ignore = "needs a display and the local ssh server"]
     fn sshd_screenshots_for_design() {
@@ -8984,6 +8985,56 @@ mod tests {
                 if let Some(dialog) = window.import_dialog.borrow().upgrade() {
                     dialog.close();
                 }
+                pause().await;
+
+                // The SSH tab split into three panes: the SFTP tab beside it
+                // and a new local terminal, with example text in the
+                // terminals instead of the prompts of this computer.
+                window.tabs.set_selected_page(&page);
+                pause().await;
+                window.add_pane(gtk::Orientation::Horizontal);
+                pause().await;
+                window.add_pane(gtk::Orientation::Vertical);
+                pause().await;
+                // The SSH tab is server01, as its status bar says; the local
+                // terminals are this computer.
+                let terminals: Vec<_> = window
+                    .open
+                    .borrow()
+                    .iter()
+                    .filter_map(|open| {
+                        let host = if open.page == page {
+                            "server01"
+                        } else {
+                            "workstation"
+                        };
+                        open.terminal.clone().map(|terminal| (terminal, host))
+                    })
+                    .collect();
+                for (terminal, host) in terminals {
+                    let text = format!(
+                        "\x1b[H\x1b[2J\x1b[3Jadmin@{host}:~$ uptime\r\n \
+                         10:15:02 up 12 days,  3:41,  1 user,  load average: 0.08, 0.05, 0.01\r\n\
+                         admin@{host}:~$ "
+                    );
+                    terminal.feed(text.as_bytes());
+                }
+                pause().await;
+                capture(window.clone(), "6-split").await;
+
+                // The settings: the looks, the colors of the terminal and the
+                // keyboard shortcuts.
+                let prefs = window.show_preferences(Some(preferences::APPEARANCE));
+                pause().await;
+                capture(window.clone(), "7-settings-appearance").await;
+                prefs.dialog.set_visible_page_name(preferences::TERMINAL);
+                pause().await;
+                capture(window.clone(), "7-settings-terminal").await;
+                prefs.dialog.set_visible_page_name(preferences::SHORTCUTS);
+                pause().await;
+                capture(window.clone(), "7-settings-shortcuts").await;
+                prefs.dialog.force_close();
+                pause().await;
                 flag.set(true);
                 window.window.close();
             });

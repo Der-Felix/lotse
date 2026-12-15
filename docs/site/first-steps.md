@@ -284,6 +284,8 @@ Tabs can be dragged onto another tab to take its place.
 
 ### Split view
 
+![An SSH tab split into three panes: the terminal, an SFTP tab and a local terminal](../design/after/6-split.png)
+
 "Split" splits the selected tab: a second tab goes into a pane beside it.
 Pressed again, it adds one more pane, up to four; with four, it goes back to
 a single view. "View" chooses how: "Side by side", "One above the other", or
@@ -319,6 +321,8 @@ two rows of two. The dividers can be dragged.
 
 ### Settings
 
+![The settings, page Appearance, with the looks](../design/after/7-settings-appearance.png)
+
 **Settings** in the toolbar, or Ctrl+Comma, opens the settings window. It
 has a page for each area and a search field over all of them. Every change
 applies at once; there is nothing to confirm. All of it is stored in
@@ -353,6 +357,8 @@ and never overwritten.
   follows the tab" (see [the file browser](file-browser.md)).
 - **Keyboard Shortcuts**: other keys for the shortcuts of the window; see
   [keyboard shortcuts](shortcuts.md#changing-the-shortcuts).
+
+![The settings, page Terminal, with a picture of the colors](../design/after/7-settings-terminal.png)
 
 #### Own colors of the terminals
 

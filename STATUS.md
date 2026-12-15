@@ -2,6 +2,19 @@
 
 # Status
 
+## After 1.9.0: pictures, README and manual page
+
+The pictures of docs/design/after taken anew under Xvfb
+(scripts/screenshots.sh xvfb after), with four new ones and their Breeze
+twins: a tab split into three panes and the settings pages Appearance,
+Terminal and Keyboard Shortcuts, looked at for example data. They are in
+the README (a row of three below the first picture), in first steps and
+on the page of the shortcuts. The README names the settings window and the
+split, and says how Windows logs in; the manual page has the split,
+MultiExec, import and export and a section Settings. Checked: cargo fmt,
+clippy, 92 and 270 unit tests, the site built with the new pictures, the
+manual page through groff without warnings. Not in a GNOME or KDE session.
+
 ## Release preparation of 1.9.0
 
 The settings window (DECISIONS 405 to 410): the Settings button and

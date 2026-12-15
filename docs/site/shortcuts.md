@@ -29,6 +29,8 @@ are only here.
 
 ## Changing the shortcuts
 
+![The settings, page Keyboard Shortcuts](../design/after/7-settings-shortcuts.png)
+
 Every shortcut of this table but F1 can be given other keys in the
 settings (Ctrl+Comma), page "Keyboard Shortcuts": click its row and press
 the new keys; "No Keys" leaves it without, Escape keeps the keys it has.

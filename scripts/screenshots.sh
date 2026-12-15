@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Takes the pictures of docs/design/<desktop>/ in the running Wayland session:
 # the start page, an SSH tab with the SFTP sidebar, an SFTP tab, the session
-# dialog of each kind and the preview of an import. Lotse runs as in
+# dialog of each kind, the preview of an import, a split tab and three
+# pages of the settings. Lotse runs as in
 # scripts/ui-test.sh, with a throwaway HOME and its own ssh server on
 # 127.0.0.1; a window of its own appears for a few seconds. Each picture is
 # taken twice: with the icon theme of the desktop (Adwaita under Xvfb), and

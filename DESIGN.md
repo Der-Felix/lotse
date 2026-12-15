@@ -10,7 +10,8 @@ sshd_screenshots_for_design through scripts/screenshots.sh: docs/design/before/
 docs/design/gnome/ and docs/design/plasma/ once they are taken in a real
 session. The pictures show example data (user "admin",
 server01.example.com, /home/admin, /srv/files; the notice in the terminal
-is written again with them) instead of the login name, the throwaway
+is written again with them, and "workstation" in the local terminals of
+the split) instead of the login name, the throwaway
 folders and 127.0.0.1; the dialogs show example values (web1.example.com,
 ~/.ssh/id_example, *.example.org). Port 3391 is that of the test server.
 
