@@ -267,7 +267,13 @@ def write(paras, variants, stubs, unstated):
         " crate. Crates that no Linux target uses are reduced to their manifest:\n"
         + "\n".join(f"  {s}" for s in stubs),
         "",
-        "Files: *\nCopyright: 2026 Felix\nLicense: GPL-3.0-or-later",
+        "Files: *\nCopyright: 2026 Felix\nLicense: GPL-3.0-or-later\n"
+        # DECISIONS 408: only the values of the colors are taken.
+        "Comment: The color schemes of the terminal in src/theme.rs use the color\n"
+        " values that their authors publish for terminals: Solarized (Ethan\n"
+        " Schoonover), Dracula, Nord, Gruvbox and One Dark, each under the MIT\n"
+        " license, and Tango (Tango Desktop Project), in the public domain. Only\n"
+        " the values are taken, no code or files of these projects.",
         "",
         # As in the SPDX lines and REUSE.toml (DECISIONS 302).
         "Files: data/io.github.der_felix.lotse.metainfo.xml.in\n"
