@@ -25,6 +25,7 @@ pub mod page;
 pub mod pattern;
 pub mod plain;
 pub mod platform;
+pub mod presets;
 pub mod rdp;
 pub mod recent;
 pub mod remote;
