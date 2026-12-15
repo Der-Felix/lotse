@@ -1043,6 +1043,9 @@ impl MainWindow {
         self.add_action("terminal-settings", |this| {
             this.show_preferences(Some(preferences::TERMINAL));
         });
+        self.add_action("shortcut-settings", |this| {
+            this.show_preferences(Some(preferences::SHORTCUTS));
+        });
         self.add_action("new-session", |this| {
             this.new_session();
         });
@@ -12121,6 +12124,55 @@ mod tests {
         window.load_settings();
         wait_until("defaults", || is("win.new-tab", "<Ctrl><Shift>t"));
         assert!(is("win.split::vertical", "<Ctrl><Shift>d"));
+
+        // In the settings window (decision 410): a row takes keys that can
+        // be used, refuses others, shows a clash and goes back.
+        let shortcuts = crate::toolbar::shortcuts_dialog();
+        shortcuts.present(Some(&window.window));
+        settle(300);
+        let change = buttons_below(shortcuts.upcast_ref())
+            .into_iter()
+            .find(|b| b.label().is_some_and(|l| l.contains("in the Settings")))
+            .expect("button");
+        change.emit_clicked();
+        settle(300);
+        let prefs = window.preferences.borrow().upgrade().expect("settings");
+        assert_eq!(
+            prefs.dialog.visible_page_name().as_deref(),
+            Some(preferences::SHORTCUTS)
+        );
+        let rows = prefs.rows();
+        let names = rows.key_names();
+        assert!(names.iter().any(|n| n == "new-tab"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "help"), "{names:?}");
+        let (_, reset, clash) = rows.keys("new-tab");
+        assert!(!reset && !clash);
+        assert!(prefs.set_keys("new-tab", "t", false).is_err());
+        let taken = prefs.set_keys("new-tab", "<Ctrl><Shift>f", false);
+        assert!(taken.is_err_and(|e| e.contains("Find")));
+        prefs.set_keys("new-tab", "<Alt>n", false).expect("keys");
+        wait_until("new keys", || is("win.new-tab", "<Alt>n"));
+        let (_, reset, _) = rows.keys("new-tab");
+        assert!(reset);
+        let file = dir.join("settings.toml");
+        let saved = |text: &str| std::fs::read_to_string(&file).is_ok_and(|t| t.contains(text));
+        wait_until("saved", || saved("new-tab = \"<Alt>n\""));
+        // Keys given twice by hand: both rows show it, until one is reset.
+        window.change_settings(|s| {
+            s.shortcuts.insert("find".into(), "<Alt>n".into());
+        });
+        assert!(rows.keys("new-tab").2 && rows.keys("find").2);
+        rows.reset_keys("find");
+        assert!(!rows.keys("new-tab").2 && !rows.keys("find").2);
+        rows.reset_keys("new-tab");
+        wait_until("default", || is("win.new-tab", "<Ctrl><Shift>t"));
+        prefs.set_keys("split-vertical", "", false).expect("none");
+        wait_until("none", || keys("win.split::vertical").is_empty());
+        wait_until("saved", || {
+            saved("split-vertical = \"\"") && !saved("new-tab") && !saved("find =")
+        });
+        prefs.dialog.force_close();
+        settle(200);
         window.window.close();
     }
 

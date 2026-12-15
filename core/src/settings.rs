@@ -657,6 +657,27 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         if !news || table.contains_key(WHATS_NEW) {
             document::set(table, WHATS_NEW, news);
         }
+        // The keys of the shortcuts, as the settings window sets them. The
+        // table keeps its comments; a key back at its default goes; what is
+        // not text there is the user's to repair and stays.
+        if !table.contains_key(SHORTCUTS) && !settings.shortcuts.is_empty() {
+            table.insert(SHORTCUTS, toml_edit::Item::Table(toml_edit::Table::new()));
+        }
+        if let Some(keys) = table.get_mut(SHORTCUTS).and_then(|i| i.as_table_mut()) {
+            let gone: Vec<String> = keys
+                .iter()
+                .filter(|(name, value)| {
+                    value.as_str().is_some() && !settings.shortcuts.contains_key(*name)
+                })
+                .map(|(name, _)| name.to_owned())
+                .collect();
+            for name in gone {
+                keys.remove(&name);
+            }
+            for (name, value) in &settings.shortcuts {
+                document::set(keys, name, value.as_str());
+            }
+        }
         Ok(())
     };
     document::update(&file(config_dir), false, HEADER, edit)
@@ -871,6 +892,50 @@ mod tests {
         fs::write(file(&dir), "shortcuts = 1\n").expect("write");
         assert_eq!(super::problems(&dir).len(), 1);
         assert!(load(&dir).expect("load").shortcuts.is_empty());
+    }
+
+    /// The keys that the settings window gives are written into [shortcuts],
+    /// which keeps its comments; a key that is taken out goes, and what is
+    /// no text stays for the user to repair (decision 410).
+    #[test]
+    fn shortcuts_are_written_as_the_window_sets_them() {
+        let dir = crate::testdir::TestDir::new("set-keys-save");
+        fs::create_dir_all(dir.join("lotse")).expect("dir");
+        // No table and no keys: none is added.
+        save(&dir, &Settings::default()).expect("save");
+        assert!(
+            !fs::read_to_string(file(&dir))
+                .expect("read")
+                .contains("[shortcuts]")
+        );
+        let mut settings = load(&dir).expect("load");
+        settings
+            .shortcuts
+            .insert("new-tab".into(), "<Control>t".into());
+        save(&dir, &settings).expect("save");
+        let saved = fs::read_to_string(file(&dir)).expect("read");
+        assert!(
+            saved.contains("[shortcuts]\nnew-tab = \"<Control>t\"\n"),
+            "{saved}"
+        );
+        // Comments and what is no text stay; a key taken out goes.
+        let text = "[shortcuts]\n# close-tab = \"<Ctrl><Shift>w\"\nnew-tab = \"<Ctrl>t\" # mine\nfind = 3\nsplit-vertical = \"\"\n";
+        fs::write(file(&dir), text).expect("write");
+        let mut settings = load(&dir).expect("load");
+        settings.shortcuts.remove("split-vertical");
+        settings.shortcuts.insert("new-tab".into(), "<Alt>t".into());
+        save(&dir, &settings).expect("save");
+        let saved = fs::read_to_string(file(&dir)).expect("read");
+        assert!(
+            saved.contains("# close-tab = \"<Ctrl><Shift>w\"\n"),
+            "{saved}"
+        );
+        assert!(saved.contains("new-tab = \"<Alt>t\" # mine\n"), "{saved}");
+        assert!(saved.contains("find = 3\n"), "{saved}");
+        assert!(!saved.contains("split-vertical"), "{saved}");
+        let keys = load(&dir).expect("load").shortcuts;
+        assert_eq!(keys.get("new-tab").map(String::as_str), Some("<Alt>t"));
+        assert_eq!(keys.len(), 1);
     }
 
     /// A table [shortcuts] with each shortcut as a comment is added where

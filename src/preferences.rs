@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::{gdk, pango};
+use gtk::{gdk, glib, pango};
 
 use crate::i18n::gettext;
 use crate::settings::{
@@ -22,6 +22,7 @@ pub const GENERAL: &str = "general";
 pub const APPEARANCE: &str = "appearance";
 pub const TERMINAL: &str = "terminal";
 pub const SSH: &str = "ssh";
+pub const SHORTCUTS: &str = "shortcuts";
 
 /// A change of the settings, which the window applies and stores.
 pub type Change = Box<dyn Fn(&mut Settings)>;
@@ -67,8 +68,54 @@ pub struct Preferences {
     edit_ssh_config: adw::SwitchRow,
     sftp_sidebar_auto: adw::SwitchRow,
     ssh_config_include: adw::SwitchRow,
+    // Keyboard shortcuts
+    keys: Vec<KeyRow>,
     /// The settings as last shown, for the pictures of the presets.
     shown: RefCell<Settings>,
+}
+
+/// The row of a shortcut: what it does, its name in settings.toml, its keys.
+struct KeyRow {
+    name: String,
+    row: adw::ActionRow,
+    keys: gtk::Label,
+    /// Shown when another shortcut has the same keys (by hand in the file).
+    clash: gtk::Image,
+    reset: gtk::Button,
+}
+
+/// The keys as GTK shows them, such as "Ctrl+Shift+T"; "None" for none.
+fn keys_label(keys: &str) -> String {
+    if keys.is_empty() {
+        return gettext("None");
+    }
+    gtk::accelerator_parse(keys)
+        .map(|(key, mods)| gtk::accelerator_get_label(key, mods).to_string())
+        .unwrap_or_else(|| keys.to_owned())
+}
+
+/// Keys that only change others, which are not a shortcut by themselves.
+fn only_modifier(key: gdk::Key) -> bool {
+    use gdk::Key;
+    [
+        Key::Shift_L,
+        Key::Shift_R,
+        Key::Control_L,
+        Key::Control_R,
+        Key::Alt_L,
+        Key::Alt_R,
+        Key::Meta_L,
+        Key::Meta_R,
+        Key::Super_L,
+        Key::Super_R,
+        Key::Hyper_L,
+        Key::Hyper_R,
+        Key::ISO_Level3_Shift,
+        Key::ISO_Level5_Shift,
+        Key::Caps_Lock,
+        Key::Num_Lock,
+    ]
+    .contains(&key)
 }
 
 const SCHEMES: [Scheme; 3] = [Scheme::Dark, Scheme::System, Scheme::Light];
@@ -400,7 +447,80 @@ impl Preferences {
         files.add(&sftp_sidebar_auto);
         ssh.add(&files);
 
-        for page in [&general, &appearance, &terminal, &ssh] {
+        // Keyboard shortcuts
+        let keyboard = page(
+            SHORTCUTS,
+            &gettext("Keyboard Shortcuts"),
+            crate::icons::KEYBOARD,
+        );
+        let window_keys = group(&gettext("Keys of the window"));
+        window_keys.set_description(Some(&gettext(
+            "Click a row and press the new keys. They need Ctrl, Alt or Super, so that typing still reaches the tab; keys without Shift are taken before the program in a tab sees them.",
+        )));
+        let suffix = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let file = gtk::Button::builder()
+            .label(gettext("_Open settings.toml…"))
+            .use_underline(true)
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .tooltip_text(gettext(
+                "Opens settings.toml with every shortcut in it as a comment, by its name and with its keys",
+            ))
+            .build();
+        file.connect_clicked(crate::toolbar::open_settings);
+        suffix.append(&file);
+        suffix.append(&crate::help::button(crate::help::SHORTCUTS));
+        window_keys.set_header_suffix(Some(&suffix));
+        let mut keys = Vec::new();
+        for shortcut in crate::toolbar::changeable(&settings.shortcuts) {
+            let row = adw::ActionRow::builder()
+                .title(&shortcut.text)
+                .subtitle(&shortcut.name)
+                .activatable(true)
+                .build();
+            let clash = gtk::Image::from_icon_name(crate::icons::WARNING);
+            clash.add_css_class("warning");
+            clash.set_visible(false);
+            let label = gtk::Label::builder()
+                .css_classes(["keys", "dim-label"])
+                .build();
+            let reset = gtk::Button::builder()
+                .icon_name(crate::icons::UNDO)
+                .valign(gtk::Align::Center)
+                .css_classes(["flat"])
+                .build();
+            row.add_suffix(&clash);
+            row.add_suffix(&label);
+            row.add_suffix(&reset);
+            window_keys.add(&row);
+            keys.push(KeyRow {
+                name: shortcut.name,
+                row,
+                keys: label,
+                clash,
+                reset,
+            });
+        }
+        // F1 belongs to each window and stays.
+        let help = crate::toolbar::shortcuts()
+            .into_iter()
+            .find(|(_, keys, _)| *keys == "F1");
+        if let Some((_, keys, text)) = help {
+            let row = adw::ActionRow::builder()
+                .title(text)
+                .subtitle(gettext("Cannot be changed"))
+                .build();
+            row.add_suffix(
+                &gtk::Label::builder()
+                    .label(keys)
+                    .css_classes(["keys", "dim-label"])
+                    .build(),
+            );
+            window_keys.add(&row);
+        }
+        keyboard.add(&window_keys);
+
+        for page in [&general, &appearance, &terminal, &ssh, &keyboard] {
             dialog.add(page);
         }
         let this = Rc::new(Self {
@@ -428,9 +548,11 @@ impl Preferences {
             edit_ssh_config,
             sftp_sidebar_auto,
             ssh_config_include,
+            keys,
             shown,
         });
         this.connect();
+        this.connect_keys();
         let weak = Rc::downgrade(&this);
         this.colors_preview
             .set_draw_func(move |_, cairo, width, height| {
@@ -573,6 +695,119 @@ impl Preferences {
     }
 
     /// Shows the settings as they are; nothing is changed by that.
+    fn connect_keys(self: &Rc<Self>) {
+        for key in &self.keys {
+            let weak = Rc::downgrade(self);
+            let name = key.name.clone();
+            key.row.connect_activated(move |row| {
+                if let Some(this) = weak.upgrade() {
+                    this.ask_keys(&name, &row.title());
+                }
+            });
+            let weak = Rc::downgrade(self);
+            let name = key.name.clone();
+            key.reset.connect_clicked(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    let default = crate::toolbar::changeable(&Default::default())
+                        .into_iter()
+                        .find(|s| s.name == name)
+                        .map(|s| s.default)
+                        .unwrap_or_default();
+                    // The default cannot be refused, but keys of another
+                    // shortcut that are the same now show as a clash.
+                    let _ = this.set_keys(&name, &default, true);
+                }
+            });
+        }
+    }
+
+    /// Gives the shortcut `name` these keys ("" for none), unless they
+    /// cannot be used, which is said; `anyway` takes them all the same.
+    pub fn set_keys(&self, name: &str, keys: &str, anyway: bool) -> Result<(), String> {
+        let own = self.shown.borrow().shortcuts.clone();
+        if !anyway {
+            if let Some(problem) = crate::toolbar::keys_problem(&own, name, keys) {
+                return Err(problem);
+            }
+        }
+        let default = crate::toolbar::changeable(&Default::default())
+            .into_iter()
+            .find(|s| s.name == name)
+            .map(|s| s.default)
+            .ok_or_else(|| gettext("internal error"))?;
+        let at_default = if keys.is_empty() {
+            default.is_empty()
+        } else {
+            crate::toolbar::same_keys(keys, &default)
+        };
+        let name = name.to_owned();
+        let keys = keys.to_owned();
+        self.change(move |settings| {
+            if at_default {
+                settings.shortcuts.remove(&name);
+            } else {
+                settings.shortcuts.insert(name.clone(), keys.clone());
+            }
+        });
+        Ok(())
+    }
+
+    /// A small dialog that takes the next keys pressed for the shortcut.
+    fn ask_keys(self: &Rc<Self>, name: &str, what: &str) {
+        let ask = adw::AlertDialog::builder()
+            .heading(gettext("New Keys for “{what}”").replace("{what}", what))
+            .body(gettext("Press the keys. Escape keeps the ones it has."))
+            .build();
+        ask.add_response("cancel", &gettext("_Cancel"));
+        ask.add_response("none", &gettext("_No Keys"));
+        ask.set_close_response("cancel");
+        let controller = gtk::EventControllerKey::new();
+        controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        let name_now = name.to_owned();
+        let shown = ask.clone();
+        controller.connect_key_pressed(move |controller, key, code, state| {
+            let mods = state & gtk::accelerator_get_default_mod_mask();
+            if only_modifier(key) || (mods.is_empty() && key == gdk::Key::Escape) {
+                return glib::Propagation::Proceed;
+            }
+            // The key without Shift, as the defaults name it ("t", "1").
+            let plain = shown
+                .display()
+                .translate_key(
+                    code,
+                    state - gdk::ModifierType::SHIFT_MASK,
+                    i32::try_from(controller.group()).unwrap_or(0),
+                )
+                .map(|(plain, ..)| plain)
+                .unwrap_or(key)
+                .to_lower();
+            let keys = gtk::accelerator_name(plain, mods).to_string();
+            let Some(this) = weak.upgrade() else {
+                return glib::Propagation::Stop;
+            };
+            match this.set_keys(&name_now, &keys, false) {
+                Ok(()) => {
+                    shown.close();
+                }
+                Err(problem) => {
+                    let text = format!("{}: {problem}", keys_label(&keys));
+                    shown.set_body(&text);
+                }
+            }
+            glib::Propagation::Stop
+        });
+        ask.add_controller(controller);
+        let weak = Rc::downgrade(self);
+        let name = name.to_owned();
+        ask.connect_response(Some("none"), move |_, _| {
+            if let Some(this) = weak.upgrade() {
+                let _ = this.set_keys(&name, "", false);
+            }
+        });
+        ask.present(Some(&self.dialog));
+    }
+
     pub fn show(&self, settings: &Settings) {
         self.filling.set(true);
         let index = |found: Option<usize>| found.and_then(|i| u32::try_from(i).ok()).unwrap_or(0);
@@ -647,6 +882,27 @@ impl Preferences {
             .set_active(settings.sftp_sidebar_auto);
         self.ssh_config_include
             .set_active(settings.ssh_config_include);
+        let shortcuts = crate::toolbar::changeable(&settings.shortcuts);
+        for (key, shortcut) in self.keys.iter().zip(&shortcuts) {
+            key.keys.set_label(&keys_label(&shortcut.keys));
+            let changed = shortcut.keys != shortcut.default;
+            key.reset.set_visible(changed);
+            key.reset.set_tooltip_text(Some(
+                &gettext("Back to {keys}").replace("{keys}", &keys_label(&shortcut.default)),
+            ));
+            let other = shortcuts.iter().find(|other| {
+                other.name != shortcut.name
+                    && !shortcut.keys.is_empty()
+                    && crate::toolbar::same_keys(&other.keys, &shortcut.keys)
+            });
+            key.clash.set_visible(other.is_some());
+            if let Some(other) = other {
+                let text =
+                    gettext("These keys are for “{what}” as well; only one of them gets them.")
+                        .replace("{what}", &other.text);
+                key.clash.set_tooltip_text(Some(&text));
+            }
+        }
         self.shown.replace(settings.clone());
         self.filling.set(false);
     }
@@ -710,5 +966,29 @@ impl TestRows<'_> {
 
     pub fn close_ended_tabs(&self) -> &adw::SwitchRow {
         &self.this.close_ended_tabs
+    }
+
+    fn key(&self, name: &str) -> &KeyRow {
+        let found = self.this.keys.iter().find(|k| k.name == name);
+        found.expect("shortcut")
+    }
+
+    /// The keys shown for the shortcut, whether it can be reset, and
+    /// whether it shows a clash.
+    pub fn keys(&self, name: &str) -> (String, bool, bool) {
+        let key = self.key(name);
+        (
+            key.keys.label().to_string(),
+            key.reset.is_visible(),
+            key.clash.is_visible(),
+        )
+    }
+
+    pub fn reset_keys(&self, name: &str) {
+        self.key(name).reset.emit_clicked();
+    }
+
+    pub fn key_names(&self) -> Vec<String> {
+        self.this.keys.iter().map(|k| k.name.clone()).collect()
     }
 }

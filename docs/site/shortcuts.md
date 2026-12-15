@@ -2,7 +2,7 @@
 
 # Keyboard shortcuts
 
-All shortcuts but F1 and Ctrl+F use Ctrl+Shift, some with Alt as well, so
+All shortcuts but F1, Ctrl+F and Ctrl+Comma use Ctrl+Shift, some with Alt as well, so
 that the other keys stay with the programs in the terminal. "Help", "Keyboard Shortcuts" lists those of the
 window in the program; the keys of the tab strip and of the terminal below
 are only here.
@@ -21,6 +21,7 @@ are only here.
 | Ctrl+Shift+F6 | Put the keyboard on the tab strip |
 | Ctrl+Shift+B | Show or hide the sidebar |
 | Ctrl+Shift+R | Read sessions, profiles, settings, own colors and saved tunnels again |
+| Ctrl+Comma | Open the settings |
 | Ctrl+Shift+E | Split the view side by side |
 | Ctrl+Shift+D | Split the view one above the other |
 | Ctrl+Alt+Shift+E | Open the session of the tab once more, side by side |
@@ -28,9 +29,20 @@ are only here.
 
 ## Changing the shortcuts
 
-Every shortcut of this table but F1 can be given other keys in
-`~/.config/lotse/settings.toml`, in a table `[shortcuts]`: the name of the
-shortcut and its keys as GTK writes them, or `""` for none.
+Every shortcut of this table but F1 can be given other keys in the
+settings (Ctrl+Comma), page "Keyboard Shortcuts": click its row and press
+the new keys; "No Keys" leaves it without, Escape keeps the keys it has.
+The keys need Ctrl, Alt or Super, so that typing still reaches the tab, and
+keys that another shortcut has are refused with its name. The button at the
+end of a changed row gives it its default keys again. "Keyboard Shortcuts"
+in "Help" leads there as well ("Change in the Settings…").
+
+Keys without Shift are taken before the program in a tab sees them: with
+Ctrl+T for a new tab, Ctrl+T no longer reaches bash or a Windows server.
+
+The keys are kept in `~/.config/lotse/settings.toml`, in a table
+`[shortcuts]`: the name of the shortcut and its keys as GTK writes them, or
+`""` for none. They can be written there by hand as well:
 
     [shortcuts]
     new-tab = "<Ctrl>t"
@@ -42,12 +54,12 @@ shortcut and its keys as GTK writes them, or `""` for none.
 The names are `new-tab`, `close-tab`, `copy`, `paste`, `find`, `next-tab`,
 `previous-tab`, `quick-connect`, `other-pane`, `focus-tabs`,
 `toggle-sidebar`, `reload-sessions`, `split-horizontal`, `split-vertical`,
-`split-same-horizontal` and `split-same-vertical`. Keys without Shift are taken before the program in a tab
-sees them: with `new-tab = "<Ctrl>t"`, Ctrl+T no longer reaches bash or a
-Windows server. A name or keys that cannot be used are reported below the
-session tree, and that shortcut keeps its keys. "Keyboard Shortcuts" in
-"Help" shows the keys in use and the name of each shortcut. Its button
-"Change in settings.toml…" opens the file; where it has no table
+`split-same-horizontal`, `split-same-vertical` and `preferences`. A name
+or keys that cannot be used are reported below the session tree, and that
+shortcut keeps its keys; keys that two shortcuts have by hand are marked in
+the settings. "Keyboard Shortcuts" in "Help" shows the keys in use and the
+name of each shortcut. Its button "Change in settings.toml…" (and "Open
+settings.toml…" in the settings) opens the file; where it has no table
 `[shortcuts]` yet, one is added at its end with every shortcut as a
 comment, by its name and with its keys:
 

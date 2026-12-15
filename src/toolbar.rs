@@ -6,7 +6,7 @@
 use adw::prelude::*;
 use std::collections::BTreeMap;
 
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 
 use crate::i18n::gettext;
 use crate::settings::Toolbar as Size;
@@ -151,6 +151,77 @@ pub fn apply_shortcuts(app: &impl IsA<gtk::Application>, own: &BTreeMap<String, 
         let keys: &[&str] = if keys.is_empty() { &[] } else { &[keys] };
         app.set_accels_for_action(action, keys);
     }
+}
+
+/// A shortcut that can be changed, as it is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shortcut {
+    /// Its name in [shortcuts] of settings.toml.
+    pub name: String,
+    /// What it does.
+    pub text: String,
+    pub default: String,
+    /// The keys in use: the user's, or the default; "" for none.
+    pub keys: String,
+}
+
+/// Every shortcut that settings.toml and the settings window can change.
+pub fn changeable(own: &BTreeMap<String, String>) -> Vec<Shortcut> {
+    shortcuts()
+        .into_iter()
+        .filter(|(_, keys, _)| *keys != HELP_KEY)
+        .map(|(action, default, text)| {
+            let name = shortcut_name(action);
+            let keys = own
+                .get(&name)
+                .filter(|keys| usable_keys(keys))
+                .cloned()
+                .unwrap_or_else(|| default.to_owned());
+            Shortcut {
+                name,
+                text,
+                default: default.to_owned(),
+                keys,
+            }
+        })
+        .collect()
+}
+
+/// Whether two descriptions are the same keys ("<Ctrl><Shift>t" and
+/// "<Shift><Control>t" are).
+pub fn same_keys(a: &str, b: &str) -> bool {
+    match (gtk::accelerator_parse(a), gtk::accelerator_parse(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Why these keys cannot be given to the shortcut `name`, if they cannot:
+/// without Ctrl, Alt or Super, typing would no longer reach the tab, and
+/// keys that another shortcut (or F1) has would do two things.
+pub fn keys_problem(own: &BTreeMap<String, String>, name: &str, keys: &str) -> Option<String> {
+    if keys.is_empty() {
+        return None;
+    }
+    let Some((_, mods)) = gtk::accelerator_parse(keys) else {
+        return Some(gettext("These are no keys of a shortcut."));
+    };
+    let wanted = gdk::ModifierType::CONTROL_MASK
+        | gdk::ModifierType::ALT_MASK
+        | gdk::ModifierType::SUPER_MASK;
+    if !mods.intersects(wanted) {
+        return Some(gettext(
+            "Use Ctrl, Alt or Super with them, so that typing still reaches the tab.",
+        ));
+    }
+    if same_keys(keys, HELP_KEY) {
+        return Some(gettext("F1 opens the documentation."));
+    }
+    let other = changeable(own)
+        .into_iter()
+        .find(|s| s.name != name && same_keys(&s.keys, keys));
+    other
+        .map(|other| gettext("These keys are for “{what}” already.").replace("{what}", &other.text))
 }
 
 /// One button: its content, which turns with the size.
@@ -535,7 +606,7 @@ fn changeable_shortcuts() -> Vec<(String, String)> {
 
 /// Opens settings.toml, with a table [shortcuts] of comments added where it
 /// has none; off the main thread.
-fn open_settings(button: &gtk::Button) {
+pub(crate) fn open_settings(button: &gtk::Button) {
     let window = button.root().and_downcast::<gtk::Window>();
     let config = crate::platform::paths().config();
     let defaults = changeable_shortcuts();
@@ -657,23 +728,31 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     content.set_margin_start(18);
     content.set_margin_end(18);
     let intro = crate::help::intro(&gettext(
-        "The keys of the window, all with Ctrl+Shift but F1 and Ctrl+Comma, so that Ctrl and a key stay with the program in a tab; [shortcuts] in settings.toml can change them, by the names below. In a terminal, RDP or VNC tab, F1 goes to the program there.",
+        "The keys of the window, all with Ctrl+Shift but F1 and Ctrl+Comma, so that Ctrl and a key stay with the program in a tab. The settings can change them, and so can [shortcuts] in settings.toml, by the names below. In a terminal, RDP or VNC tab, F1 goes to the program there.",
     ));
     intro.set_margin_bottom(12);
     content.append(&intro);
     content.append(&list);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    buttons.set_margin_top(12);
+    // The page of the settings with the keys (decision 410).
+    let change = gtk::Button::builder()
+        .label(gettext("_Change in the Settings…"))
+        .use_underline(true)
+        .action_name("win.shortcut-settings")
+        .build();
+    buttons.append(&change);
     // The file, with every shortcut in it to change (GitHub issue 33).
     let open = gtk::Button::builder()
         .label(gettext("_Change in settings.toml…"))
         .use_underline(true)
-        .halign(gtk::Align::Start)
-        .margin_top(12)
         .tooltip_text(gettext(
             "Opens settings.toml with every shortcut in it as a comment, by its name and with its keys",
         ))
         .build();
     open.connect_clicked(open_settings);
-    content.append(&open);
+    buttons.append(&open);
+    content.append(&buttons);
     let header = adw::HeaderBar::new();
     header.pack_end(&crate::help::button(crate::help::SHORTCUTS));
     let view = adw::ToolbarView::new();
@@ -691,6 +770,13 @@ pub fn shortcuts_dialog() -> adw::Dialog {
         .child(&view)
         .build();
     crate::widgets::close_beside(&dialog);
+    // The settings take its place.
+    let weak = dialog.downgrade();
+    change.connect_clicked(move |_| {
+        if let Some(dialog) = weak.upgrade() {
+            dialog.close();
+        }
+    });
     dialog
 }
 
