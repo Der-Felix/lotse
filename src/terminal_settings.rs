@@ -13,16 +13,9 @@ use crate::widgets;
 pub struct TerminalSettings {
     dialog: adw::Dialog,
     colors: adw::ComboRow,
+    /// What the list of colors offers, in its order.
+    choices: Vec<TerminalColors>,
     font: gtk::FontDialogButton,
-}
-
-pub fn color_names() -> [String; 4] {
-    [
-        gettext("Dark"),
-        gettext("Light"),
-        gettext("Solarized dark"),
-        gettext("Solarized light"),
-    ]
 }
 
 /// A font chooser that offers only fonts in which all characters are equally
@@ -48,9 +41,10 @@ impl TerminalSettings {
         font: &str,
         on_change: impl Fn(TerminalColors, String) + 'static,
     ) -> Rc<Self> {
-        let names = color_names();
+        let (choices, names): (Vec<TerminalColors>, Vec<String>) =
+            crate::theme::color_choices().into_iter().unzip();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let chosen = TerminalColors::ALL.iter().position(|c| *c == colors);
+        let chosen = choices.iter().position(|c| *c == colors);
         let colors = adw::ComboRow::builder()
             .title(gettext("Colors"))
             .model(&gtk::StringList::new(&names))
@@ -99,6 +93,7 @@ impl TerminalSettings {
         let this = Rc::new(Self {
             dialog,
             colors,
+            choices,
             font: font_button,
         });
         let weak = Rc::downgrade(&this);
@@ -134,8 +129,8 @@ impl TerminalSettings {
     }
 
     fn chosen_colors(&self) -> TerminalColors {
-        let chosen = TerminalColors::ALL.get(self.colors.selected() as usize);
-        chosen.copied().unwrap_or_default()
+        let chosen = self.choices.get(self.colors.selected() as usize);
+        chosen.cloned().unwrap_or_default()
     }
 
     fn chosen_font(&self) -> String {
@@ -150,7 +145,7 @@ impl TerminalSettings {
 
     #[cfg(test)]
     pub fn choose_colors(&self, colors: TerminalColors) {
-        let index = TerminalColors::ALL.iter().position(|c| *c == colors);
+        let index = self.choices.iter().position(|c| *c == colors);
         self.colors
             .set_selected(index.and_then(|i| u32::try_from(i).ok()).unwrap_or(0));
     }

@@ -150,7 +150,7 @@ impl Extras {
         if !self.terminal_font.is_empty() {
             pairs.push((TERMINAL_FONT, self.terminal_font.clone()));
         }
-        if let Some(colors) = self.terminal_colors {
+        if let Some(colors) = &self.terminal_colors {
             pairs.push((TERMINAL_COLORS, colors.name().to_owned()));
         }
         if !self.record_to.is_empty() {
@@ -206,7 +206,7 @@ mod tests {
         let table: toml::Table = text.parse().expect("toml");
         assert_eq!(Extras::from_table(&table), extras);
         let wrong: toml::Table =
-            "icon = 'cat'\nterminal-font = ''\nterminal-colors = 'pink'\nrecord-to = 'logs'\n"
+            "icon = 'cat'\nterminal-font = ''\nterminal-colors = 'pink!'\nrecord-to = 'logs'\n"
                 .parse()
                 .expect("toml");
         assert_eq!(Extras::from_table(&wrong), Extras::default());

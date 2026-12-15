@@ -317,6 +317,8 @@ pub struct NewSessionDialog {
     /// While a session is put into the fields: no focus moves.
     filling: Cell<bool>,
     colors: gtk::DropDown,
+    /// The schemes of `colors` after "As in the settings", in its order.
+    color_choices: RefCell<Vec<TerminalColors>>,
     record_to: gtk::Entry,
     record_choose: gtk::Button,
     comment: gtk::Entry,
@@ -515,7 +517,8 @@ impl NewSessionDialog {
             tile.set_group(Some(&tiles[0]));
         }
         tiles[0].set_active(true);
-        let names = terminal_settings::color_names();
+        let (color_choices, names): (Vec<TerminalColors>, Vec<String>) =
+            crate::theme::color_choices().into_iter().unzip();
         let colors: Vec<String> = std::iter::once(gettext("As in the settings"))
             .chain(names)
             .collect();
@@ -651,6 +654,7 @@ impl NewSessionDialog {
             showing_font: Cell::new(false),
             filling: Cell::new(false),
             colors: choice(&colors),
+            color_choices: RefCell::new(color_choices),
             record_to,
             record_choose: chooser(crate::icons::FOLDER_OPEN, &gettext("Choose a folder")),
             comment: entry(optional()),
@@ -1567,10 +1571,19 @@ impl NewSessionDialog {
             Some(false) => 2,
         });
         self.set_font(&extras.terminal_font);
-        let colors = extras
-            .terminal_colors
-            .and_then(|colors| TerminalColors::ALL.iter().position(|c| *c == colors))
-            .map_or(0, |index| index + 1);
+        let colors = extras.terminal_colors.as_ref().map(|colors| {
+            let mut choices = self.color_choices.borrow_mut();
+            choices.iter().position(|c| c == colors).unwrap_or_else(|| {
+                // An own scheme whose file is not there (now): it is
+                // offered by its name, so that saving keeps it.
+                if let Some(list) = self.colors.model().and_downcast::<gtk::StringList>() {
+                    list.append(colors.name());
+                }
+                choices.push(colors.clone());
+                choices.len() - 1
+            })
+        });
+        let colors = colors.map_or(0, |index| index + 1);
         self.colors.set_selected(u32::try_from(colors).unwrap_or(0));
         self.record_to.set_text(&extras.record_to);
         self.comment.set_text(&extras.comment);
@@ -1704,7 +1717,7 @@ impl NewSessionDialog {
                     String::new()
                 },
                 terminal_colors: colors
-                    .and_then(|index| TerminalColors::ALL.get(index).copied())
+                    .and_then(|index| self.color_choices.borrow().get(index).cloned())
                     .filter(|_| terminal),
                 record_to: shown(&self.record_to, terminal),
                 comment: self.comment.text().trim().to_owned(),

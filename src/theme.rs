@@ -6,8 +6,10 @@ use std::cell::Cell;
 
 use gtk::{gdk, gio, glib};
 
+use crate::i18n::gettext;
 use crate::settings::{Scheme, TerminalColors};
 use crate::terminal::Look;
+use lotse_core::themes::OwnScheme;
 
 const CSS: &str = include_str!("../data/style.css");
 
@@ -160,6 +162,100 @@ const SOLARIZED: [&str; 16] = [
 ];
 const SOLARIZED_DARK: Scheme16 = ("#839496", "#002b36", SOLARIZED);
 const SOLARIZED_LIGHT: Scheme16 = ("#657b83", "#fdf6e3", SOLARIZED);
+// The colors as their authors give them for terminals: Dracula, Nord,
+// Gruvbox and One Dark under the MIT license, Tango in the public domain.
+const DRACULA: Scheme16 = (
+    "#f8f8f2",
+    "#282a36",
+    [
+        "#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd", "#f8f8f2",
+        "#6272a4", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df", "#a4ffff", "#ffffff",
+    ],
+);
+const NORD: Scheme16 = (
+    "#d8dee9",
+    "#2e3440",
+    [
+        "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
+        "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
+    ],
+);
+const GRUVBOX_DARK: Scheme16 = (
+    "#ebdbb2",
+    "#282828",
+    [
+        "#282828", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984",
+        "#928374", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c", "#ebdbb2",
+    ],
+);
+const GRUVBOX_LIGHT: Scheme16 = (
+    "#3c3836",
+    "#fbf1c7",
+    [
+        "#fbf1c7", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#7c6f64",
+        "#928374", "#9d0006", "#79740e", "#b57614", "#076678", "#8f3f71", "#427b58", "#3c3836",
+    ],
+);
+const ONE_DARK: Scheme16 = (
+    "#abb2bf",
+    "#282c34",
+    [
+        "#282c34", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
+        "#5c6370", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#ffffff",
+    ],
+);
+const TANGO: [&str; 16] = [
+    "#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
+    "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+];
+const TANGO_DARK: Scheme16 = ("#d3d7cf", "#2e3436", TANGO);
+const TANGO_LIGHT: Scheme16 = ("#2e3436", "#eeeeec", TANGO);
+
+thread_local! {
+    /// The user's own schemes as last read (~/.config/lotse/themes/).
+    static OWN: std::cell::RefCell<Vec<OwnScheme>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Takes over the own schemes as read from their files.
+pub fn set_own_schemes(schemes: Vec<OwnScheme>) {
+    OWN.with(|own| own.replace(schemes));
+}
+
+/// Every scheme that can be chosen, with what the lists show: those of
+/// Lotse, then the user's own.
+pub fn color_choices() -> Vec<(TerminalColors, String)> {
+    let mut choices: Vec<(TerminalColors, String)> = TerminalColors::BUILT_IN
+        .into_iter()
+        .map(|colors| {
+            let title = built_in_title(&colors);
+            (colors, title)
+        })
+        .collect();
+    OWN.with(|own| {
+        for scheme in own.borrow().iter() {
+            choices.push((TerminalColors::Own(scheme.id.clone()), scheme.title.clone()));
+        }
+    });
+    choices
+}
+
+fn built_in_title(colors: &TerminalColors) -> String {
+    match colors {
+        TerminalColors::Dark => gettext("Dark"),
+        TerminalColors::Light => gettext("Light"),
+        TerminalColors::SolarizedDark => gettext("Solarized dark"),
+        TerminalColors::SolarizedLight => gettext("Solarized light"),
+        // Names of their own.
+        TerminalColors::Dracula => "Dracula".to_owned(),
+        TerminalColors::Nord => "Nord".to_owned(),
+        TerminalColors::GruvboxDark => gettext("Gruvbox dark"),
+        TerminalColors::GruvboxLight => gettext("Gruvbox light"),
+        TerminalColors::OneDark => "One Dark".to_owned(),
+        TerminalColors::TangoDark => gettext("Tango dark"),
+        TerminalColors::TangoLight => gettext("Tango light"),
+        TerminalColors::Own(id) => id.clone(),
+    }
+}
 
 /// The value of the CSS variable `--term-<name>` as it is written.
 fn variable_text(name: &str) -> Option<&'static str> {
@@ -171,26 +267,45 @@ fn variable_text(name: &str) -> Option<&'static str> {
 
 /// How the terminals look with these settings. The dark colors are the ones of
 /// the stylesheet.
-pub fn terminal_look(colors: TerminalColors, font: &str) -> Look {
+/// An own scheme whose file is gone or broken looks as the dark one.
+pub fn terminal_look(colors: &TerminalColors, font: &str) -> Look {
     let fixed = |(foreground, background, palette): Scheme16| Look {
         font: font.to_owned(),
         foreground: foreground.to_owned(),
         background: background.to_owned(),
         palette: palette.iter().map(|c| (*c).to_owned()).collect(),
     };
-    match colors {
-        TerminalColors::Dark => {
-            let text = |name: &str| variable_text(name).unwrap_or_default().to_owned();
-            Look {
-                font: font.to_owned(),
-                foreground: text("fg"),
-                background: text("bg"),
-                palette: (0..16).map(|i| text(&i.to_string())).collect(),
-            }
+    let dark = || {
+        let text = |name: &str| variable_text(name).unwrap_or_default().to_owned();
+        Look {
+            font: font.to_owned(),
+            foreground: text("fg"),
+            background: text("bg"),
+            palette: (0..16).map(|i| text(&i.to_string())).collect(),
         }
+    };
+    match colors {
+        TerminalColors::Dark => dark(),
         TerminalColors::Light => fixed(LIGHT),
         TerminalColors::SolarizedDark => fixed(SOLARIZED_DARK),
         TerminalColors::SolarizedLight => fixed(SOLARIZED_LIGHT),
+        TerminalColors::Dracula => fixed(DRACULA),
+        TerminalColors::Nord => fixed(NORD),
+        TerminalColors::GruvboxDark => fixed(GRUVBOX_DARK),
+        TerminalColors::GruvboxLight => fixed(GRUVBOX_LIGHT),
+        TerminalColors::OneDark => fixed(ONE_DARK),
+        TerminalColors::TangoDark => fixed(TANGO_DARK),
+        TerminalColors::TangoLight => fixed(TANGO_LIGHT),
+        TerminalColors::Own(id) => OWN.with(|own| {
+            let own = own.borrow();
+            let scheme = own.iter().find(|scheme| scheme.id == *id);
+            scheme.map_or_else(dark, |scheme| Look {
+                font: font.to_owned(),
+                foreground: scheme.colors.foreground.clone(),
+                background: scheme.colors.background.clone(),
+                palette: scheme.colors.palette.clone(),
+            })
+        }),
     }
 }
 
@@ -200,7 +315,7 @@ mod tests {
 
     #[test]
     fn stylesheet_defines_all_terminal_colors() {
-        let look = terminal_look(TerminalColors::Dark, "Monospace 11");
+        let look = terminal_look(&TerminalColors::Dark, "Monospace 11");
         let color = |text: &String| gdk::RGBA::parse(text.as_str()).ok();
         let colors = look.palette.iter().filter_map(color);
         assert_eq!(colors.count(), 16);
@@ -246,8 +361,8 @@ mod tests {
     #[test]
     fn every_scheme_is_complete_and_readable() {
         let color = |text: &String| gdk::RGBA::parse(text.as_str()).expect("color");
-        for colors in TerminalColors::ALL {
-            let look = terminal_look(colors, "Hack 10");
+        for colors in TerminalColors::BUILT_IN {
+            let look = terminal_look(&colors, "Hack 10");
             assert_eq!(look.font, "Hack 10");
             assert_eq!(look.palette.len(), 16, "{colors:?}");
             look.palette.iter().for_each(|c| {
@@ -258,8 +373,30 @@ mod tests {
             let contrast = (light(color(&look.foreground)) - light(color(&look.background))).abs();
             assert!(contrast > 0.3, "{colors:?}: {contrast}");
         }
-        let dark = terminal_look(TerminalColors::Dark, "x");
-        let light = terminal_look(TerminalColors::Light, "x");
+        let dark = terminal_look(&TerminalColors::Dark, "x");
+        let light = terminal_look(&TerminalColors::Light, "x");
         assert_ne!(dark.background, light.background);
+        // An own scheme, and one whose file is gone.
+        let own = |id: &str| TerminalColors::Own(id.to_owned());
+        assert_eq!(terminal_look(&own("mine"), "x"), dark);
+        set_own_schemes(vec![OwnScheme {
+            id: "mine".to_owned(),
+            title: "Mine".to_owned(),
+            colors: lotse_core::themes::Colors {
+                foreground: "#ffffff".to_owned(),
+                background: "#000000".to_owned(),
+                palette: vec!["#123456".to_owned(); 16],
+            },
+        }]);
+        let mine = terminal_look(&own("mine"), "x");
+        assert_eq!(
+            (mine.background.as_str(), mine.palette[3].as_str()),
+            ("#000000", "#123456")
+        );
+        assert_eq!(terminal_look(&own("gone"), "x"), dark);
+        let choices = color_choices();
+        assert_eq!(choices.len(), TerminalColors::BUILT_IN.len() + 1);
+        assert_eq!(choices.last(), Some(&(own("mine"), "Mine".to_owned())));
+        set_own_schemes(Vec::new());
     }
 }

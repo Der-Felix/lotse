@@ -39,4 +39,5 @@ pub mod store;
 pub mod telnet;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testdir;
+pub mod themes;
 pub mod tunnels;

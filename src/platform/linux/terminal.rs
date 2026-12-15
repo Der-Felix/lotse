@@ -640,7 +640,7 @@ pub mod tests {
         // VTE asks for it; otherwise GApplication sets it.
         glib::set_prgname(Some("lotse"));
         adw::init().expect("display");
-        let look = crate::theme::terminal_look(Default::default(), "Monospace 11");
+        let look = crate::theme::terminal_look(&Default::default(), "Monospace 11");
         let (widget, terminal) = create_terminal(&look);
         let window = gtk::Window::builder()
             .child(&widget)
@@ -1081,7 +1081,7 @@ pub mod tests {
 
         // The look: font and colors arrive.
         let light =
-            crate::theme::terminal_look(crate::settings::TerminalColors::Light, "Monospace 14");
+            crate::theme::terminal_look(&crate::settings::TerminalColors::Light, "Monospace 14");
         search.set_look(&light);
         assert_eq!(
             vte.font().map(|f| f.to_string()).as_deref(),

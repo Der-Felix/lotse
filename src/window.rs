@@ -1387,13 +1387,18 @@ impl MainWindow {
                 let loaded = settings::load(&dir);
                 // Which configuration ssh reads (ssh_config_include).
                 let own = lotse_core::store::apply_own_config(&dir, platform::ssh_config_path);
-                (loaded, settings::problems(&dir), own)
+                // The own colors of the terminals; what is wrong with a
+                // file of them comes before what settings.toml says of it.
+                let (schemes, mut problems) = lotse_core::themes::load(&dir);
+                problems.extend(settings::problems(&dir));
+                (loaded, problems, own, schemes)
             });
-            let (loaded, problems, own) = match loaded.await {
-                Ok((loaded, problems, own)) => (Ok(loaded), problems, own),
-                Err(_) => (Err(()), Vec::new(), Ok(None)),
+            let (loaded, problems, own, schemes) = match loaded.await {
+                Ok((loaded, problems, own, schemes)) => (Ok(loaded), problems, own, schemes),
+                Err(_) => (Err(()), Vec::new(), Ok(None), Vec::new()),
             };
             let Some(this) = this.upgrade() else { return };
+            theme::set_own_schemes(schemes);
             if let Some(problem) = problems.first() {
                 let text = gettext("Not used: {problem}");
                 this.show_message(&text.replace("{problem}", &printable(problem)));
@@ -2064,7 +2069,10 @@ impl MainWindow {
     /// How the terminals of a session look: as it says, otherwise as the
     /// settings say.
     fn look_of(settings: &Settings, extras: &Extras) -> Look {
-        let colors = extras.terminal_colors.unwrap_or(settings.terminal_colors);
+        let colors = extras
+            .terminal_colors
+            .as_ref()
+            .unwrap_or(&settings.terminal_colors);
         let font = if extras.terminal_font.is_empty() {
             &settings.terminal_font
         } else {
@@ -2424,7 +2432,7 @@ impl MainWindow {
             move |colors, font| {
                 let Some(this) = weak.upgrade() else { return };
                 this.change_settings(move |settings| {
-                    settings.terminal_colors = colors;
+                    settings.terminal_colors = colors.clone();
                     if settings::valid_font(&font) {
                         settings.terminal_font.clone_from(&font);
                     }

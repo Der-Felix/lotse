@@ -199,7 +199,7 @@ fn extras_lines(extras: &Extras) -> Vec<String> {
     if !extras.terminal_font.is_empty() {
         lines.push(format!("{FONT} {}", extras.terminal_font));
     }
-    if let Some(colors) = extras.terminal_colors {
+    if let Some(colors) = &extras.terminal_colors {
         lines.push(format!("{COLORS} {}", colors.name()));
     }
     if !extras.record_to.is_empty() {

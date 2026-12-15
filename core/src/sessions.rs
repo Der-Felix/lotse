@@ -88,6 +88,9 @@ impl Host {
     }
 }
 
+// The tree is built once per reading, with few folders: a box for every
+// host would cost more than the space of the folders.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Node {
     /// `count` is the number of different hosts below the folder.

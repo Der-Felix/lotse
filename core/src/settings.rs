@@ -89,35 +89,66 @@ impl Toolbar {
     }
 }
 
-/// The colors of the terminals.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// The colors of the terminals: a scheme of Lotse, or one of the user's own
+/// in ~/.config/lotse/themes/ (see `crate::themes`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum TerminalColors {
     #[default]
     Dark,
     Light,
     SolarizedDark,
     SolarizedLight,
+    Dracula,
+    Nord,
+    GruvboxDark,
+    GruvboxLight,
+    OneDark,
+    TangoDark,
+    TangoLight,
+    /// By the name of its file without ".toml".
+    Own(String),
 }
 
 impl TerminalColors {
-    pub const ALL: [Self; 4] = [
+    /// The schemes of Lotse, in the order of the lists.
+    pub const BUILT_IN: [Self; 11] = [
         Self::Dark,
         Self::Light,
         Self::SolarizedDark,
         Self::SolarizedLight,
+        Self::Dracula,
+        Self::Nord,
+        Self::GruvboxDark,
+        Self::GruvboxLight,
+        Self::OneDark,
+        Self::TangoDark,
+        Self::TangoLight,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Dark => "dark",
             Self::Light => "light",
             Self::SolarizedDark => "solarized-dark",
             Self::SolarizedLight => "solarized-light",
+            Self::Dracula => "dracula",
+            Self::Nord => "nord",
+            Self::GruvboxDark => "gruvbox-dark",
+            Self::GruvboxLight => "gruvbox-light",
+            Self::OneDark => "one-dark",
+            Self::TangoDark => "tango-dark",
+            Self::TangoLight => "tango-light",
+            Self::Own(name) => name,
         }
     }
 
+    /// A scheme of Lotse by its name, otherwise an own one if the name can
+    /// be that of a file; whether the file is there is not looked at.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.name() == name)
+        Self::BUILT_IN
+            .into_iter()
+            .find(|s| s.name() == name)
+            .or_else(|| crate::themes::valid_id(name).then(|| Self::Own(name.to_owned())))
     }
 }
 
@@ -360,15 +391,26 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
         }
     }
     if let Some(value) = table.get("terminal-colors") {
-        if value.as_str().and_then(TerminalColors::from_name).is_none() {
-            let names: Vec<String> = TerminalColors::ALL
+        let colors = value.as_str().and_then(TerminalColors::from_name);
+        let usable = match &colors {
+            Some(TerminalColors::Own(id)) => crate::themes::exists(config_dir, id),
+            Some(_) => true,
+            None => false,
+        };
+        if !usable {
+            let names: Vec<String> = TerminalColors::BUILT_IN
                 .iter()
                 .map(|colors| format!("\"{}\"", colors.name()))
                 .collect();
-            let text = gettext("\"terminal-colors\" must be one of {names}");
+            let text = gettext(
+                "\"terminal-colors\" must be one of {names}, or the name of a usable file in {folder} without \".toml\"",
+            );
+            let folder = crate::themes::folder(config_dir);
             note(
                 "terminal-colors",
-                &text.replace("{names}", &names.join(", ")),
+                &text
+                    .replace("{names}", &names.join(", "))
+                    .replace("{folder}", &folder.display().to_string()),
             );
         }
     }
@@ -473,8 +515,8 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         if buttons != WindowButtons::default() || table.contains_key("window-buttons") {
             document::set(table, "window-buttons", buttons.name());
         }
-        let colors = settings.terminal_colors;
-        if colors != TerminalColors::default() || table.contains_key("terminal-colors") {
+        let colors = &settings.terminal_colors;
+        if *colors != TerminalColors::default() || table.contains_key("terminal-colors") {
             document::set(table, "terminal-colors", colors.name());
         }
         let font = settings.terminal_font.as_str();
@@ -897,13 +939,46 @@ mod tests {
             "terminal-colors = \"solarized-light\"\nterminal-font = \"DejaVu Sans Mono 13\"\n";
         assert!(text().ends_with(end), "{}", text());
         assert_eq!(load(&dir), Ok(look));
-        fs::write(file(&dir), "terminal-colors = 'pink'\nterminal-font = ''\n").expect("write");
+        fs::write(
+            file(&dir),
+            "terminal-colors = 'pink!'\nterminal-font = ''\n",
+        )
+        .expect("write");
         assert_eq!(load(&dir), Ok(Settings::default()));
         let problems = super::problems(&dir);
         assert!(
             problems.len() == 2 && problems[1].contains(":2: "),
             "{problems:?}"
         );
+        // An own scheme is kept by its name; without its file it is told.
+        fs::write(file(&dir), "terminal-colors = 'pink'\n").expect("write");
+        let own = TerminalColors::Own("pink".into());
+        assert_eq!(load(&dir).map(|s| s.terminal_colors), Ok(own.clone()));
+        let problems = super::problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("themes"),
+            "{problems:?}"
+        );
+        let themes = crate::themes::folder(&dir);
+        fs::create_dir_all(&themes).expect("folder");
+        let palette = vec!["\"#000000\""; 16].join(", ");
+        let scheme = format!("foreground = '#fff'\nbackground = '#000'\npalette = [{palette}]\n");
+        fs::write(themes.join("pink.toml"), scheme).expect("write");
+        assert_eq!(super::problems(&dir), Vec::<String>::new());
+        save(
+            &dir,
+            &Settings {
+                terminal_colors: own,
+                ..Settings::default()
+            },
+        )
+        .expect("save");
+        assert!(
+            text().starts_with("terminal-colors = 'pink'\n"),
+            "{}",
+            text()
+        );
+        fs::remove_dir_all(&themes).expect("remove");
         assert!(!valid_font("a\nb") && !valid_font(&"x".repeat(201)) && valid_font("Hack 10"));
         fs::write(file(&dir), "color-scheme = 7\nshow-ssh-hosts = 'x'\n").expect("write");
         assert_eq!(load(&dir), Ok(Settings::default()));
