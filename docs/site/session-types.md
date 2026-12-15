@@ -118,7 +118,7 @@ cannot be changed here. Symbol, comment, terminal look and folder are kept in
   above and below it stay. Its saved tunnels are removed only if you tick
   the box for them in that question.
 - If no copy of the file can be made, nothing is written.
-- "Edit Hosts of ~/.ssh/config" in Settings (`edit_ssh_config` in
+- "Edit hosts of ~/.ssh/config" in the settings, page SSH (`edit_ssh_config` in
   settings.toml) switches this off; the dialog then only shows the values.
 
 ### Shared connections
@@ -153,8 +153,8 @@ login.
   `connection-notice = false` in `settings.toml` switches it off. Lotse
   writes it into the terminal only; it is not sent to the server.
 - The load of the server (CPU, memory, network, how full / is) can be shown
-  as further fields. It is off by default; switch it on under Settings,
-  "Server Load in the Status Bar" (`server-load = true`), or for one session
+  as further fields. It is off by default; switch it on in the settings,
+  page Terminal, "Server load in the status bar" (`server-load = true`), or for one session
   in its dialog (tab Advanced: as in the settings, on, off). Every 5 seconds,
   while the tab is the one worked in and its connection stands, Lotse runs
   `env LC_ALL=C df -P /; head -n 1 /proc/stat; cat /proc/meminfo /proc/net/dev`

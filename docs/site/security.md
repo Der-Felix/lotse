@@ -38,8 +38,8 @@ What Lotse keeps, where, and what it does not do.
   `Include` line for the sessions of Lotse, and when you edit or delete a
   simple host block yourself. Before the first change of a file in a run
   of Lotse a copy of it is made beside it (when there is a file to copy).
-  Everything else in it stays byte for byte. Settings, "Edit Hosts of
-  ~/.ssh/config", switches the editing off.
+  Everything else in it stays byte for byte. "Edit hosts of
+  ~/.ssh/config" in the settings (page SSH) switches the editing off.
 - A file that you open from the server is downloaded into a folder below
   `~/.cache/lotse/open/` that only you can read, never executable, and
   removed when the tab closes. It is written back to the server only after

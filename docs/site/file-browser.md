@@ -21,8 +21,8 @@ the tab that is worked in:
   files (showing the one of the two chosen last). Choosing "Sftp" by hand
   lets it follow again.
 - A hidden sidebar (Ctrl+Shift+B) is not shown by this.
-- Switch it off with "Sidebar follows the tab" in the
-  settings menu, or `sftp_sidebar_auto = false` in `settings.toml`. Then the
+- Switch it off with "Sidebar follows the tab" in the settings (page SSH),
+  or `sftp_sidebar_auto = false` in `settings.toml`. Then the
   tab Sftp still appears, but only a click on it shows the files.
 
 The browser speaks SFTP over the shared connection of the tab

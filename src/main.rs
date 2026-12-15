@@ -29,6 +29,7 @@ mod new_session;
 mod news;
 mod opened;
 mod platform;
+mod preferences;
 mod question;
 mod rail;
 mod rdp;

@@ -30,7 +30,7 @@ this per feature. The list below names the most important points.
 - Sessions and folders are managed from the menu of the session tree. Hosts
   from `~/.ssh/config` can be edited only where their block is simple (one
   name, no pattern, not in `Match`); renaming them is not possible.
-- The files are not watched; use "Refresh" after changing them by hand. All
+- The files are not watched; use "Read Sessions and Settings Again" (Ctrl+Shift+R) after changing them by hand. All
   files and their formats are described in [the configuration files](configuration.md).
 - The status bar shows no latency.
 - In an RDP tab a finger can click but not drag.

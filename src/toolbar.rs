@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use gtk::{gio, glib};
 
 use crate::i18n::gettext;
-use crate::settings::{Scheme, Toolbar as Size, WindowButtons};
+use crate::settings::Toolbar as Size;
 
 /// The pixels of a symbol in the large and in the compact toolbar.
 const LARGE: i32 = 32;
@@ -23,6 +23,8 @@ pub const HELP_KEY: &str = "F1";
 pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
     vec![
         ("win.documentation", HELP_KEY, gettext("Documentation")),
+        // Without Shift, as in other programs; no terminal program uses it.
+        ("win.preferences", "<Ctrl>comma", gettext("Settings")),
         (
             "win.new-tab",
             "<Ctrl><Shift>t",
@@ -257,14 +259,17 @@ impl Toolbar {
             "win.tunnel",
         );
         root.append(&tunnel);
-        root.append(&menu(
+        // A window, not a menu: the settings need room (decision 405).
+        let settings = button(
             &content(
                 crate::icons::TOOL_SETTINGS,
                 "tool-settings",
                 &gettext("Settings"),
             ),
-            &settings_menu(),
-        ));
+            "win.preferences",
+        );
+        settings.set_tooltip_text(Some(&gettext("Settings (Ctrl+Comma)")));
+        root.append(&settings);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         root.append(&spacer);
@@ -419,6 +424,12 @@ fn tools_menu() -> gio::Menu {
         Some("win.export-sessions"),
     );
     tools.append_section(None, &exchange);
+    let reload = gio::Menu::new();
+    reload.append(
+        Some(&gettext("Read Sessions and Settings Again")),
+        Some("win.reload-sessions"),
+    );
+    tools.append_section(None, &reload);
     tools
 }
 
@@ -432,20 +443,6 @@ fn view_menu() -> gio::Menu {
         Some("win.show-quick-connect"),
     );
     menu.append_section(None, &sidebar);
-    let toolbar = gio::Menu::new();
-    for (size, text) in [
-        (Size::Large, gettext("Large symbols")),
-        (Size::Compact, gettext("Compact")),
-    ] {
-        toolbar.append(Some(&text), Some(&format!("win.toolbar::{}", size.name())));
-    }
-    menu.append_section(Some(&gettext("Toolbar")), &toolbar);
-    let text = gio::Menu::new();
-    for size in crate::settings::TEXT_SIZES {
-        let label = gettext("{percent}%").replace("{percent}", &size.to_string());
-        text.append(Some(&label), Some(&format!("win.text-size::{size}")));
-    }
-    menu.append_section(Some(&gettext("Text size")), &text);
     let panes = gio::Menu::new();
     for (name, text) in [
         ("horizontal", gettext("Side by side")),
@@ -464,72 +461,13 @@ fn view_menu() -> gio::Menu {
     }
     panes.append_section(None, &same);
     menu.append_section(Some(&gettext("Split")), &panes);
-    let schemes = gio::Menu::new();
-    for (scheme, text) in [
-        (Scheme::Dark, gettext("Dark")),
-        (Scheme::System, gettext("Follow system")),
-        (Scheme::Light, gettext("Light")),
-    ] {
-        schemes.append(
-            Some(&text),
-            Some(&format!("win.color-scheme::{}", scheme.name())),
-        );
-    }
-    menu.append_section(Some(&gettext("Color scheme")), &schemes);
-    menu
-}
-
-fn settings_menu() -> gio::Menu {
-    let buttons = gio::Menu::new();
-    for (choice, text) in [
-        (WindowButtons::System, gettext("As the system")),
-        (
-            WindowButtons::All,
-            gettext("Always minimize, maximize, close"),
-        ),
-    ] {
-        buttons.append(
-            Some(&text),
-            Some(&format!("win.window-buttons::{}", choice.name())),
-        );
-    }
-    let hosts = gio::Menu::new();
-    hosts.append(
-        Some(&gettext("Show hosts from ~/.ssh/config")),
-        Some("win.show-ssh-hosts"),
+    // The look itself is in the settings window (Ctrl+Comma).
+    let more = gio::Menu::new();
+    more.append(
+        Some(&gettext("Appearance Settings…")),
+        Some("win.appearance-settings"),
     );
-    hosts.append(
-        Some(&gettext("Sidebar follows the tab")),
-        Some("win.sftp-sidebar-auto"),
-    );
-    hosts.append(
-        Some(&gettext("Edit Hosts of ~/.ssh/config")),
-        Some("win.edit-ssh-config"),
-    );
-    let terminal = gio::Menu::new();
-    terminal.append(
-        Some(&gettext("Terminal Colors and Font…")),
-        Some("win.terminal-settings"),
-    );
-    terminal.append(
-        Some(&gettext("Connection Notice in SSH Tabs")),
-        Some("win.connection-notice"),
-    );
-    terminal.append(
-        Some(&gettext("Server Load in the Status Bar")),
-        Some("win.server-load"),
-    );
-    terminal.append(
-        Some(&gettext("Close Tabs When Their Session Ends")),
-        Some("win.close-ended-tabs"),
-    );
-    let reload = gio::Menu::new();
-    reload.append(Some(&gettext("Refresh")), Some("win.reload-sessions"));
-    let menu = gio::Menu::new();
-    menu.append_section(Some(&gettext("Window buttons")), &buttons);
-    menu.append_section(None, &hosts);
-    menu.append_section(None, &terminal);
-    menu.append_section(None, &reload);
+    menu.append_section(None, &more);
     menu
 }
 
@@ -613,13 +551,13 @@ fn open_settings(button: &gtk::Button) {
 
 /// In the tests no program is started; the file is kept.
 #[cfg(test)]
-fn open_file(_window: Option<gtk::Window>, path: std::path::PathBuf) {
+pub(crate) fn open_file(_window: Option<gtk::Window>, path: std::path::PathBuf) {
     tests::OPENED_FILES.with_borrow_mut(|opened| opened.push(path));
 }
 
 /// Windows has no program for .toml files as a rule: Notepad opens it.
 #[cfg(all(windows, not(test)))]
-fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
+pub(crate) fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
     glib::spawn_future_local(async move {
         let reason = match gio::spawn_blocking(move || crate::platform::open_as_text(&path)).await {
             Ok(Ok(())) => return,
@@ -632,7 +570,7 @@ fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
 
 /// The program for text files of the desktop opens it.
 #[cfg(all(not(windows), not(test)))]
-fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
+pub(crate) fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
     let parent = window.clone();
     launcher.launch(
@@ -651,7 +589,7 @@ fn open_file(window: Option<gtk::Window>, path: std::path::PathBuf) {
 #[cfg_attr(test, allow(dead_code))]
 fn not_opened(parent: Option<&gtk::Window>, reason: &str) {
     let dialog = adw::AlertDialog::builder()
-        .heading(gettext("settings.toml Could Not Be Opened"))
+        .heading(gettext("The File Could Not Be Opened"))
         .body(reason)
         .body_use_markup(false)
         .build();
@@ -719,7 +657,7 @@ pub fn shortcuts_dialog() -> adw::Dialog {
     content.set_margin_start(18);
     content.set_margin_end(18);
     let intro = crate::help::intro(&gettext(
-        "The keys of the window, all with Ctrl+Shift but F1, so that Ctrl and a key stay with the program in a tab; [shortcuts] in settings.toml can change them, by the names below. In a terminal, RDP or VNC tab, F1 goes to the program there.",
+        "The keys of the window, all with Ctrl+Shift but F1 and Ctrl+Comma, so that Ctrl and a key stay with the program in a tab; [shortcuts] in settings.toml can change them, by the names below. In a terminal, RDP or VNC tab, F1 goes to the program there.",
     ));
     intro.set_margin_bottom(12);
     content.append(&intro);
@@ -773,7 +711,7 @@ pub fn about_dialog() -> adw::AboutDialog {
 /// Used by the tests and by nothing else: the menus, to check their actions.
 #[cfg(test)]
 pub fn menus() -> Vec<gio::Menu> {
-    vec![tools_menu(), view_menu(), settings_menu(), help_menu()]
+    vec![tools_menu(), view_menu(), help_menu()]
 }
 
 /// The size a widget takes in its parent, frame included.

@@ -11,8 +11,8 @@ takes no host or file arguments; a session of the tree is opened with
 The window opens with one local terminal tab. The sidebar shows the session
 tree. Without any favorites or folders it is empty and offers the next
 steps: **New session**, **Import from MobaXterm…** and a button that lists
-the hosts of `~/.ssh/config`. The same switch is in "Settings": "Show
-hosts from ~/.ssh/config".
+the hosts of `~/.ssh/config`. The same switch is in the settings, page
+SSH: "Show hosts from ~/.ssh/config".
 
 At the start Lotse creates only its directory for control sockets,
 `$XDG_RUNTIME_DIR/lotse/`, with a lock file. It writes other files only when
@@ -34,10 +34,9 @@ a pane, up to four, and with four it goes back to a single view. MultiExec
 stays pressed while input goes to several terminals; pressed again, it ends
 it. "View" sets the
 sidebar, whether its vertical tabs and the quick-connect field are shown
-(`show-rail` and `show-quick-connect` in settings.toml), the size of the
-toolbar (large symbols above the text, or compact
-beside it; `toolbar` in settings.toml), how the view is split and the color
-scheme.
+(`show-rail` and `show-quick-connect` in settings.toml) and how the view is
+split; its last entry opens the appearance in the settings. **Settings**
+(Ctrl+Comma) opens the [settings window](#settings).
 
 Every dialog begins with a sentence about what it is for and has a **?** in
 its header that opens its page of this documentation; a question has the
@@ -70,7 +69,8 @@ then a filter field and these parts:
   The two buttons beside the filter open and close all folders. Lotse
   remembers which folders are closed, also after a restart.
 - **SSH configuration**: the hosts of `~/.ssh/config` that are not under
-  "User sessions" already. This section is off by default (Settings).
+  "User sessions" already. This section is off by default (settings, page
+  SSH).
 
 Each row shows the symbol of its kind (SSH, SFTP, FTP, RDP, VNC, telnet or a
 serial line), the name, and a green dot while a tab to that host is connected.
@@ -84,8 +84,8 @@ users, ports and the comments of the sessions.
 Ctrl+F goes to it while the keyboard is not in a tab, and letters typed in
 the tree go into it.
 
-The tree is read when the window opens. "Refresh" in Settings or
-Ctrl+Shift+R reads the files again. Problems in the files are shown as one
+The tree is read when the window opens. "Read Sessions and Settings Again"
+in Tools or Ctrl+Shift+R reads the files again. Problems in the files are shown as one
 line below the tree, with a tooltip.
 
 Ctrl and a click add a row to the selection, Shift and a click select all
@@ -221,7 +221,7 @@ Tab" closes it.
 A local tab closes when its shell ends. SSH and RDP tabs stay open after the
 end and show why, so that the last output or the error can be read. Both then
 offer "Connect again", which starts the session again in the same tab.
-"Close Tabs When Their Session Ends" in the settings menu closes them instead
+"Close tabs when their session ends" in the settings (page General) closes them instead
 after a regular end, such as `exit` or logging off; after an error, a lost
 connection or a failed start they stay.
 
@@ -231,7 +231,7 @@ in bold and in the accent color until it is selected.
 ### Terminal
 
 The "Tools" menu of the toolbar has entries for the terminal tab that is
-shown; the colors and the font are under "Settings".
+shown; the colors and the font are in the settings, page Terminal.
 
 - **Find…** (Ctrl+Shift+F) opens a bar below the terminal. It looks for the
   text as typed, upper and lower case counting as the same, in everything the
@@ -269,9 +269,6 @@ shown; the colors and the font are under "Settings".
   - If more is written at once than the terminal keeps, the file says
     "[Lotse: output is missing here]". Changing the width of the window while a lot is
     written can lose the lines of that moment.
-- **Terminal Colors and Font…** (in "Settings") has four color sets (Dark,
-  Light, Solarized dark, Solarized light) and the font. Both apply to all
-  terminals at once.
 - **MultiExec** sends what you type to several terminals at once; see
   [MultiExec](multiexec.md).
 
@@ -322,12 +319,60 @@ two rows of two. The dividers can be dragged.
 
 ### Settings
 
-The "Settings" menu has the window buttons ("As the system", or "Always
-minimize, maximize, close" for desktops such as GNOME that show "close"
-alone), "Show hosts from ~/.ssh/config", "Sidebar follows the tab" (see [the file browser](file-browser.md)), the colors and the font of the terminals, and "Refresh". The
-color scheme of the window (Dark, Follow system, Light; dark is the default),
-the size of the toolbar and the size of the text (90 to 150 percent; the
-terminals keep their own font) are in the "View" menu. All of them are stored in
-`~/.config/lotse/settings.toml`. A settings file that cannot be read is
-reported and never overwritten.
+**Settings** in the toolbar, or Ctrl+Comma, opens the settings window. It
+has a page for each area and a search field over all of them. Every change
+applies at once; there is nothing to confirm. All of it is stored in
+`~/.config/lotse/settings.toml`, which stays plain text, with its comments,
+to change by hand as well. A settings file that cannot be read is reported
+and never overwritten.
+
+- **General**: the window buttons ("As the system", or "Always minimize,
+  maximize, close" for desktops such as GNOME that show "close" alone),
+  "Close tabs when their session ends", and "What's new after an update"
+  (`whats-new = false` switches off the note; Help, "What's New" still has
+  it).
+- **Appearance**: the looks at the top set the color scheme of the window,
+  the accent color and the colors of the terminals in one click: Lotse
+  dark (the default), Lotse light, As the system, Solarized dark and light,
+  Dracula, Nord, Gruvbox dark and light, One Dark and Tango. Below them each
+  of these can be set on its own, and then no look counts as chosen: the
+  color scheme (Dark, Follow system, Light), the accent color (Lotse's own,
+  that of the desktop, or blue, teal, green, yellow, orange, red, pink,
+  purple, slate; `accent-color` in settings.toml), the size of the text (90
+  to 150 percent; the terminals keep their own font), the toolbar (large
+  symbols above the text, or compact beside it), the vertical tabs of the
+  sidebar and the quick-connect field.
+- **Terminal**: the colors of the terminals, with a small picture of them:
+  Dark, Light, Solarized dark and light, Dracula, Nord, Gruvbox dark and
+  light, One Dark, Tango dark and light, and [your own](#own-colors-of-the-terminals);
+  the font; the connection notice and the load of the server in SSH tabs.
+  A session can have its own colors and font in its dialog.
+- **SSH**: "Show hosts from ~/.ssh/config", "Edit hosts of ~/.ssh/config",
+  "Include line in ~/.ssh/config" (see [the one change to
+  ~/.ssh/config](session-types.md#the-one-change-to-sshconfig)) and "Sidebar
+  follows the tab" (see [the file browser](file-browser.md)).
+
+#### Own colors of the terminals
+
+Each file in `~/.config/lotse/themes/` is a scheme of its own, named by the
+file without `.toml` (letters, digits, `-` and `_`). "Copy to Own File…" on
+the page Terminal writes the colors chosen there into a new file and opens
+it; change it, then "Read Sessions and Settings Again" (Ctrl+Shift+R)
+reads it, and the list offers it.
+
+```toml
+name = "My colors"        # shown in the lists; the file name if missing
+foreground = "#d8dee9"
+background = "#2e3440"
+# Black, red, green, yellow, blue, magenta, cyan, white; then the same bright.
+palette = [
+  "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
+  "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
+]
+```
+
+Colors are written as `#rrggbb` or `#rgb`. A file with a mistake is not
+used; Lotse names the file and the line. A name that a scheme of Lotse has
+is refused. Settings and sessions that name a scheme whose file is gone
+show the dark colors until it is there again.
 

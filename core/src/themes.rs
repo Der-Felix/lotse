@@ -10,6 +10,7 @@
 //! ```
 
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::document::{self, Lines, Problem, Step};
@@ -181,6 +182,71 @@ fn parse(id: &str, path: &Path, text: &str, table: &toml::Table) -> Result<OwnSc
     })
 }
 
+/// The text of a file for these colors, to change.
+pub fn text_of(title: &str, colors: &Colors) -> String {
+    let quoted = |text: &str| toml_edit::Value::from(text).to_string();
+    let row = |colors: &[String]| {
+        let colors: Vec<String> = colors.iter().map(|c| quoted(c)).collect();
+        format!("  {},\n", colors.join(", "))
+    };
+    let (normal, bright) = colors.palette.split_at(colors.palette.len().min(8));
+    format!(
+        "# Colors of the terminals for Lotse. Change them and choose the\n\
+         # scheme in the settings; Refresh (Ctrl+Shift+R) reads it again.\n\
+         name = {}\n\
+         foreground = {}\n\
+         background = {}\n\
+         # Black, red, green, yellow, blue, magenta, cyan, white; then the\n\
+         # same bright.\n\
+         palette = [\n{}{}]\n",
+        quoted(title),
+        quoted(&colors.foreground),
+        quoted(&colors.background),
+        row(normal),
+        row(bright),
+    )
+}
+
+/// Writes these colors into a new file of the folder, named after `base`
+/// ("nord-own", then "nord-own-2" and so on), and returns its path; an
+/// existing file is never written over. Blocking.
+pub fn write_copy(
+    config_dir: &Path,
+    base: &str,
+    title: &str,
+    colors: &Colors,
+) -> io::Result<PathBuf> {
+    let dir = folder(config_dir);
+    crate::files::create_private_dirs(&dir)?;
+    let base: String = base.chars().filter(|c| valid_id(&c.to_string())).collect();
+    let base = format!("{}-own", if base.is_empty() { "colors" } else { &base });
+    let text = text_of(title, colors);
+    for number in 1..=MAX_FILES {
+        let id = match number {
+            1 => base.clone(),
+            n => format!("{base}-{n}"),
+        };
+        if !valid_id(&id) {
+            break;
+        }
+        let path = dir.join(format!("{id}.toml"));
+        let mut file = match crate::files::create_new(&path, crate::files::Access::PRIVATE) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        };
+        let written = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all());
+        if let Err(err) = written {
+            let _ = fs::remove_file(&path);
+            return Err(err);
+        }
+        return Ok(path);
+    }
+    Err(io::Error::other(gettext("no free name for the file")))
+}
+
 /// Whether there is a usable file for this own scheme. Blocking.
 pub fn exists(config_dir: &Path, id: &str) -> bool {
     valid_id(id) && read(&folder(config_dir).join(format!("{id}.toml"))).is_ok()
@@ -256,5 +322,28 @@ palette = [
             "{problems:?}"
         );
         assert!(exists(&dir, "nordish") && !exists(&dir, "bad") && !exists(&dir, "missing"));
+    }
+
+    #[test]
+    fn a_copy_is_a_new_file_that_reads_the_same() {
+        let dir = crate::testdir::TestDir::new("themes-copy");
+        let colors = Colors {
+            foreground: "#d8dee9".into(),
+            background: "#2e3440".into(),
+            palette: (0..16).map(|i| format!("#0000{i:02x}")).collect(),
+        };
+        let first = write_copy(&dir, "nord", "Nord \"mine\"", &colors).expect("copy");
+        let second = write_copy(&dir, "nord", "Nord", &colors).expect("copy");
+        assert!(first.ends_with("themes/nord-own.toml"), "{first:?}");
+        assert!(second.ends_with("themes/nord-own-2.toml"), "{second:?}");
+        let (schemes, problems) = load(&dir);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(schemes.len(), 2);
+        let first = schemes.iter().find(|s| s.id == "nord-own").expect("first");
+        assert_eq!(first.title, "Nord \"mine\"");
+        assert_eq!(first.colors, colors);
+        // A name that cannot be one of a file is left out.
+        let odd = write_copy(&dir, "a b/c", "x", &colors).expect("copy");
+        assert!(odd.ends_with("themes/abc-own.toml"), "{odd:?}");
     }
 }

@@ -109,6 +109,31 @@ fn accent_rule(color: &gdk::RGBA) -> String {
     )
 }
 
+/// The color of the ground of the window, and its accent, in the light or
+/// the dark scheme with this accent setting: for small pictures of a look.
+pub fn window_colors(light: bool, accent: Accent) -> (gdk::RGBA, gdk::RGBA) {
+    let variable = |name: &str| {
+        let key = format!("--{name}:");
+        let block = if light {
+            CSS.split_once("window.lotse.light {")
+                .map_or(CSS, |(_, rest)| rest)
+        } else {
+            CSS
+        };
+        let value = block
+            .split_once(&key)
+            .and_then(|(_, rest)| rest.split_once(';'))
+            .map_or("#808080", |(value, _)| value.trim());
+        gdk::RGBA::parse(value).unwrap_or(gdk::RGBA::BLACK)
+    };
+    let accent = match accent {
+        Accent::Lotse => variable("accent"),
+        Accent::System => adw::StyleManager::default().accent_color_rgba(),
+        named => adw_accent(named).map_or(gdk::RGBA::BLACK, adw::AccentColor::to_rgba),
+    };
+    (variable("ground"), accent)
+}
+
 /// "#rrggbb", without the transparency.
 pub fn hex(color: &gdk::RGBA) -> String {
     let byte = |part: f32| (part.clamp(0.0, 1.0) * 255.0).round() as u8;

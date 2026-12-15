@@ -20,7 +20,7 @@ are only here.
 | Ctrl+Shift+O | Go to the next pane of a split tab |
 | Ctrl+Shift+F6 | Put the keyboard on the tab strip |
 | Ctrl+Shift+B | Show or hide the sidebar |
-| Ctrl+Shift+R | Refresh: read sessions, profiles, settings and saved tunnels again |
+| Ctrl+Shift+R | Read sessions, profiles, settings, own colors and saved tunnels again |
 | Ctrl+Shift+E | Split the view side by side |
 | Ctrl+Shift+D | Split the view one above the other |
 | Ctrl+Alt+Shift+E | Open the session of the tab once more, side by side |
@@ -55,8 +55,8 @@ comment, by its name and with its keys:
     # new-tab = "<Ctrl><Shift>t"
     # close-tab = "<Ctrl><Shift>w"
 
-Take the `#` from a line and change its keys; "Refresh" in the settings
-menu (Ctrl+Shift+R) reads them again.
+Take the `#` from a line and change its keys; "Read Sessions and Settings
+Again" in Tools (Ctrl+Shift+R) reads them again.
 
 On the tab strip (after Ctrl+Shift+F6):
 

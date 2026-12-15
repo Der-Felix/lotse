@@ -46,6 +46,7 @@ src/platform/windows/line.rs
 src/platform/windows/output.rs
 src/platform/windows/ssh.rs
 src/platform/windows/terminal.rs
+src/preferences.rs
 src/rail.rs
 src/rdp/dialogs.rs
 src/rdp/tab.rs

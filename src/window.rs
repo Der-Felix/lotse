@@ -25,11 +25,14 @@ use crate::multi_exec::{Band, Chooser};
 use crate::new_session::NewSessionDialog;
 use crate::plain::{Ftp, Link, Plain};
 use crate::platform::{self, paths};
+use crate::preferences::{self, Preferences};
 use crate::rail::{self, Rail};
 use crate::rdp::profile::{self, Profile};
 use crate::rdp::tab::RdpTab;
 use crate::sessions::Host;
-use crate::settings::{self, Scheme, Settings, Toolbar as ToolbarSize, WindowButtons};
+use crate::settings::{
+    self, Scheme, Settings, TerminalColors, Toolbar as ToolbarSize, WindowButtons,
+};
 use crate::sftp_browser::SftpBrowser;
 use crate::sidebar::{self, SessionList};
 use crate::sidebar::{Request, Selected};
@@ -44,7 +47,6 @@ use crate::tabstrip::{Kind, TabStrip};
 use crate::terminal::{Command, Terminal};
 use crate::terminal::{Look, Source};
 use crate::terminal_log::{self, Log};
-use crate::terminal_settings::TerminalSettings;
 use crate::terminal_view::{self, TerminalView};
 use crate::theme;
 use crate::toolbar::{self, Toolbar};
@@ -439,6 +441,8 @@ pub struct MainWindow {
     early_changes: RefCell<Option<Vec<SettingsChange>>>,
     /// Set if the settings file is unusable; it is not overwritten then.
     settings_locked: Cell<bool>,
+    /// The settings window while it is open; it keeps itself.
+    preferences: RefCell<Weak<Preferences>>,
     /// The window buttons at both ends of the toolbar.
     controls: [gtk::WindowControls; 2],
     /// Only to look at them; they belong to the window that shows them.
@@ -686,6 +690,7 @@ impl MainWindow {
             pasting: Cell::new(false),
             early_changes: RefCell::new(Some(Vec::new())),
             settings_locked: Cell::new(false),
+            preferences: RefCell::default(),
             controls,
             tree_question: glib::WeakRef::new(),
             session_dialog: RefCell::default(),
@@ -1028,8 +1033,15 @@ impl MainWindow {
                 this.stop_multi();
             }
         });
+        self.add_action("preferences", |this| {
+            this.show_preferences(None);
+        });
+        self.add_action("appearance-settings", |this| {
+            this.show_preferences(Some(preferences::APPEARANCE));
+        });
+        // The colors and font of the terminals, as before the window.
         self.add_action("terminal-settings", |this| {
-            this.show_terminal_settings();
+            this.show_preferences(Some(preferences::TERMINAL));
         });
         self.add_action("new-session", |this| {
             this.new_session();
@@ -1508,6 +1520,9 @@ impl MainWindow {
         let quick = settings.show_quick_connect.to_variant();
         self.window
             .change_action_state("show-quick-connect", &quick);
+        if let Some(open) = self.preferences.borrow().upgrade() {
+            open.show(settings);
+        }
     }
 
     /// Applies a change at once and stores it on a worker thread.
@@ -2424,24 +2439,98 @@ impl MainWindow {
         });
     }
 
-    fn show_terminal_settings(self: &Rc<Self>) -> Rc<TerminalSettings> {
+    /// The settings window, at the page of this name if any; one at a time.
+    fn show_preferences(self: &Rc<Self>, page: Option<&str>) -> Rc<Preferences> {
+        if let Some(open) = self.preferences.borrow().upgrade() {
+            open.present(&self.window, page);
+            return open;
+        }
         let weak = Rc::downgrade(self);
+        let (weak_include, weak_copy) = (weak.clone(), weak.clone());
+        let actions = preferences::Actions {
+            change: Box::new(move |change| {
+                if let Some(this) = weak.upgrade() {
+                    this.change_settings(change);
+                }
+            }),
+            include: Box::new(move |on| {
+                if let Some(this) = weak_include.upgrade() {
+                    this.set_include(on);
+                }
+            }),
+            copy_colors: Box::new(move |colors| {
+                if let Some(this) = weak_copy.upgrade() {
+                    this.copy_colors(&colors);
+                }
+            }),
+        };
         let settings = self.settings.borrow().clone();
-        let dialog = TerminalSettings::new(
-            settings.terminal_colors,
-            &settings.terminal_font,
-            move |colors, font| {
-                let Some(this) = weak.upgrade() else { return };
-                this.change_settings(move |settings| {
-                    settings.terminal_colors = colors.clone();
-                    if settings::valid_font(&font) {
-                        settings.terminal_font.clone_from(&font);
-                    }
-                });
-            },
-        );
-        dialog.present(&self.window);
+        let dialog = Preferences::new(&settings, actions);
+        self.preferences.replace(Rc::downgrade(&dialog));
+        dialog.present(&self.window, page);
         dialog
+    }
+
+    /// The Include line of ~/.ssh/config wanted (on) or not, from the
+    /// settings window. Off is "Only in Lotse" of the question about it;
+    /// on, ssh reads its own files again, and the question comes when a
+    /// session is saved (decision 359).
+    fn set_include(self: &Rc<Self>, on: bool) {
+        if on {
+            lotse_core::ssh::set_own_config(None);
+            self.change_settings(|settings| settings.ssh_config_include = true);
+            return;
+        }
+        let this = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let kept = crate::new_session::keep_ssh_config().await;
+            let Some(this) = this.upgrade() else { return };
+            match kept {
+                Ok(()) => this.change_settings(|settings| settings.ssh_config_include = false),
+                Err(reason) => {
+                    this.show_message(&printable(&reason));
+                    // The row shows the setting as it is.
+                    let settings = this.settings.borrow().clone();
+                    this.apply_settings(&settings);
+                }
+            }
+        });
+    }
+
+    /// A copy of these colors as a new own scheme, opened in the program for
+    /// text; it is chosen once Refresh has read it.
+    fn copy_colors(self: &Rc<Self>, colors: &TerminalColors) {
+        let look = theme::terminal_look(colors, settings::TERMINAL_FONT);
+        let title = theme::color_choices()
+            .into_iter()
+            .find(|(c, _)| c == colors)
+            .map_or_else(|| colors.name().to_owned(), |(_, title)| title);
+        let title = gettext("{name}, own").replace("{name}", &title);
+        let base = colors.name().to_owned();
+        let own = lotse_core::themes::Colors {
+            foreground: look.foreground,
+            background: look.background,
+            palette: look.palette,
+        };
+        let this = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let dir = paths().config();
+            let written = gio::spawn_blocking(move || {
+                lotse_core::themes::write_copy(&dir, &base, &title, &own)
+            })
+            .await;
+            let Some(this) = this.upgrade() else { return };
+            match written {
+                Ok(Ok(path)) => {
+                    toolbar::open_file(Some(this.window.clone().upcast()), path);
+                }
+                Ok(Err(err)) => {
+                    let text = gettext("The colors could not be copied: {reason}");
+                    this.show_message(&text.replace("{reason}", &err.to_string()));
+                }
+                Err(_) => this.show_message(&gettext("internal error")),
+            }
+        });
     }
 
     /// Starts the session of an SSH tab again in the same tab, after it ended.
@@ -6256,13 +6345,9 @@ mod tests {
         editor.force_close();
         overview.force_close();
 
-        window.show_terminal_settings();
-        let dialog = shown("terminal");
-        check(
-            &dialog,
-            help::SETTINGS,
-            Some("Colors and font of the terminal"),
-        );
+        gio::prelude::ActionGroupExt::activate_action(&window.window, "preferences", None);
+        let dialog = shown("settings");
+        check(&dialog, help::SETTINGS, None);
         dialog.force_close();
 
         gio::prelude::ActionGroupExt::activate_action(&window.window, "shortcuts", None);
@@ -6940,6 +7025,19 @@ mod tests {
         assert!(!texts.contains("F2 in the session tree"), "{texts}");
         dialog.force_close();
         settle(200);
+        // Switched off in the settings: the version is noted, nothing shown.
+        window.change_settings(|s| s.whats_new = false);
+        let file = paths().config().join("lotse/settings.toml");
+        let saved = |text: &str| std::fs::read_to_string(&file).is_ok_and(|t| t.contains(text));
+        wait_until("saved", || saved("whats-new = false"));
+        window.show_news("1.8.1");
+        wait_until("noted", || {
+            std::fs::read_to_string(&version).is_ok_and(|t| t.contains("\"1.8.1\""))
+        });
+        settle(300);
+        assert_eq!(title(), None);
+        window.change_settings(|s| s.whats_new = true);
+        wait_until("saved", || saved("whats-new = true"));
         // Under Help, at any time: the newest.
         WidgetExt::activate_action(&window.window, "win.whats-new", None).expect("action");
         settle(300);
@@ -6949,6 +7047,124 @@ mod tests {
         assert!(texts.contains("up to four panes"), "{texts}");
         dialog.force_close();
         settle(200);
+        window.window.close();
+        settle(200);
+    }
+
+    /// The settings window: a look sets three values at once, a row its own
+    /// value, and the rows follow what changes elsewhere. Own colors are
+    /// copied into a file of their own (decision 405).
+    #[test]
+    #[ignore = "needs a display"]
+    fn the_settings_window_sets_and_shows_the_settings() {
+        use crate::settings::{Accent, TEXT_SIZES};
+        glib::set_prgname(Some("lotse"));
+        adw::init().expect("display");
+        let app = adw::Application::builder()
+            .application_id("io.github.der_felix.lotse.test")
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register");
+        startup(&app);
+        let window = MainWindow::new(&app);
+        window.present();
+        settle(500);
+        // Ctrl+Comma, as the Settings button.
+        let keys = app.accels_for_action("win.preferences");
+        assert_eq!(
+            keys.iter().map(|k| k.as_str()).collect::<Vec<_>>(),
+            ["<Control>comma"]
+        );
+        WidgetExt::activate_action(&window.window, "win.preferences", None).expect("action");
+        settle(300);
+        let prefs = window.preferences.borrow().upgrade().expect("settings");
+        assert!(window.window.visible_dialog().is_some());
+        let rows = prefs.rows();
+        assert_eq!(rows.pressed_presets(), ["lotse-dark"]);
+        rows.preset("nord").set_active(true);
+        settle(200);
+        let current = || window.settings.borrow().clone();
+        assert_eq!(
+            (
+                current().scheme,
+                current().accent,
+                current().terminal_colors
+            ),
+            (Scheme::Dark, Accent::Teal, TerminalColors::Nord)
+        );
+        assert_eq!(rows.pressed_presets(), ["nord"]);
+        let at = |accent: Accent| {
+            Accent::ALL
+                .iter()
+                .position(|a| *a == accent)
+                .expect("accent")
+        };
+        assert_eq!(rows.accent().selected() as usize, at(Accent::Teal));
+        let nord = rows
+            .color_choices()
+            .iter()
+            .position(|c| *c == TerminalColors::Nord);
+        assert_eq!(Some(rows.colors().selected() as usize), nord);
+        // One value on its own: no look counts as chosen any more.
+        rows.accent().set_selected(at(Accent::Red) as u32);
+        settle(200);
+        assert_eq!(current().accent, Accent::Red);
+        assert!(rows.pressed_presets().is_empty());
+        // What changes elsewhere shows in the rows.
+        WidgetExt::activate_action(&window.window, "win.text-size", Some(&"125".to_variant()))
+            .expect("action");
+        settle(200);
+        let large = TEXT_SIZES.iter().position(|s| *s == 125).expect("size");
+        assert_eq!(rows.text_size().selected() as usize, large);
+        window.change_settings(|s| s.whats_new = false);
+        assert!(!rows.whats_new().is_active());
+        rows.whats_new().set_active(true);
+        assert!(current().whats_new);
+        rows.close_ended_tabs().set_active(true);
+        assert!(current().close_ended_tabs);
+        let file = paths().config().join("lotse/settings.toml");
+        let saved = |text: &str| std::fs::read_to_string(&file).is_ok_and(|t| t.contains(text));
+        wait_until("saved", || {
+            saved("accent-color = \"red\"")
+                && saved("terminal-colors = \"nord\"")
+                && saved("close-ended-tabs = true")
+        });
+        // A copy of the colors: a new file, opened; Refresh offers it.
+        crate::toolbar::tests::OPENED_FILES.with_borrow_mut(Vec::clear);
+        let themes = lotse_core::themes::folder(&paths().config());
+        let copy = themes.join("nord-own.toml");
+        let _ = std::fs::remove_file(&copy);
+        let button = {
+            let mut all = Vec::new();
+            fn below(widget: &gtk::Widget, found: &mut Vec<gtk::Button>) {
+                let mut child = widget.first_child();
+                while let Some(inner) = child {
+                    if let Some(button) = inner.downcast_ref::<gtk::Button>() {
+                        found.push(button.clone());
+                    }
+                    below(&inner, found);
+                    child = inner.next_sibling();
+                }
+            }
+            below(prefs.dialog.upcast_ref(), &mut all);
+            all.into_iter()
+                .find(|b| b.label().is_some_and(|l| l.contains("Own File")))
+                .expect("copy button")
+        };
+        button.emit_clicked();
+        wait_until("opened", || {
+            crate::toolbar::tests::OPENED_FILES.with_borrow(|opened| opened.contains(&copy))
+        });
+        WidgetExt::activate_action(&window.window, "win.reload-sessions", None).expect("action");
+        let own = TerminalColors::Own("nord-own".into());
+        wait_until("offered", || rows.color_choices().contains(&own));
+        // Closed, it is gone; the window does not keep it.
+        prefs.dialog.force_close();
+        drop(prefs);
+        settle(200);
+        assert!(window.preferences.borrow().upgrade().is_none());
+        std::fs::remove_file(&copy).expect("remove");
+        window.change_settings(|s| *s = Settings::default());
+        wait_until("saved", || saved("accent-color = \"lotse\""));
         window.window.close();
         settle(200);
     }
@@ -7415,10 +7631,22 @@ mod tests {
         let color = |text: &str| gtk::gdk::RGBA::parse(text).ok();
         let background = || Some(platform::background(&shown(&page)));
         assert_eq!(background(), color("#0f1115"));
-        let dialog = window.show_terminal_settings();
-        dialog.choose_colors(settings::TerminalColors::SolarizedLight);
+        gio::prelude::ActionGroupExt::activate_action(&window.window, "terminal-settings", None);
+        let dialog = window.preferences.borrow().upgrade().expect("settings");
+        assert_eq!(
+            dialog.dialog.visible_page_name().as_deref(),
+            Some(preferences::TERMINAL)
+        );
+        let rows = dialog.rows();
+        let solarized = rows
+            .color_choices()
+            .iter()
+            .position(|c| *c == settings::TerminalColors::SolarizedLight)
+            .expect("solarized");
+        rows.colors().set_selected(solarized as u32);
         assert_eq!(background(), color("#fdf6e3"));
-        dialog.set_font("Monospace 15");
+        rows.font()
+            .set_font_desc(&gtk::pango::FontDescription::from_string("Monospace 15"));
         let font = platform::font(&shown(&page));
         assert_eq!(font.as_deref(), Some("Monospace 15"));
         let stored = || std::fs::read_to_string(home.join(".config/lotse/settings.toml"));
@@ -7436,7 +7664,7 @@ mod tests {
             platform::font(&shown(&third)).as_deref(),
             Some("Monospace 15")
         );
-        dialog.close();
+        dialog.dialog.force_close();
         // Closing a tab ends its recording.
         let view = window.selected_view().expect("view");
         let file = home.join("three.log");

@@ -227,7 +227,7 @@ something else meanwhile, Lotse reads it again and asks again. Some blocks
 are shown but not changed, for example one with a pattern or several
 names, or one inside `Match`; so is an option that is set twice.
 Symbol, comment and folder of such a host are kept in Lotse's own files,
-never in `~/.ssh/config`. **Edit Hosts of ~/.ssh/config** in the settings
+never in `~/.ssh/config`. **Edit hosts of ~/.ssh/config** in the settings
 switches the editing off.
 
 More: [editing hosts of ~/.ssh/config](session-types.md#editing-hosts-of-sshconfig).

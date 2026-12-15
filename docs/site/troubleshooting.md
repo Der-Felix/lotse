@@ -69,7 +69,7 @@ broke, as far as the messages of ssh tell it.
 
 ## The settings or a session file are not read
 
-Lotse reads its files at the start and with "Refresh" (Ctrl+Shift+R); it
+Lotse reads its files at the start and with "Read Sessions and Settings Again" (Ctrl+Shift+R); it
 does not watch them. Where a problem is shown depends on the file:
 
 - the files of the sessions: in the session tree ("Configuration problems",
