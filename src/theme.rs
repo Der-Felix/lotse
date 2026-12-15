@@ -7,7 +7,7 @@ use std::cell::Cell;
 use gtk::{gdk, gio, glib};
 
 use crate::i18n::gettext;
-use crate::settings::{Scheme, TerminalColors};
+use crate::settings::{Accent, Scheme, TerminalColors};
 use crate::terminal::Look;
 use lotse_core::themes::OwnScheme;
 
@@ -26,7 +26,7 @@ pub fn install() {
         crate::icons::watch_theme(&display);
     }
     PROVIDER.with(|(provider, size)| {
-        provider.load_from_string(&stylesheet(monospace_family(), size.get()));
+        provider.load_from_string(&full_stylesheet(size.get()));
         if let Some(display) = gdk::Display::default() {
             gtk::style_context_add_provider_for_display(
                 &display,
@@ -35,22 +35,89 @@ pub fn install() {
             );
         }
     });
+    // The accent of the desktop, while it is the one chosen.
+    adw::StyleManager::default().connect_accent_color_notify(|_| {
+        if ACCENT.with(Cell::get) == Accent::System {
+            reload();
+        }
+    });
 }
 
 thread_local! {
     /// The stylesheet as installed, and the size of its text in percent.
     static PROVIDER: (gtk::CssProvider, Cell<u32>) =
         (gtk::CssProvider::new(), Cell::new(crate::settings::TEXT_SIZE));
+    /// The accent color of the stylesheet.
+    static ACCENT: Cell<Accent> = const { Cell::new(Accent::Lotse) };
 }
 
 /// Loads the stylesheet again with the text at this size, in percent of
 /// the sizes in the file (decision 382).
 pub fn set_text_size(percent: u32) {
-    PROVIDER.with(|(provider, size)| {
-        if size.replace(percent) != percent {
-            provider.load_from_string(&stylesheet(monospace_family(), percent));
-        }
-    });
+    let changed = PROVIDER.with(|(_, size)| size.replace(percent) != percent);
+    if changed {
+        reload();
+    }
+}
+
+/// Lotse's accent color, that of the desktop, or one of GNOME's.
+pub fn set_accent(accent: Accent) {
+    if ACCENT.with(|chosen| chosen.replace(accent)) != accent {
+        reload();
+    }
+}
+
+fn reload() {
+    PROVIDER.with(|(provider, size)| provider.load_from_string(&full_stylesheet(size.get())));
+}
+
+/// The stylesheet at this size of text, with the accent color chosen.
+fn full_stylesheet(percent: u32) -> String {
+    let mut css = stylesheet(monospace_family(), percent);
+    let color = match ACCENT.with(Cell::get) {
+        Accent::Lotse => None,
+        Accent::System => Some(adw::StyleManager::default().accent_color_rgba()),
+        named => adw_accent(named).map(adw::AccentColor::to_rgba),
+    };
+    if let Some(color) = color {
+        css.push_str(&accent_rule(&color));
+    }
+    css
+}
+
+fn adw_accent(accent: Accent) -> Option<adw::AccentColor> {
+    Some(match accent {
+        Accent::Lotse | Accent::System => return None,
+        Accent::Blue => adw::AccentColor::Blue,
+        Accent::Teal => adw::AccentColor::Teal,
+        Accent::Green => adw::AccentColor::Green,
+        Accent::Yellow => adw::AccentColor::Yellow,
+        Accent::Orange => adw::AccentColor::Orange,
+        Accent::Red => adw::AccentColor::Red,
+        Accent::Pink => adw::AccentColor::Pink,
+        Accent::Purple => adw::AccentColor::Purple,
+        Accent::Slate => adw::AccentColor::Slate,
+    })
+}
+
+/// The accent color of the window in both schemes, as libadwaita draws its
+/// own: white text on it.
+fn accent_rule(color: &gdk::RGBA) -> String {
+    format!(
+        "\nwindow.lotse, window.lotse.light {{ --accent: {}; --accent-text: #ffffff; }}\n",
+        hex(color)
+    )
+}
+
+/// "#rrggbb", without the transparency.
+pub fn hex(color: &gdk::RGBA) -> String {
+    let byte = |part: f32| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        byte(color.red()),
+        byte(color.green()),
+        byte(color.blue())
+    )
 }
 
 /// The font with fixed width for fields and terminals. Elsewhere the generic
@@ -336,6 +403,21 @@ mod tests {
         assert_eq!(windows_monospace(&both), "Cascadia Mono");
         assert_eq!(windows_monospace(&names(&["Consolas"])), "Consolas");
         assert_eq!(windows_monospace(&[]), "Consolas");
+    }
+
+    #[test]
+    fn the_accent_is_written_over_both_schemes() {
+        let color = gdk::RGBA::new(0.2, 0.5176, 0.894, 1.0);
+        assert_eq!(hex(&color), "#3384e4");
+        assert_eq!(
+            accent_rule(&color),
+            "\nwindow.lotse, window.lotse.light { --accent: #3384e4; --accent-text: #ffffff; }\n"
+        );
+        // Both schemes set the variables that the rule replaces.
+        assert_eq!(CSS.matches("--accent: #").count(), 2);
+        assert_eq!(CSS.matches("--accent-text: #").count(), 2);
+        let named = Accent::ALL.iter().filter_map(|a| adw_accent(*a)).count();
+        assert_eq!(named, Accent::ALL.len() - 2);
     }
 
     #[test]

@@ -89,6 +89,60 @@ impl Toolbar {
     }
 }
 
+/// The color of selections, switches and suggested buttons: Lotse's own, that
+/// of the desktop, or one of the nine of GNOME.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Accent {
+    #[default]
+    Lotse,
+    System,
+    Blue,
+    Teal,
+    Green,
+    Yellow,
+    Orange,
+    Red,
+    Pink,
+    Purple,
+    Slate,
+}
+
+impl Accent {
+    pub const ALL: [Self; 11] = [
+        Self::Lotse,
+        Self::System,
+        Self::Blue,
+        Self::Teal,
+        Self::Green,
+        Self::Yellow,
+        Self::Orange,
+        Self::Red,
+        Self::Pink,
+        Self::Purple,
+        Self::Slate,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lotse => "lotse",
+            Self::System => "system",
+            Self::Blue => "blue",
+            Self::Teal => "teal",
+            Self::Green => "green",
+            Self::Yellow => "yellow",
+            Self::Orange => "orange",
+            Self::Red => "red",
+            Self::Pink => "pink",
+            Self::Purple => "purple",
+            Self::Slate => "slate",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.name() == name)
+    }
+}
+
 /// The colors of the terminals: a scheme of Lotse, or one of the user's own
 /// in ~/.config/lotse/themes/ (see `crate::themes`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -173,6 +227,9 @@ pub fn valid_font(font: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub scheme: Scheme,
+    pub accent: Accent,
+    /// After an update, a note of what is new.
+    pub whats_new: bool,
     pub show_ssh_hosts: bool,
     pub window_buttons: WindowButtons,
     pub terminal_colors: TerminalColors,
@@ -214,6 +271,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             scheme: Scheme::default(),
+            accent: Accent::default(),
+            whats_new: true,
             show_ssh_hosts: false,
             window_buttons: WindowButtons::default(),
             terminal_colors: TerminalColors::default(),
@@ -255,6 +314,8 @@ const SSH_CONFIG_INCLUDE: &str = "ssh_config_include";
 const SHOW_RAIL: &str = "show-rail";
 const SHOW_QUICK_CONNECT: &str = "show-quick-connect";
 const CLOSE_ENDED_TABS: &str = "close-ended-tabs";
+const ACCENT: &str = "accent-color";
+const WHATS_NEW: &str = "whats-new";
 /// A table: [shortcuts].
 const SHORTCUTS: &str = "shortcuts";
 
@@ -276,6 +337,15 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .and_then(|v| v.as_str())
             .and_then(Scheme::from_name)
             .unwrap_or_default(),
+        accent: table
+            .get(ACCENT)
+            .and_then(|v| v.as_str())
+            .and_then(Accent::from_name)
+            .unwrap_or_default(),
+        whats_new: table
+            .get(WHATS_NEW)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
         show_ssh_hosts: table
             .get("show-ssh-hosts")
             .and_then(|v| v.as_bool())
@@ -379,6 +449,19 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
                 &gettext("\"color-scheme\" must be \"dark\", \"system\" or \"light\""),
             );
         }
+    }
+    if let Some(value) = table.get(ACCENT) {
+        if value.as_str().and_then(Accent::from_name).is_none() {
+            let names: Vec<String> = Accent::ALL
+                .iter()
+                .map(|accent| format!("\"{}\"", accent.name()))
+                .collect();
+            let text = gettext("\"accent-color\" must be one of {names}");
+            note(ACCENT, &text.replace("{names}", &names.join(", ")));
+        }
+    }
+    if table.get(WHATS_NEW).is_some_and(|v| !v.is_bool()) {
+        note(WHATS_NEW, &gettext("\"whats-new\" must be true or false"));
     }
     if table.get("show-ssh-hosts").is_some_and(|v| !v.is_bool()) {
         let text = gettext("\"show-ssh-hosts\" must be true or false");
@@ -566,6 +649,14 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         if close || table.contains_key(CLOSE_ENDED_TABS) {
             document::set(table, CLOSE_ENDED_TABS, close);
         }
+        let accent = settings.accent;
+        if accent != Accent::default() || table.contains_key(ACCENT) {
+            document::set(table, ACCENT, accent.name());
+        }
+        let news = settings.whats_new;
+        if !news || table.contains_key(WHATS_NEW) {
+            document::set(table, WHATS_NEW, news);
+        }
         Ok(())
     };
     document::update(&file(config_dir), false, HEADER, edit)
@@ -643,6 +734,44 @@ mod tests {
         let problems = problems(&dir);
         assert!(
             problems.len() == 1 && problems[0].contains("server-load"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn accent_and_news_are_kept() {
+        let dir = crate::testdir::TestDir::new("set-accent");
+        let loaded = load(&dir).expect("load");
+        assert_eq!((loaded.accent, loaded.whats_new), (Accent::Lotse, true));
+        save(&dir, &Settings::default()).expect("save");
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(
+            !text().contains("accent") && !text().contains("whats-new"),
+            "{}",
+            text()
+        );
+        let changed = Settings {
+            accent: Accent::Purple,
+            whats_new: false,
+            ..Settings::default()
+        };
+        save(&dir, &changed).expect("save");
+        assert!(
+            text().contains("accent-color = \"purple\"\nwhats-new = false\n"),
+            "{}",
+            text()
+        );
+        assert_eq!(load(&dir), Ok(changed));
+        assert!(
+            Accent::ALL
+                .iter()
+                .all(|a| Accent::from_name(a.name()) == Some(*a))
+        );
+        fs::write(file(&dir), "accent-color = \"mauve\"\nwhats-new = 0\n").expect("write");
+        assert_eq!(load(&dir), Ok(Settings::default()));
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 2 && problems[0].contains(":1: ") && problems[1].contains(":2: "),
             "{problems:?}"
         );
     }

@@ -1463,6 +1463,7 @@ impl MainWindow {
 
     fn apply_settings(&self, settings: &Settings) {
         theme::apply_scheme(settings.scheme);
+        theme::set_accent(settings.accent);
         self.toolbar.set_size(settings.toolbar);
         self.window
             .change_action_state("toolbar", &settings.toolbar.name().to_variant());
@@ -3667,8 +3668,11 @@ impl MainWindow {
             let due = gio::spawn_blocking(move || {
                 let last = lotse_core::news::read(&state);
                 let used = lotse_core::news::used_before(&config, &state);
+                // Switched off in the settings: noted, but not shown.
+                let wanted = settings::load(&config).map_or(true, |s| s.whats_new);
                 let due =
                     lotse_core::news::due(crate::news::VERSIONS, last.as_deref(), used, current);
+                let due = if wanted { due } else { Vec::new() };
                 if last.as_deref() != Some(current) {
                     // Not written: the note comes again at the next start.
                     let _ = lotse_core::news::write(&state, current);
