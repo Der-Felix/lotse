@@ -1,8 +1,8 @@
 # German translations for Lotse.
-# Copyright (C) 2026 Felix
+# Copyright (C) 2026 Felix Möschen
 # This file is distributed under the same license as Lotse.
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Felix, 2026.
+# Felix Möschen, 2026.
 #
 msgid ""
 msgstr ""
@@ -10,7 +10,7 @@ msgstr ""
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
 "POT-Creation-Date: 2026-12-15 16:40+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
-"Last-Translator: Felix\n"
+"Last-Translator: Felix Möschen\n"
 "Language-Team: German\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"

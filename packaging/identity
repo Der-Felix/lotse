@@ -9,5 +9,5 @@
 # of bugs to the maintainer (until 2026-12-16 the noreply address of GitHub,
 # which receives none). scripts/check-public.sh -r refuses the placeholder
 # NOREPLY-ID of the first releases.
-PUBLIC_NAME="Felix"
+PUBLIC_NAME="Felix Möschen"
 PUBLIC_EMAIL="felix.moeschen@cubik-systems.de"

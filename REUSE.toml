@@ -13,7 +13,7 @@ SPDX-PackageDownloadLocation = "https://github.com/Der-Felix/lotse"
 [[annotations]]
 path = ["data/icons/**/*.svg", "docs/design/icons-sheet.png"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Pictures of Lotse, taken by scripts/screenshots.sh with example data only.
@@ -24,7 +24,7 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 [[annotations]]
 path = ["docs/design/before/*.png", "docs/design/after/*.png", "docs/site/pictures/*.png"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Test data written by hand for the tests of Lotse, in the formats of
@@ -39,7 +39,7 @@ path = [
     "tests/fixtures/merge/**",
 ]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Test data in the format of another program: files that MobaXterm wrote
@@ -50,7 +50,7 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 [[annotations]]
 path = ["tests/fixtures/mobaxterm/sample.mxtsessions", "tests/fixtures/mobaxterm/sample.html"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "CC0-1.0"
 
 # Written by cargo: the versions and checksums of the crates, no text of
@@ -58,7 +58,7 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = "Cargo.lock"
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "CC0-1.0"
 
 # The public key of the APT repository as gpg exports it (until then a
@@ -66,7 +66,7 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = "packaging/lotse-archive-keyring.asc"
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "CC0-1.0"
 
 # The code map of the website, written by graphify for scripts/code-map.sh
@@ -74,7 +74,7 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = ["docs/graph/GRAPH_REPORT.md", "docs/graph/graph.html"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # vis-network 9.1.6, which graph.html loads: the file
@@ -93,5 +93,5 @@ SPDX-License-Identifier = "Apache-2.0 OR MIT"
 [[annotations]]
 path = ["debian/changelog", "debian/copyright", "debian/source/format"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Felix"
+SPDX-FileCopyrightText = "2026 Felix Möschen"
 SPDX-License-Identifier = "GPL-3.0-or-later"

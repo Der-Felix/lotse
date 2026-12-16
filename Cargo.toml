@@ -10,7 +10,7 @@ version = "1.9.0"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
-authors = ["Felix <felix.moeschen@cubik-systems.de>"]
+authors = ["Felix Möschen <felix.moeschen@cubik-systems.de>"]
 repository = "https://github.com/Der-Felix/lotse"
 homepage = "https://github.com/Der-Felix/lotse"
 

@@ -9,7 +9,7 @@ lotse (1.9.0-1) trixie; urgency=medium
     - Keyboard shortcuts can be changed in the settings.
   * debian/copyright: name the sources of the terminal colors.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Tue, 15 Dec 2026 16:39:59 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Tue, 15 Dec 2026 16:39:59 +0100
 
 lotse (1.8.1-1) trixie; urgency=medium
 
@@ -18,7 +18,7 @@ lotse (1.8.1-1) trixie; urgency=medium
       its panes leave the strip, each pane can go back to its own tab or
       close, and the tab closes with all its panes.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Mon, 14 Dec 2026 16:34:42 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Mon, 14 Dec 2026 16:34:42 +0100
 
 lotse (1.8.0-1) trixie; urgency=medium
 
@@ -39,7 +39,7 @@ lotse (1.8.0-1) trixie; urgency=medium
     - The installed documentation opens under GNOME, past the desktop
       portal; the session tree no longer flashes at the top after saving.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Mon, 14 Dec 2026 14:53:44 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Mon, 14 Dec 2026 14:53:44 +0100
 
 lotse (1.7.0-1) trixie; urgency=medium
 
@@ -58,7 +58,7 @@ lotse (1.7.0-1) trixie; urgency=medium
       help at the top right.
     - Windows: Cascadia Mono or Consolas instead of Courier New.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Thu, 10 Dec 2026 11:34:45 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Thu, 10 Dec 2026 11:34:45 +0100
 
 lotse (1.6.0-1) trixie; urgency=medium
 
@@ -72,7 +72,7 @@ lotse (1.6.0-1) trixie; urgency=medium
     - The CI on GitHub installs every package that the tests need; the
       check of the local port of a tunnel waits a little longer.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Thu, 10 Dec 2026 02:16:41 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Thu, 10 Dec 2026 02:16:41 +0100
 
 lotse (1.5.2-1) trixie; urgency=medium
 
@@ -96,7 +96,7 @@ lotse (1.5.2-1) trixie; urgency=medium
     - Windows: one icon in the title bar; the import dialog has room at
       the top and the end (GitHub issues 26, 27).
 
- -- Felix <felix.moeschen@cubik-systems.de>  Wed, 09 Dec 2026 20:00:00 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Wed, 09 Dec 2026 20:00:00 +0100
 
 lotse (1.5.0-1) trixie; urgency=medium
 
@@ -112,7 +112,7 @@ lotse (1.5.0-1) trixie; urgency=medium
       configuration" lists no host that "User sessions" holds; the reports
       of an import can be copied; the middle mouse button closes a tab.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Tue, 08 Dec 2026 15:00:00 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Tue, 08 Dec 2026 15:00:00 +0100
 
 lotse (1.4.2-1) trixie; urgency=medium
 
@@ -125,7 +125,7 @@ lotse (1.4.2-1) trixie; urgency=medium
     - The names of one Host line of the SSH configuration are one entry in
       the session tree, with the further names beside the first.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Mon, 07 Dec 2026 23:30:00 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Mon, 07 Dec 2026 23:30:00 +0100
 
 lotse (1.4.1-1) trixie; urgency=medium
 
@@ -139,7 +139,7 @@ lotse (1.4.1-1) trixie; urgency=medium
     - A failed login to an SSH gateway names the reason again when it took
       long enough for its terminal to be shown.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Mon, 07 Dec 2026 14:20:00 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Mon, 07 Dec 2026 14:20:00 +0100
 
 lotse (1.4.0-1) trixie; urgency=medium
 
@@ -165,7 +165,7 @@ lotse (1.4.0-1) trixie; urgency=medium
     the APT repository are CC0-1.0.
   * Build-Depends: python3:any, python3-markdown (the documentation pages).
 
- -- Felix <felix.moeschen@cubik-systems.de>  Fri, 04 Dec 2026 14:10:00 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Fri, 04 Dec 2026 14:10:00 +0100
 
 lotse (1.3.0-1) trixie; urgency=medium
 
@@ -182,7 +182,7 @@ lotse (1.3.0-1) trixie; urgency=medium
     - Simple hosts of ~/.ssh/config go into the export.
     - A shared connection over jump hosts no longer ends with its first tab.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Thu, 03 Dec 2026 18:13:42 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Thu, 03 Dec 2026 18:13:42 +0100
 
 lotse (1.2.1-1) trixie; urgency=medium
 
@@ -197,7 +197,7 @@ lotse (1.2.1-1) trixie; urgency=medium
       symbol and tooltip.
     - Sizes shown as "2.2 K", "35 M".
 
- -- Felix <felix.moeschen@cubik-systems.de>  Thu, 03 Dec 2026 09:15:42 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Thu, 03 Dec 2026 09:15:42 +0100
 
 lotse (1.2.0-1) trixie; urgency=medium
 
@@ -219,7 +219,7 @@ lotse (1.2.0-1) trixie; urgency=medium
       default, the load of the server over the shared connection.
     - The session dialog in two columns at a fixed size.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Wed, 02 Dec 2026 23:50:04 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Wed, 02 Dec 2026 23:50:04 +0100
 
 lotse (1.1.0-1) trixie; urgency=medium
 
@@ -239,7 +239,7 @@ lotse (1.1.0-1) trixie; urgency=medium
   * Build-Depends: add libgio-2.0-dev-bin (glib-compile-resources).
   * Depends: add librsvg2-common for the SVG symbols.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Wed, 02 Dec 2026 11:27:56 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Wed, 02 Dec 2026 11:27:56 +0100
 
 lotse (1.0.0-1) trixie; urgency=medium
 
@@ -259,10 +259,10 @@ lotse (1.0.0-1) trixie; urgency=medium
     - VNC tabs through libvncclient.
   * Build-Depends: add libvncserver-dev.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Wed, 02 Dec 2026 05:02:31 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Wed, 02 Dec 2026 05:02:31 +0100
 
 lotse (0.1.0-1) trixie; urgency=medium
 
   * Initial packaging, built with vendored crates.
 
- -- Felix <felix.moeschen@cubik-systems.de>  Mon, 30 Nov 2026 06:40:31 +0100
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Mon, 30 Nov 2026 06:40:31 +0100

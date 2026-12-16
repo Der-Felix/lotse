@@ -6166,4 +6166,10 @@ of one number.
     debian/changelog, Cargo.toml and the metainfo; the branch debian/sid
     the same in its debian/. The commits of main from now on carry it as
     well (git config of the working trees); the earlier ones keep the
-    noreply address, their history stays. The name stays "Felix".
+    noreply address, their history stays.
+    - The name is the full one, "Felix Möschen", as in the personal key of the
+      maintainer (made the same day): debsign finds the key by the
+      trailer of debian/changelog. So are the holders of the copyright in
+      REUSE.toml, debian/copyright (and in what vendor-finish.py writes)
+      and po/de.po. apply-identity.sh takes letters of any language and
+      refuses only what would break the files it writes.

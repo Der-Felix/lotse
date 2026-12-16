@@ -14,8 +14,11 @@ case $PUBLIC_EMAIL in
     *@*) ;;
     *) echo "apply-identity.sh: not an address: $PUBLIC_EMAIL" >&2; exit 1 ;;
 esac
+# Letters of any language, as in the key of the maintainer; only what would
+# break the files or the sed below is refused.
 case $PUBLIC_NAME in
-    *[!A-Za-z0-9\ .-]*|"") echo "apply-identity.sh: unusual name: $PUBLIC_NAME" >&2; exit 1 ;;
+    "" | *'"'* | *'\'* | *'|'* | *'&'* | *'<'* | *'>'*)
+        echo "apply-identity.sh: unusual name: $PUBLIC_NAME" >&2; exit 1 ;;
 esac
 who="$PUBLIC_NAME <$PUBLIC_EMAIL>"
 sed -i "s|^Maintainer: .*|Maintainer: $who|" debian/control

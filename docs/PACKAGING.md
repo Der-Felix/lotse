@@ -258,7 +258,7 @@ the core builds and passes its tests on macOS. The Windows job is marked
 
 1. `Maintainer:` in `debian/control` and `debian/changelog`, the authors in
    `Cargo.toml` and the update contact in the metainfo carry the public name
-   "Felix" and an address that receives mail (DECISIONS 413; until
+   "Felix Möschen" and an address that receives mail (DECISIONS 413; until
    2026-12-16 the GitHub noreply address, which receives none). The address
    is set in one place, `packaging/identity`, and written into those files
    by `scripts/apply-identity.sh`; `scripts/check-public.sh -r` refuses the
