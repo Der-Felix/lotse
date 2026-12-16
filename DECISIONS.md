@@ -6104,3 +6104,55 @@ of one number.
     Saving keeps the comments of the table and any value that is not text
     (it is reported as before). Help, Keyboard Shortcuts leads to the page;
     its button for settings.toml stays, and the page has it as well.
+
+## Toward Debian unstable (2026-12-16)
+
+411. **Lotse goes to Debian unstable as a package of its own, built
+    against the crates of the archive.** Asked for on 2026-12-16 ("in the
+    Debian package repos"). The way: an ITP, a sponsor, the package in
+    unstable and from there in forky (Debian 14); trixie gets it at most
+    through backports.
+    - The packaging for unstable lives on the branch `debian/sid`, not on
+      main: main keeps building on trixie with Rust 1.85 and vendored
+      crates (DECISIONS of the .deb of the releases), unstable has
+      gtk4 0.11, libadwaita 0.9, vte4 0.10 and glib 0.22, which need
+      rustc 1.92.
+    - The difference is one quilt patch, `debian-crates.patch`: the
+      versions in Cargo.toml, the Windows dependencies left out, and the
+      sources of file descriptors and signals from the crate glib-unix
+      (glib 0.22 moved them there). Three lines of code.
+    - Version `1.9.0+ds-1`: Cargo.lock and docs/graph are excluded from
+      the source (Files-Excluded); the lock file is made at build time
+      from the registry of the archive, offline.
+    - No forced `-Crelocation-model=pie` as in the trixie rules: with
+      rustc 1.99 it breaks the proc macros; rustc builds PIE with full
+      RELRO by default.
+    - russh-sftp: Debian has 2.1.1, Lotse needs 4.0.0 (names that are not
+      UTF-8, posix-rename, the packet length, the handle). Prepared as a
+      team upload in debcargo-conf (src/russh-sftp, one patch that leaves
+      out examples, benchmark and wasm32); no other package in Debian
+      depends on russh-sftp.
+    - debhelper 14, Standards-Version 4.7.4, watch file version 5 with the
+      template GitHub, doc-base for the help pages, Built-Using and
+      Static-Built-Using from dh-cargo-built-using.
+
+412. **The UI tests run on a fresh Debian unstable as on trixie.** Found
+    with all 161 UI tests in a WSL distribution of unstable:
+    - The RDP test server reactivates the client only for a new size and
+      only after the last reactivation was confirmed; FreeRDP 3.34 refuses
+      a second one in between (3.15 let it pass).
+    - scripts/ui-test.sh names winpr3-utils, freerdp3-shadow-x11 and
+      x11-xserver-utils before the first test (without xsetroot the screen
+      of the shadow server stays black); contributing.md lists them.
+    - Each test starts with INT and QUIT at their defaults: sh ignores
+      them for a job in the background, and timeout of coreutils 9.12
+      passes that on. Lotse keeps such a signal ignored (nohup), so the
+      SIGINT test waited for nothing.
+    - The warning "gdk_frame_timings_submitted() called on submitted
+      frame" of GTK 4.24 on X11, when a popover opens the first time, no
+      longer fails a test; any other warning does.
+    - The hints of the clippy of Rust 1.99 are followed where they are
+      valid with 1.85 as well; left are the deprecations of VTE 0.78
+      (window title and directory as termprops) and of the ring provider
+      of rustls, which unstable warns about and trixie does not.
+

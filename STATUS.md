@@ -2,6 +2,18 @@
 
 # Status
 
+## After 1.9.0: toward Debian unstable
+
+DECISIONS 411 and 412. In a WSL distribution of Debian unstable (rustc
+1.99.1, GTK 4.24.1, libadwaita 1.10.0, VTE 0.84.3, FreeRDP 3.34.1): Lotse
+built against the crates of the archive with one patch, russh-sftp 4.0.0
+built locally as a Debian package from debcargo-conf; 92 and 270 unit
+tests, all 161 UI tests, the package 1.9.0+ds-1 from the branch
+debian/sid with lintian --pedantic left with initial-upload-closes-no-bugs
+(until the ITP) and maintainer-manual-page. Not done: the ITP, a sponsor,
+the merge request for russh-sftp; not tried in a GNOME or KDE session of
+unstable.
+
 ## After 1.9.0: pictures, README and manual page
 
 The pictures of docs/design/after taken anew under Xvfb
