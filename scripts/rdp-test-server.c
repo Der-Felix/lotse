@@ -398,12 +398,23 @@ static DWORD WINAPI serve(LPVOID arg)
 			REPORT("end %x %d", c->end_reason, freerdp_send_error_info(peer->context->rdp));
 			break;
 		}
-		if (c->new_width)
+		/* A new size reactivates the client. The same size needs none, and
+		   the next one waits until the client has confirmed the last:
+		   FreeRDP 3.34 refuses a Confirm Active that comes while the
+		   connection is active again. */
+		if (c->new_width && c->active)
 		{
-			freerdp_settings_set_uint32(s, FreeRDP_DesktopWidth, c->new_width);
-			freerdp_settings_set_uint32(s, FreeRDP_DesktopHeight, c->new_height);
+			const UINT32 width = c->new_width;
+			const UINT32 height = c->new_height;
 			c->new_width = 0;
-			peer->context->update->DesktopResize(peer->context);
+			if (width != freerdp_settings_get_uint32(s, FreeRDP_DesktopWidth) ||
+			    height != freerdp_settings_get_uint32(s, FreeRDP_DesktopHeight))
+			{
+				freerdp_settings_set_uint32(s, FreeRDP_DesktopWidth, width);
+				freerdp_settings_set_uint32(s, FreeRDP_DesktopHeight, height);
+				c->active = false;
+				peer->context->update->DesktopResize(peer->context);
+			}
 		}
 	}
 	REPORT("disconnected");
