@@ -414,11 +414,15 @@ for name in $tests; do
     else
         display="env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET GDK_BACKEND=x11 GSETTINGS_BACKEND=memory xvfb-run -a"
     fi
+    # The test starts in the background, where sh ignores INT and QUIT, and
+    # timeout of coreutils 9.12 (Debian unstable) passes that on. Lotse keeps
+    # a signal ignored that it was started with, as nohup asks, so the tests
+    # of SIGINT would wait for nothing: the test gets them as by default.
     env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME LOTSE_TEST_WORKER="$PWD/target/debug/lotse" LC_ALL="$lang" LANGUAGE= LOTSE_LOCALEDIR="$work/locale" PATH="$work/bin:$PATH" LOTSE_TEST_SSH_LOG="$work/ssh.log" SHELL=$login_shell \
         HOME="$work/home" XDG_RUNTIME_DIR="$work/run" TMPDIR="$tmp" \
         GTK_A11Y=none ADW_DISABLE_PORTAL=1 \
         GDK_DEBUG=no-portals timeout -k 10 60 $limit $display dbus-run-session -- \
-        env LOTSE_TEST_KEYRING="$work" sh -c "$keyring"'; exec "$0" "$@"' \
+        env --default-signal=INT,QUIT LOTSE_TEST_KEYRING="$work" sh -c "$keyring"'; exec "$0" "$@"' \
         "$bin" --ignored --exact "$name" --nocapture >"$work/out" 2>&1 &
     running=$!
     wait "$running" || rc=$?
