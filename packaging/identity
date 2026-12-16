@@ -5,9 +5,9 @@
 # them into debian/control (Maintainer), debian/changelog (every trailer),
 # Cargo.toml (authors) and the AppStream metainfo (update_contact).
 #
-# PUBLIC_EMAIL is the noreply address that GitHub gives the account
-# (Settings, Emails): ID+Der-Felix@users.noreply.github.com. Until it is set,
-# the placeholder NOREPLY-ID stands in its place, and scripts/check-public.sh
-# -r refuses it.
+# PUBLIC_EMAIL is an address that receives mail: Debian sends the reports
+# of bugs to the maintainer (until 2026-12-16 the noreply address of GitHub,
+# which receives none). scripts/check-public.sh -r refuses the placeholder
+# NOREPLY-ID of the first releases.
 PUBLIC_NAME="Felix"
-PUBLIC_EMAIL="212129953+Der-Felix@users.noreply.github.com"
+PUBLIC_EMAIL="felix.moeschen@cubik-systems.de"

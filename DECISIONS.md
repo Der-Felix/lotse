@@ -6156,3 +6156,14 @@ of one number.
       (window title and directory as termprops) and of the ring provider
       of rustls, which unstable warns about and trixie does not.
 
+413. **The maintainer has an address that receives mail.** The noreply
+    address of GitHub (DECISIONS of step 46) receives nothing, but Debian
+    sends the reports of bugs, the ITP and the mails of the archive to the
+    address in `Maintainer:`, and mentors.debian.net and salsa want one.
+    Given by the maintainer on 2026-12-16, verified at GitHub as well:
+    `PUBLIC_EMAIL` in `packaging/identity`, written by
+    `scripts/apply-identity.sh` into debian/control, every trailer of
+    debian/changelog, Cargo.toml and the metainfo; the branch debian/sid
+    the same in its debian/. The commits of main from now on carry it as
+    well (git config of the working trees); the earlier ones keep the
+    noreply address, their history stays. The name stays "Felix".

@@ -68,6 +68,12 @@ Nothing reaches GitHub before step 9. First, in that shell:
    the address is set, `scripts/check-public.sh -r` refuses the
    placeholder, and with it every signed run.
 
+   Since 2026-12-16 the address is one that receives mail (DECISIONS 413):
+   Debian sends the reports of bugs to the maintainer. A later change goes
+   the same way without the rebase: `PUBLIC_EMAIL` in `packaging/identity`,
+   `git config user.email`, `scripts/apply-identity.sh`, one commit; the
+   commits before it keep their address.
+
 2. **The signing key.** No script makes it (see "The signing key" below
    for what it is). Make it on a machine you trust that keeps the primary
    key offline, not in the working tree:

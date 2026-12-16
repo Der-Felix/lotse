@@ -258,11 +258,11 @@ the core builds and passes its tests on macOS. The Windows job is marked
 
 1. `Maintainer:` in `debian/control` and `debian/changelog`, the authors in
    `Cargo.toml` and the update contact in the metainfo carry the public name
-   "Felix" and the GitHub noreply address. The address is set in one place,
-   `packaging/identity`, and written into those files by
-   `scripts/apply-identity.sh`; until it is set there, it is the placeholder
-   `NOREPLY-ID+Der-Felix@users.noreply.github.com`, which
-   `scripts/check-public.sh -r` refuses.
+   "Felix" and an address that receives mail (DECISIONS 413; until
+   2026-12-16 the GitHub noreply address, which receives none). The address
+   is set in one place, `packaging/identity`, and written into those files
+   by `scripts/apply-identity.sh`; `scripts/check-public.sh -r` refuses the
+   placeholder `NOREPLY-ID` of the first releases.
 2. Homepage, source, bug tracker and VCS: https://github.com/Der-Felix/lotse.
    No screenshots in the metainfo yet.
 3. ITP: the first entry of `debian/changelog` (0.1.0-1) should close the ITP
