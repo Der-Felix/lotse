@@ -191,7 +191,7 @@ mod tests {
         s
     }
 
-    fn image(pixels: &[u8]) -> Image {
+    fn image(pixels: &[u8]) -> Image<'_> {
         Image {
             pixels,
             stride: W as usize * PIXEL,

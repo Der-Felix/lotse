@@ -1933,12 +1933,10 @@ fn bind_row(item: &gtk::ListItem, running: &HashSet<String>, tree: &Tree) {
     expander.set_hide_expander(heading);
     expander.set_indent_for_icon(!heading);
     expander.remove_css_class("tree-root");
-    for class in ["heading"] {
-        if heading {
-            expander.add_css_class(class);
-        } else {
-            expander.remove_css_class(class);
-        }
+    if heading {
+        expander.add_css_class("heading");
+    } else {
+        expander.remove_css_class("heading");
     }
     parts.symbol.set_visible(false);
     parts.symbol.set_tooltip_text(None);

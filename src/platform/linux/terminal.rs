@@ -691,7 +691,7 @@ pub mod tests {
             path: "/srv/a b".into(),
         });
         assert_eq!(*titles.borrow(), [Some("a title".to_owned())]);
-        assert_eq!(*directories.borrow(), [directory.clone()]);
+        assert_eq!(*directories.borrow(), std::slice::from_ref(&directory));
         assert_eq!(terminal.title().as_deref(), Some("a title"));
         assert_eq!(terminal.directory(), directory);
 

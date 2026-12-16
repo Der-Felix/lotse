@@ -1934,7 +1934,7 @@ mod tests {
 
     #[test]
     fn a_hidden_name_stays_within_255_bytes() {
-        let long = [b'/']
+        let long = b"/"
             .iter()
             .chain(&[b'x'; 255])
             .copied()
@@ -1954,7 +1954,7 @@ mod tests {
         );
         assert_ne!(part_name(b"a"), part_name(b"a"));
         // Shortened between characters, not inside one.
-        let wide = [b'/']
+        let wide = b"/"
             .iter()
             .chain("ä".repeat(130).as_bytes())
             .copied()

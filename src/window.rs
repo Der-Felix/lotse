@@ -10835,7 +10835,7 @@ mod tests {
                 until("local", || list.dot_of(local) == "tunnel-running").await;
                 assert_eq!(knock(3393).await, Some(true));
                 // On the connection of the tab, not on one of its own.
-                assert_eq!(control_sockets(false), [path.clone()]);
+                assert_eq!(control_sockets(false), std::slice::from_ref(&path));
                 assert_eq!(list.message_text(), None);
 
                 // A port that is taken on this computer: said with the program,
@@ -10925,7 +10925,7 @@ mod tests {
                 until("proxy stopped", || list.dot_of(proxy) == "tunnel-stopped").await;
                 assert_eq!(knock(3394).await, None);
                 assert_eq!(knock(3395).await, Some(true));
-                assert_eq!(control_sockets(false), [path.clone()]);
+                assert_eq!(control_sockets(false), std::slice::from_ref(&path));
                 list.press_toggle(proxy);
                 until("proxy again", || list.dot_of(proxy) == "tunnel-running").await;
                 assert_eq!(knock(3394).await, Some(false));
@@ -10940,7 +10940,7 @@ mod tests {
                 // connection, longer than it stays for tabs (ControlPersist).
                 close_tab(&window, &page);
                 glib::timeout_future(Duration::from_secs(12)).await;
-                assert_eq!(control_sockets(false), [path.clone()]);
+                assert_eq!(control_sockets(false), std::slice::from_ref(&path));
                 assert_eq!(knock(3394).await, Some(false));
                 assert_eq!(knock(3395).await, Some(true));
                 // With the last of them the connection goes.
