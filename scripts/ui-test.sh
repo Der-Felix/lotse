@@ -47,6 +47,12 @@ cd "$(dirname "$0")/.."
 [ -f /usr/share/icons/breeze/index.theme ] ||
     { echo "FAIL: breeze-icon-theme is missing (needed by the tests)"; exit 1; }
 command -v pgrep >/dev/null || { echo "FAIL: procps is missing (pgrep)"; exit 1; }
+# The RDP test servers: the password file, the shadow server, and the color
+# of its screen that the test of the image looks for.
+command -v winpr-hash3 >/dev/null || { echo "FAIL: winpr3-utils is missing"; exit 1; }
+command -v freerdp-shadow-cli3 >/dev/null ||
+    { echo "FAIL: freerdp3-shadow-x11 is missing"; exit 1; }
+command -v xsetroot >/dev/null || { echo "FAIL: x11-xserver-utils is missing"; exit 1; }
 cargo build
 cargo test -p lotse --no-run
 bin=$(cargo test -p lotse --no-run --message-format=json 2>/dev/null |
