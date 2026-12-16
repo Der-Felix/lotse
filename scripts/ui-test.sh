@@ -440,8 +440,12 @@ for name in $tests; do
         kill -s KILL "$pid" 2>/dev/null || true
     done
     running=
+    # A warning of GTK fails the test, but one: GTK 4.24 (Debian unstable)
+    # warns on X11 when a popover opens the first time, about its own frame
+    # timings, whatever the program does.
     if [ "$rc" -ne 0 ] || ! grep -q '1 passed' "$work/out" ||
-        grep -E '(CRITICAL|WARNING) \*\*' "$work/out"; then
+        grep -E '(CRITICAL|WARNING) \*\*' "$work/out" |
+        grep -v 'Gdk-WARNING \*\*: .* gdk_frame_timings_submitted() called on submitted frame\.$'; then
         echo "FAIL: $name (status $rc)"
         cat "$work/out"
         # What the test left: its folder, its HOME and its output.
