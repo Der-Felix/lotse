@@ -81,6 +81,9 @@ pub enum Request {
     /// The sessions and the folder they share, empty when they are in
     /// different folders.
     MoveHosts(Vec<Host>, String),
+    /// Sessions dragged onto a folder (GitHub issue 51), "A/B" or empty
+    /// for the top of the tree: moved there without a question.
+    DropHosts(Vec<Host>, String),
     DeleteHosts(Vec<Host>),
     /// The key Delete on several folders, or on folders and sessions
     /// (GitHub issue 18): the folders without those inside another of them,
@@ -400,6 +403,8 @@ impl SessionList {
                 ));
                 if let Some(child) = item.child() {
                     child.add_controller(click);
+                    child.add_controller(drag_source(&weak, item));
+                    child.add_controller(drop_target(&weak, item));
                 }
                 if let Some(inner) = weak.upgrade() {
                     let mut rows = inner.rows.borrow_mut();
@@ -931,6 +936,83 @@ impl Inner {
         } else {
             clicked_of(row)
         }
+    }
+
+    /// What a drag that starts on this row takes along (GitHub issue 51):
+    /// the sessions of the selection, where the row is one of them, else
+    /// the session of the row. Folders and headings take nothing.
+    fn dragged(&self, row: &gtk::TreeListRow) -> Vec<Host> {
+        let Some(Row::Node(Node::Host(host))) = row_of(row) else {
+            return Vec::new();
+        };
+        let selected = self
+            .list
+            .model()
+            .is_some_and(|model| model.is_selected(row.position()));
+        let hosts = if selected {
+            self.selected_hosts()
+        } else {
+            Vec::new()
+        };
+        if hosts.iter().any(|other| other.key() == host.key()) {
+            hosts
+        } else {
+            vec![host]
+        }
+    }
+
+    /// The folder that a drop on this row puts the sessions into: the
+    /// folder of the row, or the folder that the session of the row is in;
+    /// the top of the tree on its top node. Nothing outside the sessions of
+    /// the user (Favorites, the hosts of the SSH configuration).
+    fn drop_folder(&self, row: &gtk::TreeListRow) -> Option<Vec<String>> {
+        match row_of(row)? {
+            Row::Heading { node, .. } => node.then(Vec::new),
+            Row::Node(_) => self.in_user_sessions(row).then(|| names_to(row)),
+        }
+    }
+
+    /// Whether the row lies below the top node of the user's sessions.
+    fn in_user_sessions(&self, row: &gtk::TreeListRow) -> bool {
+        let mut top = row.clone();
+        while let Some(parent) = top.parent() {
+            top = parent;
+        }
+        let Some(model) = self.list.model() else {
+            return false;
+        };
+        let mut position = top.position();
+        loop {
+            let above = model.item(position).and_downcast::<gtk::TreeListRow>();
+            if let Some(Row::Heading { node, .. }) = above.as_ref().and_then(row_of) {
+                return node;
+            }
+            let Some(next) = position.checked_sub(1) else {
+                return false;
+            };
+            position = next;
+        }
+    }
+
+    /// Moves the sessions of a drag (by their keys) into `folder`; those
+    /// that are there already stay. Returns whether one is moved.
+    fn drop_hosts(&self, keys: &[String], folder: &[String]) -> bool {
+        let hosts: Vec<Host> = {
+            let tree = self.tree.borrow();
+            keys.iter()
+                .filter_map(|key| tree.host_by_key(key))
+                .filter(|host| {
+                    sessions::folder_of(&tree.folders, host).unwrap_or_default() != folder
+                })
+                .collect()
+        };
+        if hosts.is_empty() {
+            return false;
+        }
+        if let Some(handler) = &*self.on_request.borrow() {
+            handler(Request::DropHosts(hosts, folder.join("/")));
+        }
+        true
     }
 
     /// The selected folders in the order of the tree, without those that lie
@@ -1616,6 +1698,42 @@ impl SessionList {
         entries.iter().map(shown).collect()
     }
 
+    /// Drags the row `from` onto the row `onto` through their controllers,
+    /// as the pointer does: what the target says while it is above it, and
+    /// whether the drop was taken.
+    pub fn drag_onto(&self, from: &str, onto: &str) -> (gtk::gdk::DragAction, bool) {
+        let item = |text: &str| {
+            let found = self.texts().iter().position(|row| row == text);
+            let position = u32::try_from(found.expect("row")).expect("row number");
+            let rows = self.0.rows.borrow();
+            let item = rows.iter().filter_map(glib::WeakRef::upgrade);
+            let mut item = item.filter(|item| item.position() == position);
+            item.next()
+                .and_then(|item| item.child())
+                .expect("row shown")
+        };
+        fn controller<T: IsA<gtk::EventController> + IsA<glib::Object>>(widget: &gtk::Widget) -> T {
+            let all = widget.observe_controllers();
+            (0..all.n_items())
+                .find_map(|i| all.item(i).and_downcast::<T>())
+                .expect("controller")
+        }
+        let source = controller::<gtk::DragSource>(&item(from));
+        let content = source
+            .emit_by_name::<Option<gtk::gdk::ContentProvider>>("prepare", &[&0.0_f64, &0.0_f64]);
+        let target = controller::<gtk::DropTarget>(&item(onto));
+        let action = target.emit_by_name::<gtk::gdk::DragAction>("motion", &[&0.0_f64, &0.0_f64]);
+        let Some(content) = content else {
+            return (action, false);
+        };
+        let value = content
+            .value(glib::BoxedAnyObject::static_type())
+            .expect("value");
+        let boxed = glib::BoxedValue(value);
+        let dropped = target.emit_by_name::<bool>("drop", &[&boxed, &0.0_f64, &0.0_f64]);
+        (action, dropped)
+    }
+
     /// Opens the menu as the keyboard does, for the selected row. Returns
     /// whether it is shown, and closes it again.
     pub fn menu_by_key(&self, text: &str) -> bool {
@@ -1805,6 +1923,82 @@ fn clicked_of(row: &gtk::TreeListRow) -> Clicked {
         Some(Row::Node(Node::Folder { .. })) => Clicked::Folder(names_to(row)),
         _ => Clicked::Nothing,
     }
+}
+
+/// The sessions of a drag in the tree, by their keys. Only the tree takes
+/// this type: no terminal or file browser accepts it.
+struct Dragged(Vec<String>);
+
+/// Lets a row of a session be dragged onto a folder (GitHub issue 51).
+fn drag_source(weak: &std::rc::Weak<Inner>, item: &gtk::ListItem) -> gtk::DragSource {
+    let drag = gtk::DragSource::builder()
+        .actions(gtk::gdk::DragAction::MOVE)
+        .build();
+    let weak_item = item.downgrade();
+    let weak = weak.clone();
+    drag.connect_prepare(move |_, _, _| {
+        let inner = weak.upgrade()?;
+        let row = weak_item
+            .upgrade()?
+            .item()
+            .and_downcast::<gtk::TreeListRow>()?;
+        let keys: Vec<String> = inner.dragged(&row).iter().map(Host::key).collect();
+        if keys.is_empty() {
+            return None;
+        }
+        let value = glib::BoxedAnyObject::new(Dragged(keys)).to_value();
+        Some(gtk::gdk::ContentProvider::for_value(&value))
+    });
+    // The row itself under the pointer while it is dragged.
+    drag.connect_drag_begin(|drag, _| {
+        if let Some(widget) = drag.widget() {
+            let icon = gtk::WidgetPaintable::new(Some(&widget));
+            drag.set_icon(Some(&icon), 0, 0);
+        }
+    });
+    drag
+}
+
+/// Takes sessions dragged onto a row: into its folder (GitHub issue 51).
+fn drop_target(weak: &std::rc::Weak<Inner>, item: &gtk::ListItem) -> gtk::DropTarget {
+    let target = gtk::DropTarget::new(
+        glib::BoxedAnyObject::static_type(),
+        gtk::gdk::DragAction::MOVE,
+    );
+    let place = {
+        let weak = weak.clone();
+        let weak_item = item.downgrade();
+        move || -> Option<(Rc<Inner>, Vec<String>)> {
+            let inner = weak.upgrade()?;
+            let row = weak_item
+                .upgrade()?
+                .item()
+                .and_downcast::<gtk::TreeListRow>()?;
+            let folder = inner.drop_folder(&row)?;
+            Some((inner, folder))
+        }
+    };
+    let here = place.clone();
+    target.connect_motion(move |_, _, _| {
+        if here().is_some() {
+            gtk::gdk::DragAction::MOVE
+        } else {
+            gtk::gdk::DragAction::empty()
+        }
+    });
+    target.connect_drop(move |_, value, _, _| {
+        let Some((inner, folder)) = place() else {
+            return false;
+        };
+        let Ok(object) = value.get::<glib::BoxedAnyObject>() else {
+            return false;
+        };
+        let Ok(dragged) = object.try_borrow::<Dragged>() else {
+            return false;
+        };
+        inner.drop_hosts(&dragged.0, &folder)
+    });
+    target
 }
 
 /// Lotse's own symbol that a session or folder can have.

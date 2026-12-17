@@ -140,6 +140,8 @@ paned > separator { background: var(--border); min-width: 1px; border: none; box
 .heading image { -gtk-icon-size: 12px; }
 /* The session tree is compact; "User sessions" is its top node. */
 .session-list > row { min-height: 23px; }
+/* The row that sessions dragged onto it go to (GitHub issue 51). */
+.session-list treeexpander:drop(active) { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 4px; }
 .heading.tree-root { color: var(--text); font-size: 12.5px; letter-spacing: 0; padding-top: 4px; }
 .heading.tree-root image { -gtk-icon-size: 16px; }
 /* Names in the lists of import and export; .heading is that of the sidebar. */

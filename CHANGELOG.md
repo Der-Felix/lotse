@@ -16,6 +16,9 @@ published; none of them was uploaded.
   contain the text, the arrow at the end of the field or the down arrow
   shows all of them, and a picked folder offers the folders in it
   (GitHub issue 52). A new folder can still be typed.
+- Sessions are dragged onto a folder of the tree to move them there; with
+  several selected, all of them go (GitHub issue 51). A drop on a session
+  puts them into its folder, a drop on "User sessions" to the top.
 
 ## [1.9.0] - 2026-12-15
 

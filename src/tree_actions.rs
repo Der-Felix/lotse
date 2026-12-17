@@ -399,6 +399,22 @@ pub fn run(
             let dialog = ask(parent, &heading, &body, &yes, false, Some(&shared), answer);
             Some(with_folders(dialog, folders))
         }
+        Request::DropHosts(hosts, folder) => {
+            // A drag is its own answer; the tree shows where they went.
+            let targets: Vec<Target> = hosts.iter().map(target_of).collect();
+            change(
+                &hooks,
+                move |home, config| {
+                    // One after the other; a failure stops the rest.
+                    for target in &targets {
+                        manage::move_to(home, config, target, &folder)?;
+                    }
+                    Ok(())
+                },
+                |()| None,
+            );
+            None
+        }
         Request::DeleteHosts(hosts) => {
             let targets: Vec<Target> = hosts.iter().map(target_of).collect();
             let heading =

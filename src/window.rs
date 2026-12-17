@@ -13693,6 +13693,78 @@ mod tests {
         list.row_at_index(index).expect("row").activate();
     }
 
+    /// Sessions are dragged onto folders of the tree, one or all of a
+    /// selection; not onto Favorites (GitHub issue 51). HOME is a throwaway
+    /// copy.
+    #[test]
+    #[ignore = "needs a display"]
+    fn sessions_are_dragged_onto_folders() {
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let tree = || window.sessions.texts();
+        wait_until("tree", || tree().iter().any(|row| row == "web1"));
+        let has = |name: &str| tree().iter().any(|row| row == name);
+        let moving = gtk::gdk::DragAction::MOVE;
+        let none = gtk::gdk::DragAction::empty();
+        // One session onto a folder.
+        assert_eq!(
+            window.sessions.drag_onto("loose", "Databases 1"),
+            (moving, true)
+        );
+        wait_until("into Databases", || has("Databases 2"));
+        // From Favorites onto a folder in a folder: the session moves, its
+        // place in Favorites stays.
+        assert_eq!(
+            window.sessions.drag_onto("web1", "Floor 1 1"),
+            (moving, true)
+        );
+        wait_until("into Floor 1", || has("Floor 1 2") && has("Office 2"));
+        assert_eq!(tree()[1], "web1");
+        // Not onto Favorites, and nothing from a folder or a heading.
+        assert_eq!(window.sessions.drag_onto("db1", "rds1"), (none, false));
+        assert!(!window.sessions.drag_onto("Office 2", "Databases 2").1);
+        assert!(!window.sessions.drag_onto("[Favorites]", "Databases 2").1);
+        // Onto the folder that it is in: nothing to do.
+        assert_eq!(
+            window.sessions.drag_onto("db1", "Databases 2"),
+            (moving, false)
+        );
+        settle(200);
+        assert!(has("Databases 2"));
+        // A selection goes together, from the row of one of them.
+        window.sessions.select("db1");
+        window.sessions.select_also("loose");
+        assert_eq!(
+            window.sessions.drag_onto("loose", "Floor 1 2"),
+            (moving, true)
+        );
+        wait_until("both moved", || has("Floor 1 4") && has("Databases 0"));
+        // A row of the folder takes them into that folder too, and the top
+        // node to the top of the tree.
+        assert_eq!(
+            window.sessions.drag_onto("db1", "Databases 0"),
+            (moving, true)
+        );
+        wait_until("back", || has("Databases 1") && has("Floor 1 3"));
+        assert_eq!(
+            window.sessions.drag_onto("loose", "[User sessions]"),
+            (moving, true)
+        );
+        wait_until("to the top", || has("Floor 1 2"));
+        let rows = tree();
+        assert_eq!(rows.last().map(String::as_str), Some("loose"), "{rows:?}");
+        let profile = home.join(".config/lotse/rdp.d/loose.toml");
+        let text = std::fs::read_to_string(profile).expect("profile");
+        assert!(!text.contains("folder = \"Office"), "{text}");
+        window.window.close();
+        settle(200);
+    }
+
     /// The folders of the tree are offered where a folder is typed: in the
     /// dialog of a session and in the question of a move (GitHub issue 52).
     /// HOME is a throwaway copy.

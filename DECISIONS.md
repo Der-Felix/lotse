@@ -6197,3 +6197,27 @@ of one number.
     - Tests: `folders_are_offered_where_a_folder_is_typed` (both places,
       typing, all, picking, a new folder, the move), and
       `suggestions_contain_the_text_and_skip_what_is_typed_in_full`.
+
+415. **Sessions are dragged onto folders.** GitHub issue 51 asks to drag
+    sessions from one folder to another, with the selection of several.
+    - Each row of a session is a drag source (`drag_source` in
+      `src/sidebar.rs`): it takes the sessions of the selection when the
+      row is one of them, else its own session. Folders and headings are
+      not dragged: moving a folder is "Rename Folder…" as before.
+    - Each row is a drop target: a folder takes them into itself, a session
+      into the folder it is in, the top node "User sessions" to the top of
+      the tree. Favorites and the section of the SSH configuration take
+      none: a drop there would say nothing about a folder.
+    - The drop asks nothing and moves with `manage::move_to`, as "Move to
+      Folder…" does (a host of ~/.ssh/config only in sessions.toml);
+      sessions already in that folder stay untouched. It is undone by
+      dragging them back.
+    - What is dragged is the keys of the sessions in a `BoxedAnyObject`,
+      a type that only the tree takes: a terminal or a file browser does
+      not accept it, and nothing leaves the process.
+    - The row under the pointer is outlined in the accent color.
+    - Test: `sessions_are_dragged_onto_folders` runs the drag through the
+      controllers of the rows (one session, from Favorites, a selection,
+      onto a session, onto the top node; refused onto Favorites, nothing
+      from a folder or a heading). A drag with a real pointer could not be
+      tested under Xvfb.
