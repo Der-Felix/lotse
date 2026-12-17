@@ -19,6 +19,11 @@ published; none of them was uploaded.
 - Sessions are dragged onto a folder of the tree to move them there; with
   several selected, all of them go (GitHub issue 51). A drop on a session
   puts them into its folder, a drop on "User sessions" to the top.
+- Files copied in a file manager are pasted on an RDP server, for example in
+  its Explorer, folders with what is in them (GitHub issue 50). As with
+  text, the server gets them only when it pastes while its image has the
+  focus, and can read them only until something else is copied. Not yet in
+  Lotse for Windows.
 
 ## [1.9.0] - 2026-12-15
 

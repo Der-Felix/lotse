@@ -73,6 +73,10 @@ pub struct RdpTab {
     text_offered: Cell<bool>,
     /// The same for a local picture.
     image_offered: Cell<bool>,
+    /// The same for local files (GitHub issue 50).
+    files_offered: Cell<bool>,
+    /// The server got a list of local files, whose contents it can read.
+    files_given: Cell<bool>,
     /// What the worker said about how it decodes.
     hardware: Cell<bool>,
     /// The attempt in which a request of the server is being answered.
@@ -275,6 +279,8 @@ impl RdpTab {
             offered: Cell::new(None),
             text_offered: Cell::new(false),
             image_offered: Cell::new(false),
+            files_offered: Cell::new(false),
+            files_given: Cell::new(false),
             hardware: Cell::new(false),
             answering: Cell::new(None),
             #[cfg(test)]
@@ -314,6 +320,7 @@ impl RdpTab {
         let handler = this.view.clipboard().connect_changed(move |_| {
             if let Some(this) = weak.upgrade() {
                 this.changes.set(this.changes.get() + 1);
+                this.forget_files();
                 this.offer_clipboard();
             }
         });
@@ -766,18 +773,22 @@ impl RdpTab {
         self.offered.set(Some(self.changes.get()));
         let local = self.view.clipboard();
         let (text, image) = (clipboard::has_text(&local), clipboard::has_image(&local));
+        let files = clipboard::has_files(&local);
+        let before =
+            self.text_offered.get() || self.image_offered.get() || self.files_offered.get();
         // An empty offer takes the clipboard away from the server, so it is only
         // sent to take back an earlier one.
-        if text || image || self.text_offered.get() || self.image_offered.get() {
+        if text || image || files || before {
             self.text_offered.set(text);
             self.image_offered.set(image);
+            self.files_offered.set(files);
             #[cfg(test)]
             self.offers.set(self.offers.get() + 1);
             #[cfg(test)]
-            if !text && !image {
+            if !text && !image && !files {
                 self.empty_offers.set(self.empty_offers.get() + 1);
             }
-            self.send(&ToWorker::ClipboardKinds { text, image });
+            self.send(&ToWorker::ClipboardKinds { text, image, files });
         }
     }
 
@@ -793,6 +804,11 @@ impl RdpTab {
             Kind::Text => self.text_offered.get(),
             Kind::Image => self.image_offered.get(),
         };
+        self.may_pass(offered)
+    }
+
+    /// Whether the server may read what it was told of (`offered`).
+    fn may_pass(&self, offered: bool) -> bool {
         self.clip_mode() == ClipMode::Both
             && offered
             && self.offered.get() == Some(self.changes.get())
@@ -862,6 +878,59 @@ impl RdpTab {
         });
     }
 
+    /// The server pastes files (GitHub issue 50): it gets their list, as it
+    /// gets text, only if they were offered and only while its image is in
+    /// use. FreeRDP reads the files in the list when the server asks.
+    fn answer_files(self: &Rc<Self>) {
+        let attempt = self.attempt.get();
+        if self.answering.replace(Some(attempt)) == Some(attempt) {
+            return;
+        }
+        // A list read while something else was copied is not given.
+        let changes = self.changes.get();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let Some(this) = weak.upgrade() else { return };
+            let mut uris = None;
+            if this.may_pass(this.files_offered.get()) {
+                let clipboard = this.view.clipboard();
+                drop(this);
+                let read = clipboard::read_files(clipboard);
+                uris = glib::future_with_timeout(READ_TIMEOUT, read)
+                    .await
+                    .ok()
+                    .flatten();
+            } else {
+                drop(this);
+            }
+            let Some(this) = weak.upgrade() else { return };
+            if this.answering.get() == Some(attempt) {
+                this.answering.set(None);
+            }
+            if !this.current(attempt) {
+                return;
+            }
+            let Some(session) = this.session.borrow().clone() else {
+                return;
+            };
+            let allowed = this.may_pass(this.files_offered.get()) && this.changes.get() == changes;
+            let uris = uris.filter(|_| allowed).unwrap_or_default();
+            this.files_given.set(!uris.is_empty());
+            session.send_files(&uris);
+        });
+    }
+
+    /// Something else is copied here: the server cannot read the files of
+    /// before any more, whether it is in use or not.
+    fn forget_files(&self) {
+        if !self.files_given.replace(false) {
+            return;
+        }
+        if let Some(session) = self.session.borrow().clone() {
+            session.send_files("");
+        }
+    }
+
     /// The server has copied something.
     fn on_remote_offer(self: &Rc<Self>, text: bool, image: bool) {
         if self.clip_mode() == ClipMode::Off {
@@ -870,6 +939,7 @@ impl RdpTab {
         // It owns its clipboard now, so ours is not offered there any more.
         self.text_offered.set(false);
         self.image_offered.set(false);
+        self.files_offered.set(false);
         self.remote_offer
             .set(Some(((text, image), self.changes.get())));
         self.take_remote_offer();
@@ -1541,6 +1611,8 @@ impl RdpTab {
                 // A new server knows of nothing yet.
                 self.text_offered.set(false);
                 self.image_offered.set(false);
+                self.files_offered.set(false);
+                self.files_given.set(false);
                 self.offered.set(None);
                 self.offer_clipboard();
                 self.status_changed();
@@ -1552,6 +1624,7 @@ impl RdpTab {
             Event::ClipboardImage(png) => self.pending_image.answer(png.clone()),
             Event::ClipboardRequest => self.answer_clipboard(Kind::Text),
             Event::ClipboardImageRequest => self.answer_clipboard(Kind::Image),
+            Event::ClipboardFilesRequest => self.answer_files(),
             Event::Decoding(hardware) => {
                 self.hardware.set(*hardware);
                 self.status_changed();
@@ -1593,6 +1666,8 @@ impl RdpTab {
         self.offered.set(None);
         self.text_offered.set(false);
         self.image_offered.set(false);
+        self.files_offered.set(false);
+        self.files_given.set(false);
         self.remote_offer.set(None);
         answer_later(&self.pending);
         answer_later(&self.pending_image);

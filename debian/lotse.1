@@ -88,6 +88,10 @@ or
 .BR off ).
 While the RDP image has the keyboard focus, the server can read the
 clipboard without anything being pasted.
+Files copied in a file manager can be pasted on the server with
+.BR both ;
+the server gets their list only when it pastes with the focus, and reads
+them only until something else is copied.
 Passwords are kept in the Secret Service (for example GNOME Keyring), never
 in a file.
 A server certificate is shown for confirmation when it is first seen and

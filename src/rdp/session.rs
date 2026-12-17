@@ -42,6 +42,8 @@ pub enum Event {
     ClipboardImage(Option<glib::Bytes>),
     ClipboardRequest,
     ClipboardImageRequest,
+    /// The server pastes local files (GitHub issue 50).
+    ClipboardFilesRequest,
     /// Whether the image is decoded with the graphics hardware.
     Decoding(bool),
     Certificate(Certificate),
@@ -387,10 +389,37 @@ impl Session {
         let waiting = |(bytes, _): &(Vec<u8>, _)| {
             matches!(
                 ToWorker::decode(bytes),
-                Some(ToWorker::ClipboardData { .. } | ToWorker::ClipboardImage { .. })
+                Some(
+                    ToWorker::ClipboardData { .. }
+                        | ToWorker::ClipboardImage { .. }
+                        | ToWorker::ClipboardFiles { .. }
+                )
             )
         };
         self.queue.borrow().iter().any(waiting)
+    }
+
+    /// Answers a paste of files by the server with their list, as a
+    /// text/uri-list; an empty one refuses (GitHub issue 50).
+    /// An empty one, also unasked, ends the reading of those given before.
+    pub fn send_files(&self, uris: &str) {
+        if uris.is_empty() {
+            self.send(&ToWorker::ClipboardFiles { size: 0 });
+            return;
+        }
+        if self.blob_waits() {
+            self.fail(Fault::Stuck);
+            return;
+        }
+        let blob = (!uris.is_empty() && uris.len() <= MAX_BLOB)
+            .then(|| Handle::write_blob(uris.as_bytes()).ok())
+            .flatten();
+        match (blob, u32::try_from(uris.len())) {
+            (Some(handle), Ok(size)) => {
+                self.send_with(&ToWorker::ClipboardFiles { size }, vec![handle]);
+            }
+            _ => self.send(&ToWorker::ClipboardFiles { size: 0 }),
+        }
     }
 
     /// Sends the local clipboard text, or an empty one if it is too long.
@@ -539,7 +568,7 @@ impl Session {
                 text: has_text,
                 image: false,
             }),
-            ToMain::ClipboardKinds { text, image } => {
+            ToMain::ClipboardKinds { text, image, .. } => {
                 self.emit(&Event::ClipboardOffer { text, image });
             }
             ToMain::ClipboardText { .. }
@@ -565,6 +594,7 @@ impl Session {
                 }
             }
             ToMain::ClipboardImageRequest => self.emit(&Event::ClipboardImageRequest),
+            ToMain::ClipboardFilesRequest => self.emit(&Event::ClipboardFilesRequest),
             ToMain::Decoding { hardware } => self.emit(&Event::Decoding(hardware)),
             ToMain::ClipboardReady => self.emit(&Event::ClipboardReady),
             ToMain::ClipboardRequest => self.emit(&Event::ClipboardRequest),

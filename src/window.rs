@@ -16635,17 +16635,113 @@ mod tests {
         tab.send_raw(&ToWorker::ClipboardKinds {
             text: false,
             image: true,
+            files: false,
         });
         tab.tap(server_paste);
         wait_until("second refusal", || logged_times("clip data 0") == 2);
         settle(300);
         assert_eq!(logged_times("clip formats 8"), 0);
         assert_eq!(logged_times("clip picture"), 0);
+        // Files neither: the worker does not even name them.
+        tab.send_raw(&ToWorker::ClipboardKinds {
+            text: false,
+            image: false,
+            files: true,
+        });
+        tab.tap(PASTE_FILES);
+        wait_until("no files", || logged("clip no files"));
 
         tab.tap(copy_picture);
         wait_until("remote offer", || tab.owns_remote());
         let (width, height, _) = paste_picture(&window).expect("picture");
         assert_eq!((width, height), (2, 2));
+        window.window.close();
+        settle(200);
+    }
+
+    /// F1 of the RDP test server: it pastes files. F12: it reads them again.
+    const PASTE_FILES: u32 = 67;
+    const READ_FILES_AGAIN: u32 = 96;
+
+    /// Local files pasted on the server (GitHub issue 50): offered when they
+    /// are copied, their list and contents only when the server pastes, and
+    /// not without the focus.
+    #[test]
+    #[ignore = "needs a display, the worker binary and the RDP test server"]
+    fn rdp_control_clipboard_files() {
+        let window = rdp_window();
+        let tab = log_in(&window, "once");
+        let label = || window.status_details.label();
+        wait_until("clipboard", || {
+            label().contains("Clipboard: text and pictures")
+        });
+        tab.grab_focus();
+        settle(200);
+        let base = glib::tmp_dir().join("paste");
+        std::fs::create_dir_all(base.join("docs")).expect("folders");
+        std::fs::write(base.join("notes.txt"), "first file").expect("file");
+        std::fs::write(base.join("docs/inner.txt"), "inner text").expect("file");
+        let files = |names: &[&str]| {
+            let files: Vec<gio::File> = names
+                .iter()
+                .map(|name| gio::File::for_path(base.join(name)))
+                .collect();
+            gtk::gdk::FileList::from_array(&files)
+        };
+        let clipboard = window.window.clipboard();
+        clipboard.set(&files(&["notes.txt", "docs"]));
+        let offered = || {
+            server_log()
+                .iter()
+                .filter(|l| l.starts_with("clip formats") && l.contains("FileGroupDescriptorW"))
+                .count()
+        };
+        wait_until("offer", || offered() == 1);
+        settle(200);
+        assert_eq!(logged_times("clip files"), 0);
+
+        tab.tap(PASTE_FILES);
+        wait_until("list", || logged("clip files 3"));
+        assert!(logged("clip file 0 file notes.txt"));
+        assert!(logged("clip file 1 folder docs"));
+        assert!(logged("clip file 2 file docs\\inner.txt"));
+        wait_until("contents", || logged("clip contents 99 refused"));
+        assert!(logged("clip contents 98 refused"));
+        assert!(logged("clip size 0 10"));
+        assert!(logged("clip contents 0 first file"));
+        assert!(logged("clip size 2 10"));
+        assert!(logged("clip contents 2 inner text"));
+        assert_eq!(logged_times("clip contents 1"), 0);
+        // As long as nothing else is copied, it reads them again.
+        tab.tap(READ_FILES_AGAIN);
+        wait_until("again", || logged_times("clip contents 99 refused") == 2);
+        assert_eq!(logged_times("clip contents 0 first file"), 2);
+
+        // Something else copied, even without the focus: the server cannot
+        // read them any more, nor get a list.
+        window.quick_entry.grab_focus();
+        settle(100);
+        clipboard.set(&files(&["notes.txt"]));
+        settle(300);
+        assert_eq!(offered(), 1);
+        tab.tap(READ_FILES_AGAIN);
+        wait_until("forgotten", || {
+            logged_times("clip contents 99 refused") == 3
+        });
+        assert!(logged("clip contents 0 refused"));
+        assert!(logged("clip contents 102 refused"));
+        assert_eq!(logged_times("clip contents 0 first file"), 2);
+        let refused = logged_times("clip data 0");
+        tab.tap(PASTE_FILES);
+        wait_until("refusal", || logged_times("clip data 0") > refused);
+        assert_eq!(logged_times("clip files"), 1);
+
+        // Back in use, the files of now are offered; text replaces them.
+        tab.grab_focus();
+        wait_until("second offer", || offered() == 2);
+        clipboard.set_text("words");
+        wait_until("text offer", || logged("clip formats 13"));
+        assert_eq!(offered(), 2);
         window.window.close();
         settle(200);
     }

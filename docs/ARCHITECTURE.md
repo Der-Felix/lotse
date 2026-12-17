@@ -263,12 +263,14 @@ message, `MAX_SHORT` 511 bytes for names, passwords and certificate fields,
 `Buffers`, `Release`, `Resize`, `Key`, `MouseMove`, `MouseButton`, `Wheel`,
 `Locks`, `CertificateAnswer`, `Credentials`, `NoCredentials`,
 `ClipboardOffer`, `ClipboardKinds`, `ClipboardRequest`,
-`ClipboardImageRequest`, `ClipboardText`, `ClipboardData`, `ClipboardImage`.
+`ClipboardImageRequest`, `ClipboardText`, `ClipboardData`, `ClipboardImage`,
+`ClipboardFiles`.
 
 `ToMain` (worker to main process): `Status`, `Error`, `NeedBuffers`, `Frame`,
 `Dynamic`, `Decoding`, `Certificate`, `NeedCredentials`, `LogonFailed`,
 `ClipboardReady`, `ClipboardOffer`, `ClipboardKinds`, `ClipboardRequest`,
-`ClipboardImageRequest`, `ClipboardText`, `ClipboardData`, `ClipboardImage`.
+`ClipboardImageRequest`, `ClipboardFilesRequest`, `ClipboardText`,
+`ClipboardData`, `ClipboardImage`.
 
 The main process reads the channel at idle priority, 32 messages at a time, so
 that a flood cannot starve redraw (`src/rdp/session.rs`, `BATCH`; decision 61).
@@ -348,6 +350,16 @@ picture is announced (`ClipboardKinds`). Data moves when the other side pastes.
   thread. A local picture is converted to CF_DIB in the main process, with
   transparency over white, and sent in a memfd. Limits: 16384 pixels a side,
   64 MiB of pixels.
+- **Files, here to server only** (decision 416). The tab announces local files
+  (`ClipboardKinds`). When the server pastes them, the worker asks
+  (`ClipboardFilesRequest`); the tab, under the same rules as for text, reads
+  the file list of the clipboard and sends the file URIs of local paths as a
+  text/uri-list in a memfd (`ClipboardFiles`). The shim lets WinPR's clipboard
+  turn it into FileGroupDescriptorW and answers the server's file contents
+  requests from it, on FreeRDP's channel thread, until the local clipboard
+  changes: then the tab sends an empty `ClipboardFiles`, also without the
+  focus. Not FreeRDP's CliprdrFileContext, which mounts a FUSE file system
+  in every session when FreeRDP is built with FUSE, as in Debian.
 
 ## The C shim (`csrc/shim.c`, `csrc/shim.h`)
 
@@ -424,8 +436,10 @@ holds a password (decision 56).
 
 **The RDP server: hostile until authenticated, limited afterwards.** NLA only;
 certificate by trust on first use in Lotse's own store; no password reuse on
-redirection; clipboard only with the focus and by profile mode. CF_DIB data is
-parsed with every size checked.
+redirection; clipboard only with the focus and by profile mode; the contents
+of local files only for the list it got at a paste with the focus, and only
+until the local clipboard changes. CF_DIB data is parsed with every size
+checked.
 
 **Clipboard data.** See above. The user documentation
 (docs/site/session-types.md) warns that a server in use can read the local

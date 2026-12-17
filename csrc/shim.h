@@ -118,11 +118,13 @@ bool lotse_rdp_hardware(lotse_rdp* rdp);
 #define LOTSE_CLIP_DATA 16          /* an answer has arrived, see below */
 #define LOTSE_CLIP_REMOTE_IMAGE 32  /* the server offers a picture */
 #define LOTSE_CLIP_REQUEST_IMAGE 64 /* the server wants our picture */
+#define LOTSE_CLIP_REQUEST_FILES 128 /* the server pastes our files */
 #define LOTSE_CLIP_MAX (16u * 1024 * 1024)
 #define LOTSE_CLIP_IMAGE_MAX (64u * 1024 * 1024 + 4096)
 /* Kinds of content. */
 #define LOTSE_KIND_TEXT 1
 #define LOTSE_KIND_IMAGE 2
+#define LOTSE_KIND_FILES 4
 /* Returns and clears the events. */
 uint32_t lotse_rdp_clip_events(lotse_rdp* rdp);
 /* Tells the server what we have: LOTSE_KIND_* or'ed. */
@@ -131,6 +133,11 @@ void lotse_rdp_clip_offer(lotse_rdp* rdp, uint32_t kinds);
 bool lotse_rdp_clip_request(lotse_rdp* rdp, uint32_t kind);
 /* Answers a request of the server. NULL: there is nothing. */
 void lotse_rdp_clip_answer(lotse_rdp* rdp, const uint8_t* data, uint32_t size);
+/* Answers LOTSE_CLIP_REQUEST_FILES with the local files as text/uri-list
+ * (UTF-8, file URIs, one per line); NULL or size 0 refuses. The server then
+ * reads these files, and the files in these folders, until the next call:
+ * NULL without a request only ends that. */
+void lotse_rdp_clip_answer_files(lotse_rdp* rdp, const uint8_t* uris, uint32_t size);
 /* Takes the server's answer and says in `kind` what it was asked for: at most LOTSE_CLIP_MAX bytes of text or LOTSE_CLIP_IMAGE_MAX of a
  * picture. NULL if it has none or refused. Free with lotse_rdp_clip_free(). */
 uint8_t* lotse_rdp_clip_take(lotse_rdp* rdp, uint32_t* size, uint32_t* kind);

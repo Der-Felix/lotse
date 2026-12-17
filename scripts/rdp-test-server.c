@@ -3,9 +3,11 @@
  * clipboard, input reports and redirection. F9, F10, F7 and F8 make it copy a
  * text, a long text, something that is neither text nor a picture, and paste
  * text. F6 and F4 make it copy a picture and a picture with a header that lies,
- * F5 makes it paste a picture. F3 ends the session as a user's logoff does,
- * F2 as an idle timeout does. Windows+R, then "logoff" typed as Unicode and
- * Enter end it as a logoff too, as the Run box of Windows does; after F11
+ * F5 makes it paste a picture, F1 paste files: their list, the size of each
+ * file and its first 64 bytes, then 9 MiB at once and one past the list;
+ * F12 reads those files again. F3 ends the session as a user's logoff
+ * does, F2 as an idle timeout does. Windows+R, then "logoff" typed as
+ * Unicode and Enter end it as a logoff too, as the Run box of Windows does; after F11
  * they do nothing, as where Run is turned off. Listens on 127.0.0.1 only,
  * requires NLA.
  *
@@ -31,6 +33,7 @@
 #include <freerdp/redirection.h>
 #include <freerdp/server/cliprdr.h>
 #include <freerdp/server/disp.h>
+#include <freerdp/utils/cliprdr_utils.h>
 #include <winpr/ssl.h>
 #include <winpr/wtsapi.h>
 
@@ -47,6 +50,11 @@ typedef struct
 	DispServerContext* disp;
 	bool disp_open;
 	CliprdrServerContext* clip;
+	/* The client's id of FileGroupDescriptorW, 0 if it has none, and the
+	 * files that it pasted last. */
+	UINT32 file_format;
+	FILEDESCRIPTORW* files;
+	UINT32 file_count;
 	bool long_text;
 	bool bad_picture;
 	UINT32 asked;
@@ -83,10 +91,19 @@ static UINT on_layout(DispServerContext* disp, const DISPLAY_CONTROL_MONITOR_LAY
 
 static UINT clip_offered(CliprdrServerContext* clip, const CLIPRDR_FORMAT_LIST* list)
 {
+	client* c = clip->custom;
 	REPORT("clip offer %u", list->numFormats);
 	printf("clip formats");
+	c->file_format = 0;
 	for (UINT32 i = 0; i < list->numFormats; i++)
+	{
+		const char* name = list->formats[i].formatName;
 		printf(" %u", list->formats[i].formatId);
+		if (name)
+			printf(" %s", name);
+		if (name && strcmp(name, "FileGroupDescriptorW") == 0)
+			c->file_format = list->formats[i].formatId;
+	}
 	REPORT("%s", "");
 	CLIPRDR_FORMAT_LIST_RESPONSE response = { 0 };
 	response.common.msgType = CB_FORMAT_LIST_RESPONSE;
@@ -101,11 +118,99 @@ static UINT clip_response(CliprdrServerContext* clip, const CLIPRDR_FORMAT_LIST_
 	return CHANNEL_RC_OK;
 }
 
+/* Asks for the size and the first bytes of each file, as Windows does when
+ * it pastes them. Stream ids: the index for contents, 100 more for sizes. */
+static void read_files(client* c, const FILEDESCRIPTORW* files, UINT32 count)
+{
+	for (UINT32 i = 0; i < count; i++)
+	{
+		if (files[i].dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			continue;
+		CLIPRDR_FILE_CONTENTS_REQUEST request = { 0 };
+		request.common.msgType = CB_FILECONTENTS_REQUEST;
+		request.listIndex = i;
+		request.streamId = 100 + i;
+		request.dwFlags = FILECONTENTS_SIZE;
+		request.cbRequested = 8;
+		c->clip->ServerFileContentsRequest(c->clip, &request);
+		request.streamId = i;
+		request.dwFlags = FILECONTENTS_RANGE;
+		request.cbRequested = 64;
+		c->clip->ServerFileContentsRequest(c->clip, &request);
+	}
+	/* Too much at once is refused, */
+	CLIPRDR_FILE_CONTENTS_REQUEST large = { 0 };
+	large.common.msgType = CB_FILECONTENTS_REQUEST;
+	large.streamId = 98;
+	large.dwFlags = FILECONTENTS_RANGE;
+	large.cbRequested = 9u * 1024u * 1024u;
+	if (count > 0)
+		c->clip->ServerFileContentsRequest(c->clip, &large);
+	/* and one past the list. */
+	CLIPRDR_FILE_CONTENTS_REQUEST beyond = { 0 };
+	beyond.common.msgType = CB_FILECONTENTS_REQUEST;
+	beyond.listIndex = count;
+	beyond.streamId = 99;
+	beyond.dwFlags = FILECONTENTS_RANGE;
+	beyond.cbRequested = 64;
+	c->clip->ServerFileContentsRequest(c->clip, &beyond);
+}
+
+static void report_files(client* c, const BYTE* data, UINT32 size)
+{
+	FILEDESCRIPTORW* files = NULL;
+	UINT32 count = 0;
+	if (cliprdr_parse_file_list(data, size, &files, &count) != CHANNEL_RC_OK)
+	{
+		REPORT("clip files bad");
+		return;
+	}
+	REPORT("clip files %u", count);
+	for (UINT32 i = 0; i < count; i++)
+	{
+		char* name = ConvertWCharNToUtf8Alloc(files[i].cFileName, ARRAYSIZE(files[i].cFileName),
+		                                      NULL);
+		const bool folder = files[i].dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+		REPORT("clip file %u %s %s", i, folder ? "folder" : "file", name ? name : "?");
+		free(name);
+	}
+	free(c->files);
+	c->files = files;
+	c->file_count = count;
+	read_files(c, files, count);
+}
+
+static UINT clip_contents(CliprdrServerContext* clip,
+                          const CLIPRDR_FILE_CONTENTS_RESPONSE* response)
+{
+	(void)clip;
+	const UINT32 stream = response->streamId;
+	const UINT32 size = response->cbRequested;
+	const BYTE* d = response->requestedData;
+	if (response->common.msgFlags != CB_RESPONSE_OK)
+		REPORT("clip contents %u refused", stream);
+	else if (stream >= 100 && size == 8 && d)
+	{
+		UINT64 length = 0;
+		for (int i = 7; i >= 0; i--)
+			length = (length << 8) | d[i];
+		REPORT("clip size %u %llu", stream - 100, (unsigned long long)length);
+	}
+	else
+		REPORT("clip contents %u %.*s", stream, (int)size, d ? (const char*)d : "");
+	return CHANNEL_RC_OK;
+}
+
 static UINT clip_data(CliprdrServerContext* clip, const CLIPRDR_FORMAT_DATA_RESPONSE* response)
 {
 	client* c = clip->custom;
 	const UINT32 size = response->common.dataLen;
 	const BYTE* d = response->requestedFormatData;
+	if (c->asked != 0 && c->asked == c->file_format && response->common.msgFlags == CB_RESPONSE_OK)
+	{
+		report_files(c, d, size);
+		return CHANNEL_RC_OK;
+	}
 	if (c->asked == CF_DIB && response->common.msgFlags == CB_RESPONSE_OK && size >= 40)
 	{
 		/* Header size, width, height, bits, and the pixels if they are few. */
@@ -169,9 +274,17 @@ static void copy_or_paste(client* c, UINT8 code)
 {
 	if (!c->clip)
 		return;
-	if (code == 0x42 || code == 0x3f)
+	if (code == 0x42 || code == 0x3f || code == 0x3b)
 	{
-		const UINT32 format = code == 0x3f ? CF_DIB : CF_UNICODETEXT;
+		/* Files only as the client offered them. */
+		const UINT32 format = code == 0x3b   ? c->file_format
+		                      : code == 0x3f ? CF_DIB
+		                                     : CF_UNICODETEXT;
+		if (format == 0)
+		{
+			REPORT("clip no files");
+			return;
+		}
 		CLIPRDR_FORMAT_DATA_REQUEST request = { 0 };
 		request.common.msgType = CB_FORMAT_DATA_REQUEST;
 		request.requestedFormatId = format;
@@ -202,6 +315,10 @@ static void open_clipboard(client* c)
 	c->clip->rdpcontext = &c->context;
 	c->clip->useLongFormatNames = TRUE;
 	c->clip->autoInitializationSequence = TRUE;
+	c->clip->streamFileClipEnabled = TRUE;
+	c->clip->fileClipNoFilePaths = TRUE;
+	c->clip->hasHugeFileSupport = TRUE;
+	c->clip->ClientFileContentsResponse = clip_contents;
 	c->clip->ClientFormatList = clip_offered;
 	c->clip->ClientFormatListResponse = clip_response;
 	c->clip->ClientFormatDataRequest = clip_request;
@@ -245,8 +362,11 @@ static BOOL on_unicode(rdpInput* input, UINT16 flags, UINT16 code)
 static BOOL on_key(rdpInput* input, UINT16 flags, UINT8 code)
 {
 	run_box((client*)input->context, flags, code);
-	if (!(flags & KBD_FLAGS_RELEASE) && code >= 0x3e && code <= 0x44)
+	if (!(flags & KBD_FLAGS_RELEASE) && ((code >= 0x3e && code <= 0x44) || code == 0x3b))
 		copy_or_paste((client*)input->context, code);
+	if (!(flags & KBD_FLAGS_RELEASE) && code == 0x58 && ((client*)input->context)->clip)
+		read_files((client*)input->context, ((client*)input->context)->files,
+		           ((client*)input->context)->file_count);
 	if (!(flags & KBD_FLAGS_RELEASE) && (code == 0x3d || code == 0x3c))
 		((client*)input->context)->end_reason = code == 0x3d ? ERRINFO_LOGOFF_BY_USER : ERRINFO_IDLE_TIMEOUT;
 	REPORT("key %02x %s%s%s", code, (flags & KBD_FLAGS_RELEASE) ? "up" : "down",

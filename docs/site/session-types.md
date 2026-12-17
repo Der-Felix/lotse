@@ -430,8 +430,17 @@ stay disconnected, without any client.
 your clipboard,** also without you pasting anything there: the protocol lets the
 server ask for them at any time. That includes a password or a screenshot you
 have copied elsewhere and that is still in the clipboard when you click into the
-image. Without the focus, Lotse gives out nothing. Other contents, such as
-files, are never given out.
+image. Without the focus, Lotse gives out nothing.
+
+**Files** copied in a file manager are pasted on the server, for example with
+Ctrl+V in the Explorer there (on Linux and other Unix systems; not yet in
+Lotse for Windows). The server gets the list of the files, folders with all
+the files in them, when it pastes while the image has the focus; Lotse never
+reads them before. It can then read those files, and only those, until
+something else is copied here, with or without the focus. Only files with a
+path on this computer are given; files that a file manager shows from another
+server without such a path are left out. Files of the RDP server cannot be
+pasted here.
 
 Pictures go both ways as plain pixels (the CF_DIB format of Windows, up to 64
 MiB of pixels, which is 4096 by 4096, and at most 16384 pixels a side);

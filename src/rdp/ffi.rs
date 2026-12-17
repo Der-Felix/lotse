@@ -16,8 +16,10 @@ pub const CLIP_REQUEST: u32 = 8;
 pub const CLIP_DATA: u32 = 16;
 pub const CLIP_REMOTE_IMAGE: u32 = 32;
 pub const CLIP_REQUEST_IMAGE: u32 = 64;
+pub const CLIP_REQUEST_FILES: u32 = 128;
 pub const KIND_TEXT: u32 = 1;
 pub const KIND_IMAGE: u32 = 2;
+pub const KIND_FILES: u32 = 4;
 pub const POLL_ENDED: u32 = 2;
 
 #[repr(C)]
@@ -102,6 +104,7 @@ unsafe extern "C" {
     pub fn lotse_rdp_clip_offer(rdp: *mut Rdp, kinds: u32);
     pub fn lotse_rdp_clip_request(rdp: *mut Rdp, kind: u32) -> bool;
     pub fn lotse_rdp_clip_answer(rdp: *mut Rdp, data: *const u8, size: u32);
+    pub fn lotse_rdp_clip_answer_files(rdp: *mut Rdp, uris: *const u8, size: u32);
     pub fn lotse_rdp_clip_take(rdp: *mut Rdp, size: *mut u32, kind: *mut u32) -> *mut u8;
     pub fn lotse_rdp_clip_free(data: *mut u8);
     pub fn lotse_rdp_key(rdp: *mut Rdp, keycode: u32, pressed: bool);

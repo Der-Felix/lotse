@@ -17,6 +17,8 @@
 #include <freerdp/channels/cliprdr.h>
 #include <freerdp/channels/disp.h>
 #include <freerdp/client/cliprdr.h>
+#include <freerdp/utils/cliprdr_utils.h>
+#include <winpr/clipboard.h>
 #include <freerdp/client/cmdline.h>
 #include <freerdp/client/disp.h>
 #include <freerdp/crypto/certificate.h>
@@ -62,9 +64,20 @@ struct lotse_rdp
 	CRITICAL_SECTION clip_lock;
 	uint32_t clip_mode; /* LOTSE_CLIP_MODE_*, never changes */
 	CliprdrClientContext* clip;
+	/* Files for the server's paste (GitHub issue 50). WinPR's clipboard
+	 * makes their list from a text/uri-list and reads them for the server's
+	 * requests of their contents. Not FreeRDP's CliprdrFileContext: built
+	 * with FUSE, that mounts a file system for every session. */
+	wClipboard* clip_system;
+	UINT32 file_format;  /* FileGroupDescriptorW in clip_system; 0 if none */
+	UINT32 uri_format;   /* text/uri-list in clip_system */
+	UINT32 remote_flags; /* the server's general clipboard flags */
+	bool files_listed;   /* the server has a list, whose contents it may read */
+	bool file_answered;  /* a file contents request got its answer */
 	bool clip_ready;
 	uint32_t clip_events;
 	uint32_t clip_wanted; /* requests of the server without an answer */
+	bool clip_wanted_files; /* that request is one for files */
 	uint32_t clip_asked;  /* requests of ours without an answer */
 	uint32_t clip_kind;   /* what the newest of them asked for */
 	uint32_t clip_skip;   /* answers to requests that were given up */
@@ -397,9 +410,27 @@ static void clip_event(lotse_rdp* rdp, uint32_t event)
 	(void)SetEvent(rdp->changed);
 }
 
-static UINT send_offer(CliprdrClientContext* clip, uint32_t kinds)
+static char file_format_name[] = "FileGroupDescriptorW";
+
+/* Whether the server takes files and they can be described to it. */
+static bool files_possible(lotse_rdp* rdp)
 {
-	CLIPRDR_FORMAT formats[2];
+	return rdp->clip_mode == LOTSE_CLIP_MODE_BOTH && rdp->file_format != 0 &&
+	       (rdp->remote_flags & CB_STREAM_FILECLIP_ENABLED);
+}
+
+/* The flags for files that both sides have. */
+static UINT32 file_flags(lotse_rdp* rdp)
+{
+	if (!files_possible(rdp))
+		return 0;
+	return CB_STREAM_FILECLIP_ENABLED | CB_FILECLIP_NO_FILE_PATHS |
+	       (rdp->remote_flags & CB_HUGE_FILE_SUPPORT_ENABLED);
+}
+
+static UINT send_offer(lotse_rdp* rdp, CliprdrClientContext* clip, uint32_t kinds)
+{
+	CLIPRDR_FORMAT formats[3];
 	memset(formats, 0, sizeof(formats));
 	CLIPRDR_FORMAT_LIST list;
 	memset(&list, 0, sizeof(list));
@@ -408,6 +439,11 @@ static UINT send_offer(CliprdrClientContext* clip, uint32_t kinds)
 		formats[list.numFormats++].formatId = CF_UNICODETEXT;
 	if (kinds & LOTSE_KIND_IMAGE)
 		formats[list.numFormats++].formatId = CF_DIB;
+	if ((kinds & LOTSE_KIND_FILES) && files_possible(rdp))
+	{
+		formats[list.numFormats].formatId = rdp->file_format;
+		formats[list.numFormats++].formatName = file_format_name;
+	}
 	list.formats = formats;
 	return clip->ClientFormatList(clip, &list);
 }
@@ -422,13 +458,16 @@ static UINT clip_monitor_ready(CliprdrClientContext* clip, const CLIPRDR_MONITOR
 	general.capabilitySetLength = CB_CAPSTYPE_GENERAL_LEN;
 	general.version = CB_CAPS_VERSION_2;
 	general.generalFlags = CB_USE_LONG_FORMAT_NAMES;
+	/* Streams of files, if the server has them too (its capabilities came
+	 * before this). */
+	general.generalFlags |= file_flags(rdp);
 	CLIPRDR_CAPABILITIES capabilities;
 	memset(&capabilities, 0, sizeof(capabilities));
 	capabilities.cCapabilitiesSets = 1;
 	capabilities.capabilitySets = (CLIPRDR_CAPABILITY_SET*)&general;
 	UINT rc = clip->ClientCapabilities(clip, &capabilities);
 	if (rc == CHANNEL_RC_OK)
-		rc = send_offer(clip, 0); /* completes the sequence */
+		rc = send_offer(rdp, clip, 0); /* completes the sequence */
 	EnterCriticalSection(&rdp->clip_lock);
 	rdp->clip_ready = rc == CHANNEL_RC_OK;
 	if (rdp->clip_ready)
@@ -488,7 +527,9 @@ static UINT clip_server_request(CliprdrClientContext* clip,
 {
 	lotse_rdp* rdp = clip->custom;
 	const UINT32 format = request->requestedFormatId;
-	if ((format != CF_UNICODETEXT && format != CF_DIB) || rdp->clip_mode != LOTSE_CLIP_MODE_BOTH)
+	const bool files = format == rdp->file_format && files_possible(rdp);
+	if ((format != CF_UNICODETEXT && format != CF_DIB && !files) ||
+	    rdp->clip_mode != LOTSE_CLIP_MODE_BOTH)
 		return send_data(clip, NULL, 0);
 	EnterCriticalSection(&rdp->clip_lock);
 	/* A server that keeps asking gets one answer at a time. */
@@ -496,7 +537,10 @@ static UINT clip_server_request(CliprdrClientContext* clip,
 	if (first)
 	{
 		rdp->clip_wanted = 1;
-		clip_event(rdp, format == CF_DIB ? LOTSE_CLIP_REQUEST_IMAGE : LOTSE_CLIP_REQUEST);
+		rdp->clip_wanted_files = files;
+		clip_event(rdp, files                ? LOTSE_CLIP_REQUEST_FILES
+		                : format == CF_DIB ? LOTSE_CLIP_REQUEST_IMAGE
+		                                   : LOTSE_CLIP_REQUEST);
 	}
 	LeaveCriticalSection(&rdp->clip_lock);
 	return first ? CHANNEL_RC_OK : send_data(clip, NULL, 0);
@@ -543,8 +587,116 @@ static UINT clip_server_data(CliprdrClientContext* clip,
 static UINT clip_server_capabilities(CliprdrClientContext* clip,
                                      const CLIPRDR_CAPABILITIES* capabilities)
 {
-	(void)clip;
-	(void)capabilities;
+	lotse_rdp* rdp = clip->custom;
+	/* What the server can do with files: none unless it says so. */
+	UINT32 flags = 0;
+	const BYTE* at = (const BYTE*)capabilities->capabilitySets;
+	for (UINT32 i = 0; at && i < capabilities->cCapabilitiesSets; i++)
+	{
+		const CLIPRDR_CAPABILITY_SET* set = (const CLIPRDR_CAPABILITY_SET*)at;
+		if (set->capabilitySetType == CB_CAPSTYPE_GENERAL)
+			flags = ((const CLIPRDR_GENERAL_CAPABILITY_SET*)set)->generalFlags;
+		if (set->capabilitySetLength == 0)
+			break;
+		at += set->capabilitySetLength;
+	}
+	EnterCriticalSection(&rdp->clip_lock);
+	rdp->remote_flags = flags;
+	LeaveCriticalSection(&rdp->clip_lock);
+	return CHANNEL_RC_OK;
+}
+
+/* Called with clip_lock held, on the channel that asked. */
+static UINT send_contents(CliprdrClientContext* clip, lotse_rdp* rdp, UINT32 stream,
+                          const BYTE* data, UINT32 size)
+{
+	rdp->file_answered = true;
+	CLIPRDR_FILE_CONTENTS_RESPONSE response;
+	memset(&response, 0, sizeof(response));
+	response.common.msgType = CB_FILECONTENTS_RESPONSE;
+	response.common.msgFlags = data ? CB_RESPONSE_OK : CB_RESPONSE_FAIL;
+	response.streamId = stream;
+	response.cbRequested = data ? size : 0;
+	response.requestedData = data;
+	return clip->ClientFileContentsResponse(clip, &response);
+}
+
+/* The delegate answers within clip_server_contents, where `rdp->clip` is the
+ * channel that asked. */
+static UINT delegate_answer(wClipboardDelegate* delegate, UINT32 stream, const BYTE* data,
+                            UINT32 size)
+{
+	lotse_rdp* rdp = delegate->custom;
+	return send_contents(rdp->clip, rdp, stream, data, size);
+}
+
+static UINT file_size_ok(wClipboardDelegate* delegate, const wClipboardFileSizeRequest* request,
+                         UINT64 size)
+{
+	BYTE data[8];
+	for (int i = 0; i < 8; i++)
+		data[i] = (BYTE)(size >> (8 * i));
+	return delegate_answer(delegate, request->streamId, data, sizeof(data));
+}
+
+static UINT file_size_failed(wClipboardDelegate* delegate,
+                             const wClipboardFileSizeRequest* request, UINT error)
+{
+	(void)error;
+	return delegate_answer(delegate, request->streamId, NULL, 0);
+}
+
+static UINT file_range_ok(wClipboardDelegate* delegate, const wClipboardFileRangeRequest* request,
+                          const BYTE* data, UINT32 size)
+{
+	/* An empty range is an answer too. */
+	static const BYTE none[1] = { 0 };
+	return delegate_answer(delegate, request->streamId, data ? data : none, data ? size : 0);
+}
+
+static UINT file_range_failed(wClipboardDelegate* delegate,
+                              const wClipboardFileRangeRequest* request, UINT error)
+{
+	(void)error;
+	return delegate_answer(delegate, request->streamId, NULL, 0);
+}
+
+/* The most of a file that the server gets in one answer. Windows asks for
+ * much less; WinPR would allocate whatever is asked for. */
+#define FILE_RANGE_MAX (8u * 1024u * 1024u)
+
+/* The server reads a file of the list it was given: only one of those, and
+ * only until the local clipboard changes. */
+static UINT clip_server_contents(CliprdrClientContext* clip,
+                                 const CLIPRDR_FILE_CONTENTS_REQUEST* request)
+{
+	lotse_rdp* rdp = clip->custom;
+	const UINT32 flags = request->dwFlags & (FILECONTENTS_SIZE | FILECONTENTS_RANGE);
+	EnterCriticalSection(&rdp->clip_lock);
+	rdp->file_answered = false;
+	const bool range_ok = flags == FILECONTENTS_RANGE && request->cbRequested <= FILE_RANGE_MAX;
+	if (rdp->clip == clip && rdp->files_listed && files_possible(rdp) &&
+	    (flags == FILECONTENTS_SIZE || range_ok))
+	{
+		wClipboardDelegate* delegate = ClipboardGetDelegate(rdp->clip_system);
+		ClipboardLock(rdp->clip_system);
+		if (flags == FILECONTENTS_SIZE)
+		{
+			wClipboardFileSizeRequest size = { request->streamId, request->listIndex };
+			(void)delegate->ClientRequestFileSize(delegate, &size);
+		}
+		else
+		{
+			wClipboardFileRangeRequest range = { request->streamId, request->listIndex,
+				                                 request->nPositionLow, request->nPositionHigh,
+				                                 request->cbRequested };
+			(void)delegate->ClientRequestFileRange(delegate, &range);
+		}
+		ClipboardUnlock(rdp->clip_system);
+	}
+	if (!rdp->file_answered)
+		(void)send_contents(clip, rdp, request->streamId, NULL, 0);
+	LeaveCriticalSection(&rdp->clip_lock);
 	return CHANNEL_RC_OK;
 }
 
@@ -556,6 +708,9 @@ static void set_clip(lotse_rdp* rdp, CliprdrClientContext* clip)
 		clip = NULL;
 	EnterCriticalSection(&rdp->clip_lock);
 	rdp->clip = clip;
+	/* The files of an earlier channel are not read on the next one. */
+	rdp->files_listed = false;
+	rdp->remote_flags = 0;
 	rdp->clip_ready = false;
 	rdp->clip_wanted = 0;
 	rdp->clip_skip = 0;
@@ -573,6 +728,7 @@ static void set_clip(lotse_rdp* rdp, CliprdrClientContext* clip)
 	{
 		clip->custom = rdp;
 		clip->MonitorReady = clip_monitor_ready;
+		clip->ServerFileContentsRequest = clip_server_contents;
 		clip->ServerCapabilities = clip_server_capabilities;
 		clip->ServerFormatList = clip_server_formats;
 		clip->ServerFormatDataRequest = clip_server_request;
@@ -710,13 +866,16 @@ static bool configure(rdpSettings* s, const lotse_params* p, bool h264)
 	       freerdp_settings_set_bool(s, FreeRDP_GfxAVC444, h264) &&
 	       freerdp_settings_set_bool(s, FreeRDP_GfxAVC444v2, h264) &&
 	       freerdp_settings_set_bool(s, FreeRDP_RemoteFxCodec, TRUE) &&
-	       /* Text clipboard, and nothing else of this machine: no files. */
+	       /* The clipboard; files of this machine only where the server may read
+	        * ours (GitHub issue 50), and only as pasted from the clipboard. */
 	       freerdp_settings_set_bool(s, FreeRDP_RedirectClipboard,
 	                                 p->clipboard == LOTSE_CLIP_MODE_FROM_SERVER ||
 	                                     p->clipboard == LOTSE_CLIP_MODE_BOTH) &&
 	       freerdp_settings_set_uint32(
 	           s, FreeRDP_ClipboardFeatureMask,
-	           (p->clipboard == LOTSE_CLIP_MODE_BOTH ? CLIPRDR_FLAG_LOCAL_TO_REMOTE : 0) |
+	           (p->clipboard == LOTSE_CLIP_MODE_BOTH
+	                ? CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES
+	                : 0) |
 	               CLIPRDR_FLAG_REMOTE_TO_LOCAL) &&
 	       freerdp_settings_set_bool(s, FreeRDP_DeviceRedirection, FALSE) &&
 	       freerdp_settings_set_bool(s, FreeRDP_RedirectDrives, FALSE) &&
@@ -772,10 +931,25 @@ lotse_rdp* lotse_rdp_new(const lotse_params* params, const lotse_callbacks* call
 	rdp->callbacks = *callbacks;
 	rdp->clip_mode = params->clipboard;
 	rdp->tunneled = params->name != NULL;
+	rdp->clip_system = ClipboardCreate();
+	if (rdp->clip_system)
+	{
+		wClipboardDelegate* delegate = ClipboardGetDelegate(rdp->clip_system);
+		delegate->custom = rdp;
+		delegate->ClipboardFileSizeSuccess = file_size_ok;
+		delegate->ClipboardFileSizeFailure = file_size_failed;
+		delegate->ClipboardFileRangeSuccess = file_range_ok;
+		delegate->ClipboardFileRangeFailure = file_range_failed;
+		rdp->uri_format = ClipboardGetFormatId(rdp->clip_system, "text/uri-list");
+		rdp->file_format = ClipboardGetFormatId(rdp->clip_system, file_format_name);
+		if (rdp->uri_format == 0)
+			rdp->file_format = 0;
+	}
 	/* Without hardware, everything stays as it is without that setting. */
 	rdp->hardware = (params->decode == LOTSE_DECODE_AUTO || params->decode == LOTSE_DECODE_GPU) &&
 	                hardware_decoding();
-	if (!rdp->changed || !configure(context->settings, params, rdp->hardware))
+	if (!rdp->changed || !rdp->clip_system ||
+	    !configure(context->settings, params, rdp->hardware))
 	{
 		lotse_rdp_free(rdp);
 		return NULL;
@@ -927,6 +1101,8 @@ void lotse_rdp_free(lotse_rdp* rdp)
 	DeleteCriticalSection(&rdp->disp_lock);
 	DeleteCriticalSection(&rdp->clip_lock);
 	free(rdp->clip_data);
+	if (rdp->clip_system)
+		ClipboardDestroy(rdp->clip_system);
 	free(rdp->image);
 	free(rdp);
 }
@@ -1074,8 +1250,10 @@ bool lotse_rdp_hardware(lotse_rdp* rdp)
 void lotse_rdp_clip_offer(lotse_rdp* rdp, uint32_t kinds)
 {
 	EnterCriticalSection(&rdp->clip_lock);
+	/* Something else is copied: the files of before are not read any more. */
+	rdp->files_listed = false;
 	if (rdp->clip && rdp->clip_ready && rdp->clip_mode == LOTSE_CLIP_MODE_BOTH)
-		(void)send_offer(rdp->clip, kinds);
+		(void)send_offer(rdp, rdp->clip, kinds);
 	LeaveCriticalSection(&rdp->clip_lock);
 }
 
@@ -1114,10 +1292,62 @@ void lotse_rdp_clip_answer(lotse_rdp* rdp, const uint8_t* data, uint32_t size)
 	EnterCriticalSection(&rdp->clip_lock);
 	if (rdp->clip && rdp->clip_ready && rdp->clip_wanted)
 	{
-		if (rdp->clip_mode != LOTSE_CLIP_MODE_BOTH)
+		/* Text or a picture is no list of files. */
+		if (rdp->clip_mode != LOTSE_CLIP_MODE_BOTH || rdp->clip_wanted_files)
 			data = NULL;
 		rdp->clip_wanted = 0;
 		(void)send_data(rdp->clip, data, size);
+	}
+	LeaveCriticalSection(&rdp->clip_lock);
+}
+
+/* The list of files that the server pastes, as the protocol has it, made
+ * from a text/uri-list; FreeRDP keeps the files for the requests of their
+ * contents. Called with clip_lock held. */
+static bool file_list(lotse_rdp* rdp, const uint8_t* uris, uint32_t size, BYTE** list,
+                      UINT32* list_size)
+{
+	ClipboardLock(rdp->clip_system);
+	UINT32 length = 0;
+	void* descriptors = NULL;
+	if (ClipboardSetData(rdp->clip_system, rdp->uri_format, uris, size))
+	{
+		length = 0;
+		descriptors = ClipboardGetData(rdp->clip_system, rdp->file_format, &length);
+	}
+	ClipboardUnlock(rdp->clip_system);
+	if (!descriptors)
+		return false;
+	const UINT32 flags = file_flags(rdp);
+	const UINT error =
+	    cliprdr_serialize_file_list_ex(flags, (const FILEDESCRIPTORW*)descriptors,
+	                                   length / sizeof(FILEDESCRIPTORW), list, list_size);
+	free(descriptors);
+	return error == 0 && *list != NULL;
+}
+
+void lotse_rdp_clip_answer_files(lotse_rdp* rdp, const uint8_t* uris, uint32_t size)
+{
+	EnterCriticalSection(&rdp->clip_lock);
+	/* The files of before are not read any more. */
+	rdp->files_listed = false;
+	/* Only a request for files: the call that only ends the reading leaves
+	 * a request for text or a picture to its own answer. */
+	if (rdp->clip && rdp->clip_ready && rdp->clip_wanted && rdp->clip_wanted_files)
+	{
+		rdp->clip_wanted = 0;
+		BYTE* list = NULL;
+		UINT32 list_size = 0;
+		if (!uris || size == 0 || !files_possible(rdp) ||
+		    !file_list(rdp, uris, size, &list, &list_size))
+		{
+			free(list);
+			list = NULL;
+			list_size = 0;
+		}
+		rdp->files_listed = list != NULL;
+		(void)send_data(rdp->clip, list, list_size);
+		free(list);
 	}
 	LeaveCriticalSection(&rdp->clip_lock);
 }

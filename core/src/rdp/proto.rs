@@ -229,6 +229,15 @@ pub enum ToWorker {
     ClipboardKinds {
         text: bool,
         image: bool,
+        /// Local files, which the server can paste (GitHub issue 50).
+        files: bool,
+    },
+    /// Answer to `ToMain::ClipboardFilesRequest`: the files as a
+    /// text/uri-list in a memfd that is passed along; size 0 and no memfd
+    /// for none. The server reads the files until the next one of these,
+    /// which is sent unasked with size 0 when the local clipboard changes.
+    ClipboardFiles {
+        size: u32,
     },
     /// The local side wants the remote clipboard picture.
     ClipboardImageRequest,
@@ -338,6 +347,8 @@ pub enum ToMain {
     },
     /// The server wants our picture.
     ClipboardImageRequest,
+    /// The server pastes our files.
+    ClipboardFilesRequest,
     /// The server's picture: B, G, R, 255 for every pixel, row by row, in a
     /// memfd that is passed along.
     ClipboardImage {
@@ -539,9 +550,12 @@ impl ToWorker {
                 .short(password.expose()),
             Self::NoCredentials => Writer::new(16),
             Self::ClipboardData { size } => Writer::new(18).u32(*size),
-            Self::ClipboardKinds { text, image } => Writer::new(19).bool(*text).bool(*image),
+            Self::ClipboardKinds { text, image, files } => {
+                Writer::new(19).bool(*text).bool(*image).bool(*files)
+            }
             Self::ClipboardImageRequest => Writer::new(20),
             Self::ClipboardImage { size } => Writer::new(21).u32(*size),
+            Self::ClipboardFiles { size } => Writer::new(26).u32(*size),
             Self::Locks { scroll, num, caps } => {
                 Writer::new(17).bool(*scroll).bool(*num).bool(*caps)
             }
@@ -644,9 +658,11 @@ impl ToWorker {
                 19 => Self::ClipboardKinds {
                     text: r.bool()?,
                     image: r.bool()?,
+                    files: r.bool()?,
                 },
                 20 => Self::ClipboardImageRequest,
                 21 => Self::ClipboardImage { size: r.u32()? },
+                26 => Self::ClipboardFiles { size: r.u32()? },
                 17 => Self::Locks {
                     scroll: r.bool()?,
                     num: r.bool()?,
@@ -723,6 +739,7 @@ impl ToMain {
             Self::ClipboardKinds { text, image } => Writer::new(14).bool(*text).bool(*image),
             Self::ClipboardImageRequest => Writer::new(15),
             Self::ClipboardImage { width, height } => Writer::new(16).u32(*width).u32(*height),
+            Self::ClipboardFilesRequest => Writer::new(18),
             Self::Decoding { hardware } => Writer::new(17).bool(*hardware),
             Self::Dynamic { on } => Writer::new(11).bool(*on),
         }
@@ -789,6 +806,7 @@ impl ToMain {
                     image: r.bool()?,
                 },
                 15 => Self::ClipboardImageRequest,
+                18 => Self::ClipboardFilesRequest,
                 16 => {
                     let (width, height) = (r.u32()?, r.u32()?);
                     super::dib::image_size(width, height)?;
@@ -866,9 +884,11 @@ mod tests {
             ToWorker::ClipboardKinds {
                 text: false,
                 image: true,
+                files: true,
             },
             ToWorker::ClipboardImageRequest,
             ToWorker::ClipboardImage { size: 56 },
+            ToWorker::ClipboardFiles { size: 0 },
             ToWorker::CertificateAnswer { accept: true },
             ToWorker::Credentials {
                 user: "u".into(),
@@ -944,6 +964,7 @@ mod tests {
                 image: false,
             },
             ToMain::ClipboardImageRequest,
+            ToMain::ClipboardFilesRequest,
             ToMain::ClipboardImage {
                 width: 4096,
                 height: 1,

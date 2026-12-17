@@ -28,7 +28,7 @@ Four classes for Lotse:
 | Jump hosts, SSH gateway | yes | **There**: RDP and VNC through an SSH gateway (since 1.1); several jump hosts and gateway stations in order (since 1.3) |
 | Telnet | yes | **There** |
 | Serial lines | yes | **There**: device, speed, data bits, parity, stop bits, flow control |
-| RDP | yes | **There**: FreeRDP 3, NLA only, certificate on first use, size follows the tab, text and picture clipboard |
+| RDP | yes | **There**: FreeRDP 3, NLA only, certificate on first use, size follows the tab, text and picture clipboard, local files pasted on the server (since 1.10) |
 | VNC | yes | **There**: libvncclient, password logins only, text clipboard; not encrypted; through an SSH gateway (since 1.1); TLS **Later** |
 | SFTP as a session of its own | yes | **There**: files-only tab |
 | FTP and FTPS | yes | **There**: AUTH TLS, passive mode; warning before FTP without encryption |

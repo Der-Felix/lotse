@@ -195,3 +195,63 @@ pub fn has_image(clipboard: &gdk::Clipboard) -> bool {
     let formats = clipboard.formats();
     formats.contains_type(gdk::Texture::static_type()) || formats.contain_mime_type(PNG)
 }
+
+/// Whether a clipboard holds files, which an RDP server can paste (GitHub
+/// issue 50). Not on Windows yet: FreeRDP takes the files from a list of
+/// file URIs, and how it reads those of Windows (with a drive letter) has
+/// not been tried.
+pub fn has_files(clipboard: &gdk::Clipboard) -> bool {
+    if cfg!(windows) {
+        return false;
+    }
+    let formats = clipboard.formats();
+    formats.contains_type(gdk::FileList::static_type())
+        || formats.contain_mime_type("text/uri-list")
+}
+
+/// The files of a clipboard as a text/uri-list: the file URIs of those on
+/// this computer, each in a line of its own. `None` if there are none.
+pub async fn read_files(clipboard: gdk::Clipboard) -> Option<String> {
+    let value = clipboard
+        .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
+        .await
+        .ok()?;
+    let list = value.get::<gdk::FileList>().ok()?;
+    uri_list(&list.files())
+}
+
+/// File URIs of local files with an absolute path, ended by CR LF as
+/// text/uri-list asks; others (of a server, of a portal without a path) are
+/// left out. `None` if none is left.
+pub fn uri_list(files: &[gtk::gio::File]) -> Option<String> {
+    let local = files
+        .iter()
+        .filter(|file| file.path().is_some_and(|path| path.is_absolute()));
+    let mut list = String::new();
+    for file in local {
+        list.push_str(&file.uri());
+        list.push_str("\r\n");
+    }
+    (!list.is_empty()).then_some(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use gtk::gio;
+
+    #[test]
+    fn only_local_files_are_listed() {
+        let files = [
+            gio::File::for_path("/home/me/a b.txt"),
+            gio::File::for_uri("sftp://host/etc/passwd"),
+            gio::File::for_path("/home/me/ä"),
+        ];
+        let list = super::uri_list(&files).expect("list");
+        assert_eq!(
+            list,
+            "file:///home/me/a%20b.txt\r\nfile:///home/me/%C3%A4\r\n"
+        );
+        assert_eq!(super::uri_list(&files[1..2]), None);
+        assert_eq!(super::uri_list(&[]), None);
+    }
+}

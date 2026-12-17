@@ -457,6 +457,9 @@ fn clipboard(state: &State, client: &Client) {
     if events & ffi::CLIP_REQUEST_IMAGE != 0 {
         state.send(&ToMain::ClipboardImageRequest);
     }
+    if events & ffi::CLIP_REQUEST_FILES != 0 {
+        state.send(&ToMain::ClipboardFilesRequest);
+    }
 }
 
 /// The server's answer, as it came, and what was asked for.
@@ -638,9 +641,22 @@ fn handle(state: &State, client: &Client, message: ToWorker, handles: &[Handle])
         ToWorker::ClipboardOffer { has_text } => unsafe {
             ffi::lotse_rdp_clip_offer(client.0, kinds(has_text, false));
         },
-        ToWorker::ClipboardKinds { text, image } => unsafe {
-            ffi::lotse_rdp_clip_offer(client.0, kinds(text, image));
+        ToWorker::ClipboardKinds { text, image, files } => unsafe {
+            let files = if files { ffi::KIND_FILES } else { 0 };
+            ffi::lotse_rdp_clip_offer(client.0, kinds(text, image) | files);
         },
+        ToWorker::ClipboardFiles { size } => {
+            let size = usize::try_from(size).unwrap_or(usize::MAX);
+            let bytes = handles
+                .first()
+                .filter(|_| size > 0)
+                .and_then(|h| h.try_clone().ok())
+                .and_then(|h| h.read_blob(size).ok())
+                .unwrap_or_default();
+            let len = u32::try_from(bytes.len()).unwrap_or(0);
+            // SAFETY: a live client; `len` bytes at the pointer, or none.
+            unsafe { ffi::lotse_rdp_clip_answer_files(client.0, bytes.as_ptr(), len) };
+        }
         ToWorker::ClipboardRequest => {
             // SAFETY: as above.
             if !unsafe { ffi::lotse_rdp_clip_request(client.0, ffi::KIND_TEXT) } {

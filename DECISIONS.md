@@ -6221,3 +6221,45 @@ of one number.
       onto a session, onto the top node; refused onto Favorites, nothing
       from a folder or a heading). A drag with a real pointer could not be
       tested under Xvfb.
+
+416. **Local files are pasted on an RDP server.** GitHub issue 50 asks to
+    paste files of this computer on the Windows server.
+    - Only here to server: the server's files pasted here would need a
+      file system of their own (FUSE) or a copy beforehand; not asked for.
+    - The rules of text apply (decisions 84 and 90): announced only while
+      the image is in use, the list only when the server pastes and the
+      tab is still in use, only with `clipboard = "both"`; the worker and
+      the shim check the mode again, and FreeRDP's feature mask allows
+      local files only then.
+    - What the server gets is the list; the contents it reads afterwards,
+      as Windows does while it copies, without asking the main process
+      each time. That reading ends when the local clipboard changes, also
+      without the focus (an empty `ClipboardFiles`), on a new channel and
+      with the session. A server can thus read again what it was given,
+      not more.
+    - Only local files: `gio::File::path` absolute. Files that a file
+      manager shows from a server through GVfs have no such path, or one
+      under the GVfs mount; the latter are given like local ones.
+    - The shim uses WinPR's clipboard (text/uri-list to
+      FileGroupDescriptorW, and its delegate for sizes and ranges), not
+      FreeRDP's CliprdrFileContext: Debian's FreeRDP is built with FUSE,
+      and that context mounts a file system in /tmp for every session
+      at creation.
+    - Not on Windows yet (`has_files` is false there): how WinPR reads a
+      file URI with a drive letter has not been tried.
+    - The test server pastes files (F1), reads them again (F12) and asks
+      for the contents of each file and one past the list.
+      Test: `rdp_control_clipboard_files` (list, sizes, contents, a folder
+      with a file, a second reading, no reading after a change without
+      the focus, no list without the focus), and the worker refuses in
+      `from-server` mode (`rdp_control_clipboard_pictures_from_server`).
+      Not tested: a real Windows server; large files (the test reads 64
+      bytes of each).
+    - After review: a list read while the local clipboard changed is not
+      given (the count of changes is compared); more than 8 MiB in one
+      range is refused, since WinPR allocates what is asked for; answers
+      go to the channel that asked; the unasked empty `ClipboardFiles`
+      answers only a request for files, not one for text.
+    - Files over 2 GiB may fail: WinPR 3.15 seeks with a signed 32-bit
+      low word (`file_get_range` in winpr/libwinpr/clipboard/
+      synthetic_file.c); not tried.
