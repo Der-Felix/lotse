@@ -8,7 +8,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
-## [Unreleased]
+## [1.10.0] - 2026-12-18
 
 ### Added
 - The field of the folder in the dialog of a session, and in "Move to

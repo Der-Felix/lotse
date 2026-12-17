@@ -55,6 +55,15 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.10.0" date="2026-12-18">
+      <description>
+        <ul>
+          <li>The folder field of a session offers the folders that exist</li>
+          <li>Sessions are dragged onto a folder of the tree, also several at once</li>
+          <li>Files copied here are pasted on an RDP server, for example in its Explorer</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.9.0" date="2026-12-15">
       <description>
         <ul>

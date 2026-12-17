@@ -1,3 +1,13 @@
+lotse (1.10.0-1) trixie; urgency=medium
+
+  * New upstream version 1.10.0.
+    - The folder field of the session dialog and of "Move to Folder"
+      offers the folders that exist (GitHub issue 52).
+    - Sessions are dragged onto folders of the tree (GitHub issue 51).
+    - Local files are pasted on an RDP server (GitHub issue 50).
+
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Fri, 18 Dec 2026 12:00:00 +0100
+
 lotse (1.9.0-1) trixie; urgency=medium
 
   * New upstream version 1.9.0.

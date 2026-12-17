@@ -6,9 +6,9 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: lotse 1.9.0\n"
+"Project-Id-Version: lotse 1.10.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-17 23:50+0100\n"
+"POT-Creation-Date: 2026-12-18 00:25+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix Möschen\n"
 "Language-Team: German\n"
@@ -1235,7 +1235,7 @@ msgstr "Gestoppt."
 #: src/carriers.rs:486 src/carriers.rs:572 src/carriers.rs:677
 #: src/export_dialog.rs:457 src/import_dialog.rs:504 src/new_session.rs:2328
 #: src/opened.rs:219 src/opened.rs:225 src/opened.rs:519 src/preferences.rs:737
-#: src/rdp/tab.rs:1212 src/rdp/tab.rs:1270 src/toolbar.rs:618
+#: src/rdp/tab.rs:1282 src/rdp/tab.rs:1340 src/toolbar.rs:618
 #: src/toolbar.rs:636 src/window.rs:2440 src/window.rs:2534 src/window.rs:3079
 #: src/window.rs:3569 src/window.rs:3648 src/window.rs:4190 src/window.rs:5141
 msgid "internal error"
@@ -1409,7 +1409,7 @@ msgstr "Diese Verbindung wird nicht geteilt."
 msgid "Another tunnel of this connection uses this port already."
 msgstr "Ein anderer Tunnel dieser Verbindung nutzt diesen Port bereits."
 
-#: src/forwards.rs:341 src/forwards.rs:401 src/rdp/tab.rs:1583
+#: src/forwards.rs:341 src/forwards.rs:401 src/rdp/tab.rs:1656
 msgid "The connection has ended."
 msgstr "Die Verbindung wurde beendet."
 
@@ -1498,7 +1498,7 @@ msgstr "_Unverschlüsselt verbinden"
 msgid "Not connected: the connection would not be encrypted."
 msgstr "Nicht verbunden: Die Verbindung wäre nicht verschlüsselt."
 
-#: src/ftp_tab.rs:408 src/rdp/tab.rs:1253
+#: src/ftp_tab.rs:408 src/rdp/tab.rs:1323
 msgid "The certificate was not accepted."
 msgstr "Das Zertifikat wurde nicht angenommen."
 
@@ -2618,7 +2618,22 @@ msgstr "Nur in _Lotse"
 msgid "_Add Line"
 msgstr "Zeile _hinzufügen"
 
+#: src/news.rs:19
+msgid "The folder field of a session offers the folders that exist"
+msgstr "Das Ordnerfeld einer Sitzung bietet die vorhandenen Ordner an"
+
 #: src/news.rs:20
+msgid "Sessions are dragged onto a folder of the tree, also several at once"
+msgstr "Sitzungen werden auf einen Ordner im Baum gezogen, auch mehrere auf einmal"
+
+#: src/news.rs:21
+msgid ""
+"Files copied here are pasted on an RDP server, for example in its Explorer"
+msgstr ""
+"Hier kopierte Dateien werden auf einem RDP-Server eingefügt, etwa in seinem "
+"Explorer"
+
+#: src/news.rs:25
 msgid ""
 "Settings in a window of their own, with Ctrl+Comma, a page for each area and "
 "a search"
@@ -2626,14 +2641,14 @@ msgstr ""
 "Einstellungen in einem eigenen Fenster, mit Strg+Komma, einer Seite je "
 "Bereich und einer Suche"
 
-#: src/news.rs:23
+#: src/news.rs:28
 msgid ""
 "Looks that set the window and the terminals in one click, and an accent color"
 msgstr ""
 "Stile, die Fenster und Terminals mit einem Klick einstellen, und eine "
 "Akzentfarbe"
 
-#: src/news.rs:26
+#: src/news.rs:31
 msgid ""
 "More terminal colors: Dracula, Nord, Gruvbox, One Dark, Tango, and your own "
 "as files"
@@ -2641,15 +2656,15 @@ msgstr ""
 "Mehr Terminalfarben: Dracula, Nord, Gruvbox, One Dark, Tango, und eigene als "
 "Dateien"
 
-#: src/news.rs:28
+#: src/news.rs:33
 msgid "Keyboard shortcuts are changed in the settings"
 msgstr "Tastenkürzel werden in den Einstellungen geändert"
 
-#: src/news.rs:29
+#: src/news.rs:34
 msgid "The note of what is new after an update can be switched off"
 msgstr "Der Hinweis auf Neuigkeiten nach einem Update lässt sich abschalten"
 
-#: src/news.rs:32
+#: src/news.rs:37
 msgid ""
 "A split is one tab with up to four panes, each with its name, Move to Own "
 "Tab and Close"
@@ -2657,30 +2672,30 @@ msgstr ""
 "Eine Teilung ist ein Tab mit bis zu vier Bereichen, jeder mit Namen, „In "
 "eigenen Tab“ und Schließen"
 
-#: src/news.rs:36
+#: src/news.rs:41
 msgid "Ctrl+C and Ctrl+V in the session tree copy sessions"
 msgstr "Strg+C und Strg+V im Sitzungsbaum kopieren Sitzungen"
 
-#: src/news.rs:37
+#: src/news.rs:42
 msgid "A menu on tabs: Bookmark This Session, Edit Session, Close Tab"
 msgstr ""
 "Ein Menü auf Tabs: Diese Sitzung speichern, Sitzung bearbeiten, Tab schließen"
 
-#: src/news.rs:38
+#: src/news.rs:43
 msgid "MultiExec: Only Here for a while, and All open terminals in its dialog"
 msgstr ""
 "MultiExec: eine Weile Nur hier, und Alle offenen Terminals in seinem Dialog"
 
-#: src/news.rs:39
+#: src/news.rs:44
 msgid "RDP sessions can sign out on the server when disconnecting"
 msgstr "RDP-Sitzungen können sich beim Trennen auf dem Server abmelden"
 
-#: src/news.rs:40
+#: src/news.rs:45
 msgid "RDP tabs show the files of their computer over SSH in the sidebar"
 msgstr ""
 "RDP-Tabs zeigen die Dateien ihres Rechners über SSH in der Seitenleiste"
 
-#: src/news.rs:42
+#: src/news.rs:47
 msgid ""
 "The files of the sidebar open in two columns, also with a second server on "
 "the left"
@@ -2688,7 +2703,7 @@ msgstr ""
 "Die Dateien der Seitenleiste öffnen sich in zwei Spalten, auch mit einem "
 "zweiten Server links"
 
-#: src/news.rs:45
+#: src/news.rs:50
 msgid ""
 "The session of a tab once more beside it: View, Same session side by side or "
 "one above the other"
@@ -2696,78 +2711,78 @@ msgstr ""
 "Die Sitzung eines Tabs noch einmal daneben: Ansicht, Dieselbe Sitzung "
 "nebeneinander oder übereinander"
 
-#: src/news.rs:47
+#: src/news.rs:52
 msgid "Enter in the session filter opens the session it found, if it found one"
 msgstr ""
 "Enter im Filter der Sitzungen öffnet die gefundene Sitzung, wenn er genau "
 "eine gefunden hat"
 
-#: src/news.rs:48
+#: src/news.rs:53
 msgid "F2 on a session opens its dialog on the name, and Escape closes it"
 msgstr ""
 "F2 auf einer Sitzung öffnet ihren Dialog beim Namen, und Esc schließt ihn"
 
-#: src/news.rs:49
+#: src/news.rs:54
 msgid "The session filter also finds RDP sessions by their comment"
 msgstr ""
 "Der Filter der Sitzungen findet auch RDP-Sitzungen über ihren Kommentar"
 
-#: src/news.rs:50
+#: src/news.rs:55
 msgid "In the question before pasting several lines, Enter pastes"
 msgstr "In der Frage vor dem Einfügen mehrerer Zeilen fügt Enter ein"
 
-#: src/news.rs:51
+#: src/news.rs:56
 msgid "A logoff on the RDP server ends the session as a regular end"
 msgstr "Eine Abmeldung auf dem RDP-Server beendet die Sitzung regulär"
 
-#: src/news.rs:55
+#: src/news.rs:60
 msgid "The documentation installed with Lotse opens under GNOME too"
 msgstr "Die mit Lotse installierte Dokumentation öffnet sich auch unter GNOME"
 
-#: src/news.rs:62
+#: src/news.rs:67
 msgid "After an update, a note of what is new; again under Help, What's New"
 msgstr ""
 "Nach einem Update ein Hinweis, was neu ist; erneut unter Hilfe, Neuigkeiten"
 
-#: src/news.rs:63
+#: src/news.rs:68
 msgid "A text size for the window, in View"
 msgstr "Eine Textgröße für das Fenster, unter Ansicht"
 
-#: src/news.rs:64
+#: src/news.rs:69
 msgid "F2 in the session tree renames a folder or edits a session"
 msgstr ""
 "F2 im Sitzungsbaum benennt einen Ordner um oder bearbeitet eine Sitzung"
 
-#: src/news.rs:65
+#: src/news.rs:70
 msgid "The session filter also finds sessions by user, port and comment"
 msgstr ""
 "Der Filter der Sitzungen findet sie auch über Benutzer, Port und Kommentar"
 
-#: src/news.rs:67
+#: src/news.rs:72
 msgid ""
 "Keyboard Shortcuts names each shortcut and opens settings.toml with all of "
 "them"
 msgstr ""
 "Tastenkürzel nennt jedes Kürzel beim Namen und öffnet settings.toml mit allen"
 
-#: src/news.rs:70
+#: src/news.rs:75
 msgid ""
 "The questions of RDP, VNC and FTP connections have their help at the top "
 "right"
 msgstr ""
 "Die Fragen von RDP-, VNC- und FTP-Verbindungen haben ihre Hilfe oben rechts"
 
-#: src/news.rs:75
+#: src/news.rs:80
 msgid ""
 "Windows: Cascadia Mono or Consolas for text of fixed width and the terminals"
 msgstr ""
 "Windows: Cascadia Mono oder Consolas für Text fester Breite und die Terminals"
 
-#: src/news.rs:127
+#: src/news.rs:132
 msgid "All Changes"
 msgstr "Alle Änderungen"
 
-#: src/news.rs:142
+#: src/news.rs:147
 msgid "What's New in Lotse {version}"
 msgstr "Neu in Lotse {version}"
 
@@ -3370,51 +3385,51 @@ msgstr "Anmelden"
 msgid "_Log In"
 msgstr "_Anmelden"
 
-#: src/rdp/tab.rs:185
+#: src/rdp/tab.rs:189
 msgid "Fullscreen"
 msgstr "Vollbild"
 
-#: src/rdp/tab.rs:186
+#: src/rdp/tab.rs:190
 msgid "Send Ctrl+Alt+Del"
 msgstr "Strg+Alt+Entf senden"
 
-#: src/rdp/tab.rs:189 src/rdp/tab.rs:528
+#: src/rdp/tab.rs:193 src/rdp/tab.rs:535
 msgid "Scaling: fit"
 msgstr "Skalierung: Anpassen"
 
-#: src/rdp/tab.rs:190
+#: src/rdp/tab.rs:194
 msgid "Scale the image to the size of the tab"
 msgstr "Das Bild an die Größe des Tabs anpassen"
 
-#: src/rdp/tab.rs:195 src/rdp/tab.rs:540
+#: src/rdp/tab.rs:199 src/rdp/tab.rs:547
 msgid "System shortcuts: on"
 msgstr "System-Tastenkürzel: an"
 
-#: src/rdp/tab.rs:196
+#: src/rdp/tab.rs:200
 msgid "Send shortcuts such as Alt+Tab or Super to the server"
 msgstr "Tastenkürzel wie Alt+Tab oder Super an den Server senden"
 
-#: src/rdp/tab.rs:199 src/rdp/tab.rs:1611
+#: src/rdp/tab.rs:203 src/rdp/tab.rs:1686
 msgid "Disconnect"
 msgstr "Trennen"
 
-#: src/rdp/tab.rs:242 src/terminal_view.rs:96
+#: src/rdp/tab.rs:246 src/terminal_view.rs:96
 msgid "Connect again"
 msgstr "Erneut verbinden"
 
-#: src/rdp/tab.rs:530
+#: src/rdp/tab.rs:537
 msgid "Scaling: off"
 msgstr "Skalierung: aus"
 
-#: src/rdp/tab.rs:542
+#: src/rdp/tab.rs:549
 msgid "System shortcuts: off"
 msgstr "System-Tastenkürzel: aus"
 
-#: src/rdp/tab.rs:591
+#: src/rdp/tab.rs:598
 msgid "Signing out on the server… Click again to disconnect at once"
 msgstr "Abmelden auf dem Server … Erneut klicken, um sofort zu trennen"
 
-#: src/rdp/tab.rs:621
+#: src/rdp/tab.rs:628
 msgid ""
 "The server did not sign out in time, so Lotse disconnected. The session may "
 "still run on the server."
@@ -3422,84 +3437,84 @@ msgstr ""
 "Der Server hat nicht rechtzeitig abgemeldet, daher hat Lotse getrennt. Die "
 "Sitzung läuft auf dem Server womöglich weiter."
 
-#: src/rdp/tab.rs:938
+#: src/rdp/tab.rs:1008
 msgid "VNC · not encrypted"
 msgstr "VNC · unverschlüsselt"
 
-#: src/rdp/tab.rs:941
+#: src/rdp/tab.rs:1011
 msgid "Clipboard: text"
 msgstr "Zwischenablage: Text"
 
-#: src/rdp/tab.rs:952
+#: src/rdp/tab.rs:1022
 msgid "dynamic"
 msgstr "dynamisch"
 
-#: src/rdp/tab.rs:958
+#: src/rdp/tab.rs:1028
 msgid "Clipboard: off"
 msgstr "Zwischenablage: aus"
 
-#: src/rdp/tab.rs:960
+#: src/rdp/tab.rs:1030
 msgid "Clipboard: from server only"
 msgstr "Zwischenablage: nur vom Server"
 
-#: src/rdp/tab.rs:961
+#: src/rdp/tab.rs:1031
 msgid "Clipboard: text and pictures"
 msgstr "Zwischenablage: Text und Bilder"
 
-#: src/rdp/tab.rs:967
+#: src/rdp/tab.rs:1037
 msgid "GPU decoding (H.264)"
 msgstr "GPU-Dekodierung (H.264)"
 
-#: src/rdp/tab.rs:968
+#: src/rdp/tab.rs:1038
 msgid "CPU decoding (GPU not available)"
 msgstr "CPU-Dekodierung (GPU nicht verfügbar)"
 
-#: src/rdp/tab.rs:969
+#: src/rdp/tab.rs:1039
 msgid "CPU decoding"
 msgstr "CPU-Dekodierung"
 
-#: src/rdp/tab.rs:1237
+#: src/rdp/tab.rs:1307
 msgid "The list of trusted certificates cannot be read: {reason}"
 msgstr ""
 "Die Liste vertrauenswürdiger Zertifikate kann nicht gelesen werden: {reason}"
 
-#: src/rdp/tab.rs:1277
+#: src/rdp/tab.rs:1347
 msgid "The certificate could not be stored: {reason}"
 msgstr "Das Zertifikat konnte nicht gespeichert werden: {reason}"
 
-#: src/rdp/tab.rs:1375
+#: src/rdp/tab.rs:1445
 msgid "The login was cancelled."
 msgstr "Die Anmeldung wurde abgebrochen."
 
-#: src/rdp/tab.rs:1448
+#: src/rdp/tab.rs:1518
 msgid "The RDP worker could not be started: {reason}"
 msgstr "Der RDP-Prozess konnte nicht gestartet werden: {reason}"
 
-#: src/rdp/tab.rs:1537
+#: src/rdp/tab.rs:1607
 msgid "The server refused the login."
 msgstr "Der Server hat die Anmeldung abgelehnt."
 
-#: src/rdp/tab.rs:1570
+#: src/rdp/tab.rs:1643
 msgid "Not enough memory or descriptors."
 msgstr "Nicht genug Speicher oder Dateideskriptoren."
 
-#: src/rdp/tab.rs:1571
+#: src/rdp/tab.rs:1644
 msgid "The RDP worker stopped responding."
 msgstr "Der RDP-Prozess reagiert nicht mehr."
 
-#: src/rdp/tab.rs:1572
+#: src/rdp/tab.rs:1645
 msgid "The RDP worker sent invalid data and was stopped."
 msgstr "Der RDP-Prozess hat ungültige Daten gesendet und wurde beendet."
 
-#: src/rdp/tab.rs:1580
+#: src/rdp/tab.rs:1653
 msgid "The RDP worker crashed (signal {number})."
 msgstr "Der RDP-Prozess ist abgestürzt (Signal {number})."
 
-#: src/rdp/tab.rs:1582
+#: src/rdp/tab.rs:1655
 msgid "The RDP worker crashed."
 msgstr "Der RDP-Prozess ist abgestürzt."
 
-#: src/rdp/tab.rs:1634
+#: src/rdp/tab.rs:1709
 msgid "Session ended"
 msgstr "Sitzung beendet"
 
@@ -5423,11 +5438,11 @@ msgstr "Tunnel"
 msgid "port forwarding"
 msgstr "Portweiterleitung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:110
+#: data/io.github.der_felix.lotse.metainfo.xml.in:119
 msgid "Windows:"
 msgstr "Windows:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:112
+#: data/io.github.der_felix.lotse.metainfo.xml.in:121
 msgid ""
 "A setup program and a zip in the release, both in the signed checksums; the "
 "program has its icon"
@@ -5435,7 +5450,7 @@ msgstr ""
 "Ein Installationsprogramm und ein Zip im Release, beide in den signierten "
 "Prüfsummen; das Programm hat sein Symbol"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:113
+#: data/io.github.der_felix.lotse.metainfo.xml.in:122
 msgid ""
 "A double click on a file of a server opens only documents with their program "
 "and asks for any other type"
@@ -5443,7 +5458,7 @@ msgstr ""
 "Ein Doppelklick auf eine Datei eines Servers öffnet nur Dokumente mit ihrem "
 "Programm und fragt bei jeder anderen Art nach"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:114
+#: data/io.github.der_felix.lotse.metainfo.xml.in:123
 msgid ""
 "The terminal starts ssh by its full path; names of devices are refused for "
 "downloads"
@@ -5452,11 +5467,11 @@ msgstr ""
 "Herunterladen abgelehnt"
 
 #
-#: data/io.github.der_felix.lotse.metainfo.xml.in:120
+#: data/io.github.der_felix.lotse.metainfo.xml.in:129
 msgid "Sessions and tabs:"
 msgstr "Sitzungen und Tabs:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:122
+#: data/io.github.der_felix.lotse.metainfo.xml.in:131
 msgid ""
 "\"Only in Lotse\": SSH sessions without a change of ~/.ssh/config; Lotse's "
 "own ssh configuration is used instead"
@@ -5464,26 +5479,26 @@ msgstr ""
 "„Nur in Lotse“: SSH-Sitzungen ohne Änderung an ~/.ssh/config; stattdessen "
 "gilt Lotses eigene ssh-Konfiguration"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:123
+#: data/io.github.der_felix.lotse.metainfo.xml.in:132
 msgid ""
 "SFTP tabs no longer lose their connection now and then right after the login"
 msgstr ""
 "SFTP-Tabs verlieren ihre Verbindung nicht mehr ab und zu direkt nach der "
 "Anmeldung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:124
+#: data/io.github.der_felix.lotse.metainfo.xml.in:133
 msgid "MultiExec shows its terminals side by side, all at once"
 msgstr "MultiExec zeigt seine Terminals nebeneinander, alle gleichzeitig"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:125
+#: data/io.github.der_felix.lotse.metainfo.xml.in:134
 msgid "Tabs can close after a regular end of their session"
 msgstr "Tabs können sich nach einem regulären Ende ihrer Sitzung schließen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:126
+#: data/io.github.der_felix.lotse.metainfo.xml.in:135
 msgid "SSH sessions can be offered first as jump hosts"
 msgstr "SSH-Sitzungen können bevorzugt als Jumphosts angeboten werden"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:127
+#: data/io.github.der_felix.lotse.metainfo.xml.in:136
 msgid ""
 "Ctrl+F for the filter, keys to split the view, and shortcuts that can be "
 "changed"
@@ -5491,14 +5506,14 @@ msgstr ""
 "Strg+F für den Filter, Tasten zum Teilen der Ansicht und änderbare "
 "Tastenkürzel"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:128
+#: data/io.github.der_felix.lotse.metainfo.xml.in:137
 msgid ""
 "The vertical tabs of the sidebar and the quick-connect field can be hidden"
 msgstr ""
 "Die Reiter der Seitenleiste und das Feld für Schnellverbindung lassen sich "
 "ausblenden"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:129
+#: data/io.github.der_felix.lotse.metainfo.xml.in:138
 msgid ""
 "Several folders deleted at once, with their sessions if wanted; the session "
 "tree keeps its place after saving"
@@ -5506,23 +5521,23 @@ msgstr ""
 "Mehrere Ordner auf einmal löschen, auf Wunsch mit ihren Sitzungen; der "
 "Sitzungsbaum bleibt nach dem Speichern an seiner Stelle"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:135
+#: data/io.github.der_felix.lotse.metainfo.xml.in:144
 msgid "Session tree and import:"
 msgstr "Sitzungsbaum und Import:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:137
+#: data/io.github.der_felix.lotse.metainfo.xml.in:146
 msgid "Several sessions selected together, to open, move or delete them"
 msgstr ""
 "Mehrere Sitzungen zusammen auswählen, um sie zu öffnen, zu verschieben oder "
 "zu löschen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:138
+#: data/io.github.der_felix.lotse.metainfo.xml.in:147
 msgid "Buttons to open and close all folders; closed folders stay closed"
 msgstr ""
 "Knöpfe, die alle Ordner öffnen und schließen; geschlossene Ordner bleiben "
 "geschlossen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:139
+#: data/io.github.der_felix.lotse.metainfo.xml.in:148
 msgid ""
 "Jump hosts kept, removed or replaced for all sessions of an import, or "
 "changed afterwards for a folder"
@@ -5530,57 +5545,57 @@ msgstr ""
 "Sprunghosts für alle Sitzungen eines Imports behalten, entfernen oder "
 "ersetzen, oder nachträglich für einen Ordner ändern"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:140
+#: data/io.github.der_felix.lotse.metainfo.xml.in:149
 msgid "Jump hosts with users of a domain; folders in the order of their names"
 msgstr ""
 "Sprunghosts mit Benutzern einer Domäne; Ordner in der Reihenfolge ihrer Namen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:141
+#: data/io.github.der_felix.lotse.metainfo.xml.in:150
 msgid "The middle mouse button closes a tab"
 msgstr "Die mittlere Maustaste schließt einen Tab"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:147
+#: data/io.github.der_felix.lotse.metainfo.xml.in:156
 msgid "SSH sessions:"
 msgstr "SSH-Sitzungen:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:149
+#: data/io.github.der_felix.lotse.metainfo.xml.in:158
 msgid "Log in once as another user from the menu of a session"
 msgstr "Einmal als anderer Benutzer anmelden, aus dem Menü einer Sitzung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:150
+#: data/io.github.der_felix.lotse.metainfo.xml.in:159
 msgid "Connecting again logs in anew and shows the message of the server"
 msgstr ""
 "Erneutes Verbinden meldet sich neu an und zeigt die Meldung des Servers"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:151
+#: data/io.github.der_felix.lotse.metainfo.xml.in:160
 msgid "The names of one Host line are one entry in the session tree"
 msgstr "Die Namen einer Host-Zeile sind ein Eintrag im Sitzungsbaum"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:157
+#: data/io.github.der_felix.lotse.metainfo.xml.in:166
 msgid "Dialogs and the MobaXterm import:"
 msgstr "Dialoge und der Import aus MobaXterm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:159
+#: data/io.github.der_felix.lotse.metainfo.xml.in:168
 msgid "The session dialog is as high as the tab in front needs"
 msgstr "Der Sitzungsdialog ist so hoch, wie der Reiter vorn es braucht"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:160
+#: data/io.github.der_felix.lotse.metainfo.xml.in:169
 msgid "A click beside a dialog closes it, unless something in it was changed"
 msgstr ""
 "Ein Klick neben einen Dialog schließt ihn, außer wenn darin etwas geändert "
 "wurde"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:161
+#: data/io.github.der_felix.lotse.metainfo.xml.in:170
 msgid ""
 "Sessions from MobaXterm with \"logout\" before their settings are imported"
 msgstr ""
 "Sitzungen aus MobaXterm mit „logout“ vor den Einstellungen werden importiert"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:167
+#: data/io.github.der_felix.lotse.metainfo.xml.in:176
 msgid "Tunnels and help in the program:"
 msgstr "Tunnel und Hilfe im Programm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:169
+#: data/io.github.der_felix.lotse.metainfo.xml.in:178
 msgid ""
 "Tunneling lists all saved tunnels with their state, to start, stop, edit and "
 "delete; a new tunnel is made in a dialog that draws its way"
@@ -5589,7 +5604,7 @@ msgstr ""
 "Stoppen, Bearbeiten und Löschen; ein neuer Tunnel entsteht in einem Dialog, "
 "der seinen Weg zeichnet"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:170
+#: data/io.github.der_felix.lotse.metainfo.xml.in:179
 msgid ""
 "Tunnels run without a terminal tab, can start with Lotse, and Lotse asks for "
 "their passwords and host keys in a dialog"
@@ -5597,7 +5612,7 @@ msgstr ""
 "Tunnel laufen ohne Terminal-Tab, können mit Lotse starten, und Lotse fragt "
 "ihre Passwörter und Host-Schlüssel in einem Dialog ab"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:171
+#: data/io.github.der_felix.lotse.metainfo.xml.in:180
 msgid ""
 "Documentation with F1, a \"?\" in every dialog, an \"i\" next to settings, "
 "and first steps in the empty session tree"
@@ -5605,7 +5620,7 @@ msgstr ""
 "Dokumentation mit F1, ein „?“ in jedem Dialog, ein „i“ neben Einstellungen "
 "und erste Schritte im leeren Sitzungsbaum"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:172
+#: data/io.github.der_felix.lotse.metainfo.xml.in:181
 msgid ""
 "The documentation pages are installed with the package, with ten guides, "
 "troubleshooting and security"
@@ -5613,7 +5628,7 @@ msgstr ""
 "Die Seiten der Dokumentation werden mit dem Paket installiert, mit zehn "
 "Anleitungen, Fehlersuche und Sicherheit"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:173
+#: data/io.github.der_felix.lotse.metainfo.xml.in:182
 msgid ""
 "A login to an SSH gateway is no longer reported as failed when the computer "
 "is busy"
@@ -5623,11 +5638,11 @@ msgstr ""
 
 #
 #
-#: data/io.github.der_felix.lotse.metainfo.xml.in:179
+#: data/io.github.der_felix.lotse.metainfo.xml.in:188
 msgid "Jump hosts, ~/.ssh/config and MobaXterm:"
 msgstr "Sprunghosts, ~/.ssh/config und MobaXterm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:181
+#: data/io.github.der_felix.lotse.metainfo.xml.in:190
 msgid ""
 "Several jump hosts as an ordered list, also for the SSH gateway of RDP and "
 "VNC; the way is shown, and an error names the station"
@@ -5635,7 +5650,7 @@ msgstr ""
 "Mehrere Sprunghosts als geordnete Liste, auch für das SSH-Gateway von RDP "
 "und VNC; der Weg wird gezeigt, und ein Fehler nennt die Station"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:182
+#: data/io.github.der_felix.lotse.metainfo.xml.in:191
 msgid ""
 "Hosts of ~/.ssh/config edited and deleted in the session dialog, only the "
 "changed options written, after a question and with a copy"
@@ -5643,7 +5658,7 @@ msgstr ""
 "Hosts aus ~/.ssh/config im Sitzungsdialog bearbeiten und löschen, nur die "
 "geänderten Optionen werden geschrieben, nach Rückfrage und mit Sicherung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:183
+#: data/io.github.der_felix.lotse.metainfo.xml.in:192
 msgid ""
 "Export into a file of MobaXterm and as a page of HTML with links for "
 "MobaXterm; the import also reads MobaXterm's page"
@@ -5652,21 +5667,21 @@ msgstr ""
 "MobaXterm; der Import liest auch die Seite von MobaXterm"
 
 #
-#: data/io.github.der_felix.lotse.metainfo.xml.in:184
+#: data/io.github.der_felix.lotse.metainfo.xml.in:193
 msgid "Hosts of ~/.ssh/config go into the export"
 msgstr "Hosts aus ~/.ssh/config kommen mit in den Export"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:185
+#: data/io.github.der_felix.lotse.metainfo.xml.in:194
 msgid "A shared connection over jump hosts no longer ends with its first tab"
 msgstr ""
 "Eine gemeinsame Verbindung über Sprunghosts endet nicht mehr mit ihrem "
 "ersten Tab"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:191
+#: data/io.github.der_felix.lotse.metainfo.xml.in:200
 msgid "Corrections to the symbols and the file browser:"
 msgstr "Korrekturen an den Symbolen und am Dateibrowser:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:193
+#: data/io.github.der_felix.lotse.metainfo.xml.in:202
 msgid ""
 "Lotse's symbols are its own and no longer depend on the icon theme of the "
 "desktop, so none is missing with the icon theme Breeze"
@@ -5674,25 +5689,25 @@ msgstr ""
 "Die Symbole von Lotse sind eigene und hängen nicht mehr vom Icon-Thema des "
 "Desktops ab, sodass mit dem Icon-Thema Breeze keines mehr fehlt"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:194
+#: data/io.github.der_felix.lotse.metainfo.xml.in:203
 msgid "Colored symbols for folders, file types and links in the file browser"
 msgstr "Farbige Symbole für Ordner, Dateitypen und Links im Dateibrowser"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:195
+#: data/io.github.der_felix.lotse.metainfo.xml.in:204
 msgid "Tools of the file browser evenly spaced, locked ones visibly dimmed"
 msgstr ""
 "Werkzeuge des Dateibrowsers in gleichen Abständen, gesperrte sichtbar "
 "abgeblendet"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:196
+#: data/io.github.der_felix.lotse.metainfo.xml.in:205
 msgid "Sizes shown short, such as \"2.2 K\" or \"35 M\""
 msgstr "Größen kurz angezeigt, etwa „2,2 K“ oder „35 M“"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:202
+#: data/io.github.der_felix.lotse.metainfo.xml.in:211
 msgid "A new layout of the window, after the model of MobaXterm:"
 msgstr "Ein neuer Aufbau des Fensters nach dem Vorbild von MobaXterm:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:204
+#: data/io.github.der_felix.lotse.metainfo.xml.in:213
 msgid ""
 "A title bar of its own and a toolbar with large colored symbols, or a "
 "compact one"
@@ -5700,7 +5715,7 @@ msgstr ""
 "Eine eigene Titelleiste und eine Werkzeugleiste mit großen farbigen Symbolen "
 "oder eine kompakte"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:205
+#: data/io.github.der_felix.lotse.metainfo.xml.in:214
 msgid ""
 "Vertical tabs for sessions, tools and files at the window edge, a sidebar "
 "that collapses, and quick connect above the session tree"
@@ -5708,7 +5723,7 @@ msgstr ""
 "Senkrechte Tabs für Sitzungen, Werkzeuge und Dateien am Fensterrand, eine "
 "einklappbare Seitenleiste und die Schnellverbindung über dem Sitzungsbaum"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:206
+#: data/io.github.der_felix.lotse.metainfo.xml.in:215
 msgid ""
 "A file browser in the sidebar, with a path field, that opens files with the "
 "program of the desktop and can follow the terminal folder"
@@ -5716,7 +5731,7 @@ msgstr ""
 "Ein Dateibrowser in der Seitenleiste mit Pfadfeld, der Dateien mit dem "
 "Programm des Desktops öffnet und dem Terminal-Ordner folgen kann"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:207
+#: data/io.github.der_felix.lotse.metainfo.xml.in:216
 msgid ""
 "Delete, new file, rename and permissions on the server, each only after a "
 "question; uploads replace files through a temporary file"
@@ -5725,7 +5740,7 @@ msgstr ""
 "einer Rückfrage; beim Hochladen werden Dateien über eine Zwischendatei "
 "ersetzt"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:208
+#: data/io.github.der_felix.lotse.metainfo.xml.in:217
 msgid ""
 "A start page tab with only a house symbol, a clearly marked active tab and a "
 "notice in the terminal before an SSH connection starts"
@@ -5734,7 +5749,7 @@ msgstr ""
 "hervorgehobener aktiver Tab und ein Hinweis im Terminal, bevor eine SSH-"
 "Verbindung aufgebaut wird"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:209
+#: data/io.github.der_felix.lotse.metainfo.xml.in:218
 msgid ""
 "A status bar with fields for host, user, time and tunnels, and the load of "
 "the server if switched on"
@@ -5742,20 +5757,20 @@ msgstr ""
 "Eine Statusleiste mit Feldern für Host, Benutzer, Zeit und Tunnel und, wenn "
 "eingeschaltet, der Serverlast"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:210
+#: data/io.github.der_felix.lotse.metainfo.xml.in:219
 msgid "The session dialog in two columns at a fixed size"
 msgstr "Der Sitzungsdialog in zwei Spalten mit fester Größe"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:216
+#: data/io.github.der_felix.lotse.metainfo.xml.in:225
 msgid "A new surface, without new protocols:"
 msgstr "Eine neue Oberfläche, ohne neue Protokolle:"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:218
+#: data/io.github.der_felix.lotse.metainfo.xml.in:227
 msgid "A start page with quick connect and the sessions opened last"
 msgstr ""
 "Eine Startseite mit Schnellverbindung und den zuletzt geöffneten Sitzungen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:219
+#: data/io.github.der_felix.lotse.metainfo.xml.in:228
 msgid ""
 "A status bar for SSH tabs with the state of the shared connection and the "
 "tunnels"
@@ -5763,13 +5778,13 @@ msgstr ""
 "Eine Statusleiste für SSH-Tabs mit dem Zustand der gemeinsamen Verbindung "
 "und der Tunnel"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:220
+#: data/io.github.der_felix.lotse.metainfo.xml.in:229
 msgid "Own symbols for the kinds of sessions, and one look for all lists"
 msgstr ""
 "Eigene Symbole für die Sitzungsarten und ein einheitliches Aussehen aller "
 "Listen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:221
+#: data/io.github.der_felix.lotse.metainfo.xml.in:230
 msgid ""
 "The file browser of an SSH tab in the sidebar, two columns in SFTP and FTP "
 "tabs"
@@ -5777,20 +5792,20 @@ msgstr ""
 "Der Dateibrowser eines SSH-Tabs in der Seitenleiste, zwei Spalten in SFTP- "
 "und FTP-Tabs"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:222
+#: data/io.github.der_felix.lotse.metainfo.xml.in:231
 msgid "RDP and VNC through an SSH gateway"
 msgstr "RDP und VNC über ein SSH-Gateway"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:223
+#: data/io.github.der_felix.lotse.metainfo.xml.in:232
 msgid "Import of sessions from MobaXterm, export and import of Lotse sessions"
 msgstr ""
 "Import von Sitzungen aus MobaXterm, Export und Import von Lotse-Sitzungen"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:224
+#: data/io.github.der_felix.lotse.metainfo.xml.in:233
 msgid "A comment for each session"
 msgstr "Ein Kommentar zu jeder Sitzung"
 
-#: data/io.github.der_felix.lotse.metainfo.xml.in:230
+#: data/io.github.der_felix.lotse.metainfo.xml.in:239
 msgid ""
 "SSH, SFTP, RDP, VNC, telnet, serial lines, FTP and FTPS in one window, with "
 "a session tree, tunnels, MultiExec and helpers such as ping, port check and "
