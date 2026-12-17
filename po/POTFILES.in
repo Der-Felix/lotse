@@ -57,6 +57,7 @@ src/sftp_browser.rs
 src/sidebar.rs
 src/split.rs
 src/stations.rs
+src/suggest.rs
 src/tabstrip.rs
 src/terminal_settings.rs
 src/terminal_view.rs

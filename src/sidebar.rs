@@ -548,6 +548,14 @@ impl SessionList {
         self.0.tree.borrow().clone()
     }
 
+    /// Every folder of the tree as it is typed ("A/B"), sorted, each above
+    /// the folders in it (GitHub issue 52).
+    pub fn folder_names(&self) -> Vec<String> {
+        let mut all = BTreeSet::new();
+        folder_paths(&self.0.tree.borrow().folders, &mut Vec::new(), &mut all);
+        all.into_iter().map(|path| path.join("/")).collect()
+    }
+
     /// The sessions in a folder and its folders, see `Tree::hosts_in`.
     pub fn hosts_in(&self, path: &[String]) -> Vec<Host> {
         self.0.tree.borrow().hosts_in(path)

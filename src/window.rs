@@ -3356,6 +3356,7 @@ impl MainWindow {
             }
         });
         dialog.set_sessions(self.session_aliases());
+        dialog.set_folders(self.sessions.folder_names());
         dialog.present(&self.window);
         dialog
     }
@@ -3949,6 +3950,7 @@ impl MainWindow {
             let mut aliases = this.session_aliases();
             aliases.retain(|alias| *alias != session.name);
             dialog.set_sessions(aliases);
+            dialog.set_folders(this.sessions.folder_names());
             dialog.present(&this.window);
             *this.session_dialog.borrow_mut() = Rc::downgrade(&dialog);
         };
@@ -3990,6 +3992,7 @@ impl MainWindow {
             let mut aliases = this.session_aliases();
             aliases.retain(|other| *other != alias);
             dialog.set_sessions(aliases);
+            dialog.set_folders(this.sessions.folder_names());
             dialog.present(&this.window);
             *this.session_dialog.borrow_mut() = Rc::downgrade(&dialog);
         };
@@ -4006,6 +4009,7 @@ impl MainWindow {
             asked: Box::new(asked),
             new_session: Box::new(new_session),
             done: Box::new(done),
+            folders: self.sessions.folder_names(),
         });
         let question = tree_actions::run(&self.window, request, &hooks);
         self.tree_question.set(question.as_ref());
@@ -13642,6 +13646,139 @@ mod tests {
             expected
         );
         window.window.close();
+    }
+
+    /// The list of suggestions below a field, and whether it is open.
+    fn suggestion_list(entry: &gtk::Entry) -> Option<(gtk::ListBox, bool)> {
+        fn list_in(widget: &gtk::Widget) -> Option<gtk::ListBox> {
+            if let Some(list) = widget.downcast_ref::<gtk::ListBox>() {
+                return Some(list.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(inner) = child {
+                if let Some(list) = list_in(&inner) {
+                    return Some(list);
+                }
+                child = inner.next_sibling();
+            }
+            None
+        }
+        let mut child = entry.first_child();
+        while let Some(widget) = child {
+            if widget.has_css_class("suggestions") {
+                return list_in(&widget).map(|list| (list, widget.is_visible()));
+            }
+            child = widget.next_sibling();
+        }
+        None
+    }
+
+    /// What the list below a field of a folder offers, if it is open.
+    fn suggested(entry: &gtk::Entry) -> Option<Vec<String>> {
+        let (list, open) = suggestion_list(entry)?;
+        if !open {
+            return None;
+        }
+        let mut out = Vec::new();
+        while let Some(row) = list.row_at_index(i32::try_from(out.len()).ok()?) {
+            let label = row.child().and_downcast::<gtk::Label>()?;
+            out.push(label.label().to_string());
+        }
+        Some(out)
+    }
+
+    /// Picks the suggestion at `index` below a field, as a click does.
+    fn pick_suggestion(entry: &gtk::Entry, index: i32) {
+        let (list, _) = suggestion_list(entry).expect("suggestions");
+        list.row_at_index(index).expect("row").activate();
+    }
+
+    /// The folders of the tree are offered where a folder is typed: in the
+    /// dialog of a session and in the question of a move (GitHub issue 52).
+    /// HOME is a throwaway copy.
+    #[test]
+    #[ignore = "needs a display"]
+    fn folders_are_offered_where_a_folder_is_typed() {
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let window = rdp_window();
+        settle(300);
+        let tree = || window.sessions.texts();
+        wait_until("tree", || tree().iter().any(|row| row == "web1"));
+        let all = ["Databases", "Office", "Office/Floor 1"];
+        assert_eq!(window.sessions.folder_names(), all);
+
+        // The dialog of a new session in a folder: the folder is filled in
+        // without opening the list.
+        window.sessions.menu_of(Some("Databases 1"));
+        window.sessions.pick("new-session");
+        let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
+        let entry = dialog.folder_entry();
+        settle(100);
+        assert_eq!(entry.text(), "Databases");
+        assert_eq!(suggested(&entry), None);
+        // Typing shows the folders that contain the text.
+        entry.set_text("floor");
+        settle(50);
+        assert_eq!(
+            suggested(&entry).as_deref(),
+            Some(&["Office/Floor 1".to_owned()][..])
+        );
+        entry.set_text("");
+        settle(50);
+        assert_eq!(suggested(&entry), None);
+        // The symbol at the end shows all of them; a pick fills the field
+        // and offers the folders below it.
+        entry.emit_by_name::<()>("icon-press", &[&gtk::EntryIconPosition::Secondary]);
+        settle(50);
+        assert_eq!(suggested(&entry), Some(all.map(str::to_owned).to_vec()));
+        pick_suggestion(&entry, 1);
+        settle(50);
+        assert_eq!(entry.text(), "Office");
+        assert_eq!(
+            suggested(&entry).as_deref(),
+            Some(&["Office/Floor 1".to_owned()][..])
+        );
+        pick_suggestion(&entry, 0);
+        settle(50);
+        assert_eq!(entry.text(), "Office/Floor 1");
+        assert_eq!(suggested(&entry), None);
+        // A new folder can still be typed.
+        entry.set_text("Lab/New");
+        settle(50);
+        assert_eq!(suggested(&entry), None);
+        assert_eq!(dialog.shown().folder, "Lab/New");
+        dialog.close();
+        settle(100);
+
+        // The question of a move offers them as well.
+        window.sessions.menu_of(Some("web1"));
+        window.sessions.pick("move");
+        wait_until("question", || window.tree_question.upgrade().is_some());
+        let question = window.tree_question.upgrade().expect("question");
+        let entry = question
+            .extra_child()
+            .and_downcast::<gtk::Entry>()
+            .expect("entry");
+        settle(100);
+        assert_eq!(suggested(&entry), None);
+        entry.set_text("data");
+        settle(50);
+        assert_eq!(
+            suggested(&entry).as_deref(),
+            Some(&["Databases".to_owned()][..])
+        );
+        pick_suggestion(&entry, 0);
+        settle(50);
+        assert_eq!(entry.text(), "Databases");
+        question.emit_by_name::<()>("response", &[&"yes"]);
+        question.force_close();
+        wait_until("moved", || tree().iter().any(|row| row == "Databases 2"));
+        window.window.close();
+        settle(200);
     }
 
     /// Both kinds of sessions through the dialog. HOME is a throwaway copy.

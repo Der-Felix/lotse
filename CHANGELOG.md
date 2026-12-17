@@ -10,6 +10,13 @@ published; none of them was uploaded.
 
 ## [Unreleased]
 
+### Added
+- The field of the folder in the dialog of a session, and in "Move to
+  Folder…", offers the folders that exist: typing shows those that
+  contain the text, the arrow at the end of the field or the down arrow
+  shows all of them, and a picked folder offers the folders in it
+  (GitHub issue 52). A new folder can still be typed.
+
 ## [1.9.0] - 2026-12-15
 
 ### Added

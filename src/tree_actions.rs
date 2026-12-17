@@ -31,6 +31,8 @@ pub struct Hooks {
     pub new_session: Box<dyn Fn(String)>,
     /// Something was changed, with what to tell the user, or it failed.
     pub done: Box<dyn Fn(Result<Option<String>, String>)>,
+    /// The folders of the tree ("A/B"), offered where a folder is typed.
+    pub folders: Vec<String>,
 }
 
 pub fn target_of(host: &Host) -> Target {
@@ -163,6 +165,15 @@ fn ask(
         }
     });
     dialog.present(Some(parent));
+    dialog
+}
+
+/// Offers `folders` below the text field of a question (GitHub issue 52).
+fn with_folders(dialog: adw::AlertDialog, folders: Vec<String>) -> adw::AlertDialog {
+    if let Some(entry) = dialog.extra_child().and_downcast::<gtk::Entry>() {
+        // Its signals keep it as long as the field is there.
+        crate::suggest::Suggestions::folders(&entry, folders);
+    }
     dialog
 }
 
@@ -365,6 +376,7 @@ pub fn run(
         | Request::CheckPort(_)
         | Request::LogInAs(_) => None,
         Request::MoveHosts(hosts, shared) => {
+            let folders = hooks.folders.clone();
             let targets: Vec<Target> = hosts.iter().map(target_of).collect();
             let heading =
                 gettext("Move {count} Sessions").replace("{count}", &hosts.len().to_string());
@@ -384,15 +396,8 @@ pub fn run(
                 );
             };
             let yes = gettext("_Move");
-            Some(ask(
-                parent,
-                &heading,
-                &body,
-                &yes,
-                false,
-                Some(&shared),
-                answer,
-            ))
+            let dialog = ask(parent, &heading, &body, &yes, false, Some(&shared), answer);
+            Some(with_folders(dialog, folders))
         }
         Request::DeleteHosts(hosts) => {
             let targets: Vec<Target> = hosts.iter().map(target_of).collect();
@@ -478,6 +483,7 @@ pub fn run(
             None
         }
         Request::Move(host, folder) => {
+            let folders = hooks.folders.clone();
             let target = target_of(&host);
             let heading = gettext("Move {name}").replace("{name}", &printable(host.name()));
             let body = gettext("Folder, e.g. Office/Floor 1. Leave it empty for no folder.");
@@ -490,15 +496,8 @@ pub fn run(
                 );
             };
             let yes = gettext("_Move");
-            Some(ask(
-                parent,
-                &heading,
-                &body,
-                &yes,
-                false,
-                Some(&folder),
-                answer,
-            ))
+            let dialog = ask(parent, &heading, &body, &yes, false, Some(&folder), answer);
+            Some(with_folders(dialog, folders))
         }
         Request::Delete(host) => {
             let target = target_of(&host);

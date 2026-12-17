@@ -6173,3 +6173,27 @@ of one number.
       REUSE.toml, debian/copyright (and in what vendor-finish.py writes)
       and po/de.po. apply-identity.sh takes letters of any language and
       refuses only what would break the files it writes.
+
+## Issues 50 to 52 (2026-12-17)
+
+414. **The folders are offered where a folder is typed.** GitHub issue 52:
+    typing the whole name of a folder in "Edit Session" is tedious.
+    - The list of suggestions below the quick-connect entry
+      (`src/suggest.rs`) serves the field of a folder as well
+      (`Suggestions::folders`): in the dialog of a session, and in the
+      question of "Move to Folder…" for one or several sessions. Its items
+      are all folders of the tree as typed, "A/B" (`SessionList::folder_names`).
+    - A typed text shows the folders that contain it, at most eight, as
+      for the hosts. The arrow symbol at the end of the field, or the down
+      arrow while the list is closed, shows all of them in a list that
+      scrolls. A picked folder fills the field and offers the folders in
+      it; the one just picked is not offered again. A folder given by the
+      program (a new session in a folder) opens no list.
+    - The field stays a text field: a new folder is typed as before, and
+      `manage::move_to` checks it as before. No GtkEntryCompletion: it is
+      deprecated since GTK 4.10.
+    - The popover leaves its field when that is destroyed, so a closed
+      dialog leaves no child behind.
+    - Tests: `folders_are_offered_where_a_folder_is_typed` (both places,
+      typing, all, picking, a new folder, the move), and
+      `suggestions_contain_the_text_and_skip_what_is_typed_in_full`.

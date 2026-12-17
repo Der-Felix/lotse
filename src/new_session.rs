@@ -24,6 +24,7 @@ use crate::ssh_config::printable;
 use crate::ssh_config_edit::{self, Change, Found, Opt, Written};
 use crate::stations::StationList;
 use crate::store::{self, Field, Include, Kind, NewSession, Outcome, Saved, SshOptions};
+use crate::suggest::Suggestions;
 use crate::tabstrip::{Kind as TabKind, kind_icon};
 use crate::terminal_settings;
 use crate::tunnel_dialog::TunnelList;
@@ -276,6 +277,8 @@ pub struct NewSessionDialog {
     user: gtk::Entry,
     domain: gtk::Entry,
     folder: gtk::Entry,
+    /// The folders that exist, offered below `folder` (GitHub issue 52).
+    folders: Suggestions,
     icon: gtk::DropDown,
     key_file: gtk::Entry,
     key_choose: gtk::Button,
@@ -551,6 +554,8 @@ impl NewSessionDialog {
         port.set_width_chars(6);
         port.set_max_width_chars(6);
 
+        let folder = entry(Some(gettext("Optional, e.g. Office/Floor 1")));
+        let folders = Suggestions::folders(&folder, Vec::new());
         let this = Rc::new(Self {
             dialog: adw::Dialog::builder()
                 .title(if editing.is_some() {
@@ -598,7 +603,8 @@ impl NewSessionDialog {
                 .build(),
             user,
             domain: entry(optional()),
-            folder: entry(Some(gettext("Optional, e.g. Office/Floor 1"))),
+            folder,
+            folders,
             icon,
             key_file,
             key_choose: chooser(crate::icons::FOLDER_OPEN, &gettext("Choose a file")),
@@ -1297,8 +1303,18 @@ impl NewSessionDialog {
     }
 
     /// Where a new session goes, if the user does not say otherwise.
+    #[cfg(test)]
+    pub fn folder_entry(&self) -> gtk::Entry {
+        self.folder.clone()
+    }
+
+    /// The folders of the tree, offered for the field of the folder.
+    pub fn set_folders(&self, folders: Vec<String>) {
+        self.folders.set_hosts(folders);
+    }
+
     pub fn set_folder(&self, folder: &str) {
-        self.folder.set_text(folder);
+        self.folders.quietly(|| self.folder.set_text(folder));
     }
 
     pub fn present(&self, parent: &impl IsA<gtk::Widget>) {
