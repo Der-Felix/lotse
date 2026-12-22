@@ -28,8 +28,12 @@ kein Zero-Copy/DMA-BUF (erst wenn eine Messung es rechtfertigt).
   Ausnahme Windows-Port: auf dem Windows-Rechner des Nutzers rustup mit genau
   1.85.1-x86_64-pc-windows-gnu und MSYS2 UCRT64 (GTK, libadwaita, FreeRDP,
   libvncclient, gcc); Umgebung aus ~/.cache/lotse-nightly/windows-env.ps1.
+  Ausnahme macOS-Port: auf dem Mac des Nutzers rustup mit genau 1.85.1 und
+  Homebrew (GTK, libadwaita, VTE, FreeRDP, libvncclient); Homebrew-Pakete
+  installiert der Nutzer. Anleitung und Stand: docs/MACOS.md, Branch macos.
 - Verteilung: Windows ueber den Microsoft Store (MSIX) und als .exe auf GitHub;
-  macOS spaeter ueber den App Store und als .dmg auf GitHub.
+  macOS zuerst als .dmg auf GitHub (Apple Silicon); der App Store ist
+  zurueckgestellt (DECISIONS 418).
   Die CI ist auf Rust 1.85 festgelegt.
 - GTK 4.18.6, libadwaita 1.7.6, VTE 0.80.1 (GTK4), FreeRDP 3.15.0, libsecret 0.21.7
 - RDP-Testziel: ein Windows-RDS-Server mit NLA im eigenen Netz (hier 192.0.2.10 Port 3389 genannt)
@@ -52,7 +56,8 @@ Konfiguration nur in Plaintext (TOML), die Regel fuer Aenderungen auf dem Server
 ohne ControlMaster: Tab, SFTP-Browser und Tunnel melden sich dort je fuer sich
 an (beschlossen 2026-12-07, DECISIONS 317). Eigenes Terminal auf Windows mit
 ConPTY und alacritty_terminal; neue Abhaengigkeiten nur fuer Windows:
-alacritty_terminal, windows-sys.
+alacritty_terminal, windows-sys. macOS (DECISIONS 418): VTE wie unter Linux,
+Passwoerter im Schluesselbund ueber security-framework (nur fuer macOS).
 - GUI: GTK4 + minimal libadwaita (AdwTabView, Dark-Mode), kompaktes CSS.
   Layout: linke Seitenleiste (Session-Baum / SFTP-Browser umschaltbar),
   Quick-Connect-Leiste oben, Tabs, Split-Views per GtkPaned.

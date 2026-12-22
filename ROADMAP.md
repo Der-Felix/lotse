@@ -32,8 +32,8 @@ Worth having and possible within the rules of the project; not scheduled.
 - **Windows**: out of preview after tests on Windows 10 and 11 (so far
   Windows Server 2025 only), and in the Microsoft Store (MSIX) besides the
   setup and the zip on GitHub.
-- **macOS**: a port as described in [docs/PORTING.md](docs/PORTING.md),
-  then a `.dmg` on GitHub and the App Store.
+- **macOS**: begun; the steps are in [docs/MACOS.md](docs/MACOS.md). First a
+  `.dmg` for Apple Silicon on GitHub; the App Store is put off.
 - **Debian**: an ITP and the way into Debian main
   ([docs/PACKAGING.md](docs/PACKAGING.md)); until then the APT repository
   on GitHub.

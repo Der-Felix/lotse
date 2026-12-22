@@ -6277,3 +6277,20 @@ of one number.
     - Test: `folders_are_offered_where_a_folder_is_typed` emits the press.
       Tried once with real clicks under Xvfb (xdotool), in the session
       dialog and the quick connect; not in a GNOME or KDE session.
+
+418. **The macOS port begins.** The user decided it on 2026-12-22 and has a
+    Mac with Apple Silicon to test on.
+    - Three steps, each tried by the user: SSH, SFTP and tunnels; then RDP
+      and VNC; then a signed `.dmg` on GitHub. Work order: docs/MACOS.md.
+    - VTE as on Linux, from Homebrew. Not the terminal of Windows, unless
+      VTE proves bad under the macOS backend of GTK.
+    - rustup with 1.85.1 on the Mac of the user, as on the Windows machine.
+      The packages of Homebrew are installed by the user.
+    - `security-framework` for the keychain, for macOS only. It is in
+      Cargo.lock already, through rustls-platform-verifier. Not `keyring`:
+      thinner, and Debian builds neither.
+    - The App Store is put off: its sandbox does not fit starting the `ssh`
+      of the system and reading `~/.ssh`, and the GPL is regarded as hard to
+      combine with its terms. This replaces the earlier plan in CLAUDE.md.
+    - Work happens on the branch `macos`, so that `main` stays ready for a
+      release. Nothing of it was built on a Mac yet.

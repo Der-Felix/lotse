@@ -13,6 +13,8 @@ rustup, or that list these two points as open, predate that.
 Section 11, "Planned crate structure", was added on 2026-12-01. It is a plan with
 notes on the code, not research.
 
+The work on macOS and its state are in [MACOS.md](MACOS.md) since 2026-12-22.
+
 ## How to read this
 
 Evidence:
