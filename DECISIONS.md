@@ -6339,3 +6339,49 @@ of one number.
     - Both faults of VTE were shown without Lotse, in a small program in C and
       one in Python. They were not reported to VTE.
     - Not checked: the build and the tests on Linux and Windows after this.
+
+421. **RDP and VNC on macOS.** 2026-12-23, macOS 27.3 with FreeRDP 3.35.0 of
+    Homebrew. The user asked for it before step 1 was done.
+    - Messages go over a stream socket with their length and the number of
+      descriptors in front, since macOS has no SOCK_SEQPACKET for local
+      sockets. SO_SNDLOWAT is the size of the largest message: with less room
+      the socket takes nothing and is not writable, so that nothing is ever
+      sent in part (300,000 messages of all sizes, none in part). SO_RCVBUF
+      has to be raised as well: with the default one a socket that was full
+      did not become writable again, whatever was read. Datagram sockets were
+      not taken: a full one is reported as an error, not by poll.
+    - Shared memory is `shm_open` with an immediate `shm_unlink`. macOS sets
+      its size once and refuses to change it, which replaces the seals. A
+      descriptor is taken for shared memory if fstat names no type for it.
+      Sizes are rounded up to 16 KiB. The worker makes its own memory for the
+      clipboard, as on Linux; under a sandbox that would be different.
+    - The worker watches its parent with NOTE_EXIT and kills itself; it sets
+      RLIMIT_CORE to 0 and PT_DENY_ATTACH, in place of PR_SET_PDEATHSIG and
+      PR_SET_DUMPABLE.
+    - winpr closes the descriptor of `CreateFileDescriptorEvent` with the
+      event where there is no eventfd. The shim did that at each wait, and
+      every RDP session ended right after its start. On macOS the event gets a
+      copy, once for the connection. Linux and Windows are as before.
+    - Keys go by their place, from a table of Carbon's keycodes to those of
+      XKB. On ISO keyboards macOS swaps the keys left of 1 and beside the left
+      Shift; `KBGetLayoutType` says so. Of Caps Lock macOS reports only the
+      state, so it is sent as the state of the lock keys. The keypad always
+      types digits, so Num Lock is always reported as on. The layout comes
+      from the input source, not from GDK. Carbon is a framework of the
+      system, no new dependency.
+    - `platform::DESKTOPS` and the message that RDP and VNC do not work are
+      gone.
+    - What was tried and what was not is in docs/MACOS.md. Not checked: Linux
+      and Windows, which share the changes of csrc/shim.c, src/rdp/tab.rs,
+      src/window.rs and src/new_session.rs.
+
+422. **Lotse.app for trying, its symbol and LANG.** 2026-12-23.
+    - `scripts/macos-app.sh` makes an app bundle from a built program. The
+      symbol of Lotse is not changed; it stands on a light plate of 824 of
+      1024 points, since macOS puts symbols of another shape on a plate of its
+      own.
+    - What the Finder starts has no LANG, and a shell in the terminal took
+      umlauts for bytes. Lotse sets LANG at the start if the environment names
+      no language: language and region of the user, else the language in its
+      own country, else en_US, each only if macOS has it, because ssh passes
+      the name on to servers.

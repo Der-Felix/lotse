@@ -2,6 +2,15 @@
 
 # Status
 
+## macOS, step 2: RDP and VNC against test servers
+
+DECISIONS 421, on the branch `macos`. RDP and VNC are offered on macOS and
+work without the window against test servers on the same Mac: login, image,
+keys, mouse, and for RDP the clipboard and a new size. 112 and 270 unit tests,
+clippy and fmt pass there. The user opened an RDP session to a real Windows server
+in the window. Not tried: VNC in the window, the clipboard and special keys
+there, full screen; Linux and Windows after these changes.
+
 ## macOS, step 1: first run on a Mac
 
 DECISIONS 420, on the branch `macos`. Lotse builds and runs on macOS 27.3

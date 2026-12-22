@@ -2,9 +2,11 @@
 
 # Working on the macOS port
 
-State: 2026-12-22. Step 1 builds and runs on a Mac (macOS 27.3, Apple
+State: 2026-12-23. Step 1 builds and runs on a Mac (macOS 27.3, Apple
 Silicon); what was tried and what was not is under "Tried on a Mac" below. The
-user has not tried it yet, so step 1 is not done. This page is the work order for whoever continues on a Mac. The research behind it is in
+user has not tried it yet, so step 1 is not done. RDP and VNC of step 2 work
+against test servers, RDP also with a real Windows server; what is missing is
+under "Step 2". This page is the work order for whoever continues on a Mac. The research behind it is in
 [PORTING.md](PORTING.md), the decision is 418 in
 [DECISIONS.md](../DECISIONS.md). What is marked (to check) is an expectation,
 not a finding.
@@ -15,7 +17,7 @@ A `.dmg` for Apple Silicon on GitHub, in three steps. After each one the user
 tries the result on the Mac. Nothing is published before step 3 is done.
 
 1. **Lotse starts on the Mac**: window, session tree, SSH terminal, SFTP,
-   tunnels, passwords in the keychain. RDP and VNC are hidden.
+   tunnels, passwords in the keychain.
 2. **RDP and VNC**: messages between Lotse and the worker, shared memory,
    keyboard, clipboard, full screen.
 3. **The package**: app bundle with its libraries, symbol, signature,
@@ -86,7 +88,6 @@ What is written, and what to check of it:
 | `macos/process.rs` | SIGHUP ignored through `sh` and `trap` (tried with a real ssh on Linux), parents and arguments of processes, who listens on a port (`lsof`) | its unit tests; a tunnel with a password (askpass finds the login through the parents) |
 | the lock in `unix/ssh.rs` | `F_OFD_SETLK`, which the libc crate has for macOS as well | that two running Lotse see each other |
 | `macos/viewers.rs`, `src/opened.rs` | files that might run are never given to their program: as text (`open -t`) or in the Finder (`open -R`) | both; that a `.command` file asks |
-| `macos/rdp.rs` | a stub: nothing works, the tiles are hidden, a stored RDP or VNC session says that it does not work yet | |
 | `build.rs`, `csrc/vnc.c` | libintl is linked; `memset_s` instead of `explicit_bzero` | that the C files compile with clang |
 | Shortcuts | Ctrl, as on Linux | GTK does not turn them into Cmd; ask the user which they want before changing any |
 
@@ -137,15 +138,65 @@ Then the steps of the CI job `macos` that build the whole program lose their
 `continue-on-error`, and this page and `STATUS.md` say what was tested and what
 was not.
 
-## Step 2, known so far
+## Step 2
 
-- No `SOCK_SEQPACKET` for local sockets: a stream with a length in front of
-  each message and a buffer for partial ones. This can be written and tested on
-  Linux.
-- No memfd and no seals: `shm_open` and at once `shm_unlink`, sized once by
-  the main process; the receiver checks the size. Memory of the worker for the
-  clipboard has to be created by the main process.
-- No `PR_SET_PDEATHSIG`: `kqueue` with `NOTE_EXIT` on the parent, besides the
-  end of the socket.
+What is written (decision 421):
+
+| Place | What it does |
+|---|---|
+| `macos/ipc.rs` | messages with descriptors over a stream socket, each sent whole or not at all |
+| `macos/shm.rs` | shared memory without a name, whose size macOS fixes itself |
+| `macos/rdp.rs` | the worker; it ends with Lotse through a kqueue, writes no core dump and refuses debuggers |
+| `macos/keys.rs` | keycodes, Caps Lock and the layout of the keyboard. Command is the Windows key, Option is Alt, the right Option AltGr |
+| `csrc/shim.c` | winpr closes the descriptor of an event on macOS, so it gets a copy |
+
+The tests of the RDP tab need a window and cannot run on macOS. In their
+place a test plays the main process against a real server: certificate,
+login, image, keys, mouse, a long text of the clipboard, a new size, the end,
+and that no descriptors pile up:
+
+```sh
+D="$HOME/.cache/lotse-nightly/rdptest"; mkdir -p "$D/home"
+cc -std=gnu17 scripts/rdp-test-server.c -o "$D/server" $(pkg-config --cflags --libs freerdp3 freerdp-server3 winpr3)
+openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=lotse-test -days 2 -keyout "$D/key.pem" -out "$D/cert.pem"
+{ winpr-hash -u lotsetest -p throwaway -f sam; echo; } > "$D/sam"
+HOME="$D/home" "$D/server" 3390 "$D/cert.pem" "$D/key.pem" "$D/sam" > "$D/server.log" 2>&1 &
+cargo build --locked
+LOTSE_TEST_WORKER="$CARGO_TARGET_DIR/debug/lotse" LOTSE_TEST_RDP_LOG="$D/server.log" \
+    cargo test --locked -p lotse a_session_with_a_real_server -- --ignored
+```
+
+On 2026-12-23 this passed, and a worker showed the image of a small VNC
+server (libvncserver) after a login with a password, and sent it a key and the
+pointer. On the same day the user opened an RDP session to a real Windows
+server in the window: NLA, the image at 4556 x 2442 on a Retina display with a
+dynamic size, decoded by the CPU; the keys of a German keyboard and connecting
+again work.
+
+Not tried: a VNC session in the window, the clipboard of
+macOS in both directions, pictures and files in it, full screen, scrolling with the trackpad, sleep and wake.
+
+Known gaps:
+
 - `inhibit_system_shortcuts` does nothing in the macOS backend of GTK 4.18.6;
-  newer versions were not checked.
+  newer versions were not checked. Cmd+Tab and the like stay with macOS.
+- A program that another thread starts just while a worker is started could
+  inherit the socket (macOS has no `SOCK_CLOEXEC`).
+
+## Step 3, begun
+
+`scripts/macos-app.sh PROGRAM DIR` makes `Lotse.app` with the symbol and the
+translations, for trying it on the same Mac:
+
+```sh
+scripts/macos-app.sh "$CARGO_TARGET_DIR/debug/lotse" "$HOME/.cache/lotse-nightly"
+open "$HOME/.cache/lotse-nightly/Lotse.app"
+```
+
+The symbol is that of the other systems on a light plate, in the shape that
+macOS gives all symbols. Started like this Lotse has no `LANG`, and sets it
+itself (`macos/locale.rs`), as the Terminal of macOS does.
+
+Missing: the libraries of Homebrew and what GTK loads (schemas, symbols,
+picture loaders), the documentation in `Resources/doc`, the signature with a
+"Developer ID Application" certificate, notarization, and the `.dmg`.
