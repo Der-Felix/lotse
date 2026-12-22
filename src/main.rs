@@ -104,6 +104,9 @@ fn main() -> glib::ExitCode {
             glib::ExitCode::FAILURE
         };
     }
+    // Before the first terminal is started.
+    #[cfg(target_os = "macos")]
+    platform::limit_open_files();
     // What Lotse starts ends with it, also when it is ended from outside.
     #[cfg(windows)]
     platform::end_children_with_lotse();

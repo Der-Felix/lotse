@@ -44,6 +44,26 @@ pub fn unix_socket() -> io::Result<OwnedFd> {
     }
 }
 
+/// The most files that Lotse and what it starts may have open; the usual limit
+/// of a program on macOS is 256, that of a shell often much higher.
+const MAX_FILES: libc::rlim_t = 10_240;
+
+/// Lowers a high limit of open files to `MAX_FILES`. VTE keeps 8 bytes for each
+/// file that may be open on the stack when it starts a process (`fdwalk` in
+/// its src/missing.cc): from about a million on that is more than the whole
+/// stack, and every terminal would end at once; without a limit VTE refuses.
+/// A shell passes its limit on to a Lotse that is started in it.
+pub fn limit_open_files() {
+    // SAFETY: plain calls with a structure of our own.
+    unsafe {
+        let mut limit: libc::rlimit = std::mem::zeroed();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur > MAX_FILES {
+            limit.rlim_cur = MAX_FILES;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
+}
+
 /// Makes the directory of `Paths::runtime`, which macOS does not. Blocking.
 pub fn prepare_runtime(dir: &Path) -> Result<(), String> {
     files::create_private_dirs(dir).map_err(|error| error.to_string())
@@ -150,6 +170,33 @@ mod tests {
         assert!(alive(own) && !alive(u32::MAX));
         assert_eq!(parent_of(own), Some(std::os::unix::process::parent_id()));
         assert_eq!(last_argument(own), std::env::args().next_back());
+    }
+
+    /// In a process of its own, since the limit is one of the whole process.
+    #[test]
+    fn a_high_limit_of_open_files_is_lowered() {
+        use std::os::unix::process::CommandExt;
+        let limit_after = |before: libc::rlim_t| {
+            let mut command = Command::new("sh");
+            command.args(["-c", "ulimit -Sn"]);
+            // SAFETY: only getrlimit and setrlimit, between fork and exec.
+            unsafe {
+                command.pre_exec(move || {
+                    let mut limit: libc::rlimit = std::mem::zeroed();
+                    libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit);
+                    limit.rlim_cur = before;
+                    if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    limit_open_files();
+                    Ok(())
+                });
+            }
+            let out = command.output().expect("sh");
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        assert_eq!(limit_after(20_000), "10240");
+        assert_eq!(limit_after(256), "256");
     }
 
     #[test]

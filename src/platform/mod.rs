@@ -26,6 +26,8 @@ use windows as system;
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 compile_error!("Lotse has no platform code for this system yet, see docs/PORTING.md");
 
+#[cfg(target_os = "macos")]
+pub use system::process::limit_open_files;
 #[cfg(unix)]
 pub use system::process::{alive, last_argument};
 #[cfg(all(any(windows, target_os = "macos"), not(test)))]
