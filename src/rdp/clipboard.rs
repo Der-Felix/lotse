@@ -237,8 +237,12 @@ pub fn uri_list(files: &[gtk::gio::File]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use gtk::gio;
 
+    /// Not on Windows, where these paths are not absolute and Lotse lists no
+    /// files yet (`has_files`).
+    #[cfg(unix)]
     #[test]
     fn only_local_files_are_listed() {
         let files = [
