@@ -88,13 +88,21 @@ pub fn is_host_name(host: &str) -> bool {
         && !host.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// How long ping waits for an answer: two seconds, which macOS wants in
+/// milliseconds.
+const PING_WAIT: &str = if cfg!(target_os = "macos") {
+    "2000"
+} else {
+    "2"
+};
+
 /// The command line of ping; numbers only, so that it does not wait for names.
 pub fn ping_arguments(host: &str) -> Option<Vec<String>> {
     if !is_host_name(host) {
         return None;
     }
     let count = PING_COUNT.to_string();
-    let argv = ["ping", "-n", "-c", &count, "-W", "2", "--", host];
+    let argv = ["ping", "-n", "-c", &count, "-W", PING_WAIT, "--", host];
     Some(argv.iter().map(|a| (*a).to_owned()).collect())
 }
 
@@ -109,7 +117,9 @@ pub struct Ping {
 
 /// The summary of ping (iputils, run with LC_ALL=C):
 /// "4 packets transmitted, 3 received, 25% packet loss, time 3004ms" and
-/// "rtt min/avg/max/mdev = 0.021/0.022/0.024/0.001 ms".
+/// "rtt min/avg/max/mdev = 0.021/0.022/0.024/0.001 ms". That of macOS:
+/// "4 packets transmitted, 3 packets received, 25.0% packet loss" and
+/// "round-trip min/avg/max/stddev = 0.021/0.022/0.024/0.001 ms".
 pub fn ping_summary(output: &str) -> Option<Ping> {
     let mut found = None;
     let mut average = None;
@@ -118,7 +128,10 @@ pub fn ping_summary(output: &str) -> Option<Ping> {
             let received = rest.split(' ').next()?;
             found = Some((sent.trim().parse().ok()?, received.parse().ok()?));
         }
-        if let Some(values) = line.strip_prefix("rtt min/avg/max/mdev = ") {
+        let times = line
+            .strip_prefix("rtt min/avg/max/mdev = ")
+            .or_else(|| line.strip_prefix("round-trip min/avg/max/stddev = "));
+        if let Some(values) = times {
             average = values
                 .split('/')
                 .nth(1)
@@ -298,9 +311,18 @@ mod tests {
         assert_eq!(
             ping_arguments("host.example"),
             Some(
-                ["ping", "-n", "-c", "4", "-W", "2", "--", "host.example"]
-                    .map(str::to_owned)
-                    .to_vec()
+                [
+                    "ping",
+                    "-n",
+                    "-c",
+                    "4",
+                    "-W",
+                    PING_WAIT,
+                    "--",
+                    "host.example"
+                ]
+                .map(str::to_owned)
+                .to_vec()
             )
         );
         for bad in ["", "-f", "a b", "a\nb", &"a".repeat(254)] {
@@ -317,6 +339,17 @@ mod tests {
                 sent: 4,
                 received: 3,
                 average: Some(0.022)
+            })
+        );
+        let output = "--- 127.0.0.1 ping statistics ---\n\
+            4 packets transmitted, 3 packets received, 25.0% packet loss\n\
+            round-trip min/avg/max/stddev = 0.050/0.071/0.094/0.016 ms\n";
+        assert_eq!(
+            ping_summary(output),
+            Some(Ping {
+                sent: 4,
+                received: 3,
+                average: Some(0.071)
             })
         );
         let lost = "4 packets transmitted, 0 received, 100% packet loss, time 3060ms\n";

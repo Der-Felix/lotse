@@ -10,8 +10,8 @@ use gtk::{gdk, glib, pango};
 use lotse_core::platform::Paths;
 use vte4::prelude::*;
 
-use super::paths::LinuxPaths;
 use crate::i18n::gettext;
+use crate::platform::system::paths::SystemPaths;
 use crate::terminal::{Command, Directory, Look, Source, Terminal, TitleChanged, Typed};
 
 /// PCRE2_CASELESS and PCRE2_MULTILINE, as VTE wants them for a search.
@@ -371,7 +371,7 @@ impl Terminal for VteTerminal {
         self.with(|terminal| {
             terminal.spawn_async(
                 vte4::PtyFlags::DEFAULT,
-                LinuxPaths.home().to_str(),
+                SystemPaths.home().to_str(),
                 &argv,
                 &env,
                 glib::SpawnFlags::SEARCH_PATH,

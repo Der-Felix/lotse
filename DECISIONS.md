@@ -6294,3 +6294,22 @@ of one number.
       combine with its terms. This replaces the earlier plan in CLAUDE.md.
     - Work happens on the branch `macos`, so that `main` stays ready for a
       release. Nothing of it was built on a Mac yet.
+
+419. **Step 1 of macOS is written before a Mac sees it.** The user asked for
+    it on 2026-12-22.
+    - What Linux and macOS share moved to `src/platform/unix/` (terminal,
+      ssh, signals, telnet and serial, gettext); what differs is in
+      `process.rs`, `paths.rs`, `keyring.rs` and `rdp.rs` of each system.
+      The readers of /proc in askpass and the tunnels are in
+      `linux/process.rs` now. Linux and Windows behave as before.
+    - `env` of macOS cannot ignore SIGHUP: `sh -c 'trap "" HUP; exec "$@"'`
+      does it in the same process.
+    - Control sockets in `~/.cache/run/lotse`: the temporary folder of
+      macOS is too long for the path of a socket, and /tmp is cleared.
+    - Files that might run are asked for as on Windows (decision 378), since
+      the Terminal of macOS runs a script that is opened.
+    - Checked on Windows with `cargo clippy --target aarch64-apple-darwin`:
+      the user allowed the `rust-std` of that target for 1.85.1. A stand-in
+      for the C compiler was used, so no C was compiled and nothing linked.
+    - The CI builds and tests the whole program on macOS as well, for the
+      branch `macos` too; its failures do not make the run red yet.

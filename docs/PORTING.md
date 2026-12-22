@@ -300,7 +300,8 @@ The interfaces, as they are [in the tree]:
 | types, chosen by `cfg`, no trait | src/platform/rdp.rs | `Handle` (`create`, `write_blob`, `read_blob`, `read_image`, `try_clone`, `map`), `Mapping` (`new`, `as_ptr`, `len`), `Channel` (`pair`, `send`, `receive`, `wait`, `has_input`, `wait_handle`, `watch_readable`, `watch_writable`), `Worker` (`spawn`, `from_child`, `watch`, `exited`, `kill`), `WaitHandle`, `enter_worker()`; shared enums `Interest`, `Ending`, `EnterError`, struct `Received` |
 | functions, chosen by `cfg` | core/src/files/mod.rs | `Access`, `open_without_blocking`, `create_new`, `set_access`, `create_private_dir`, `is_private`, `is_replaceable` |
 
-The Linux implementations are in `src/platform/linux/`: `paths.rs`,
+The Linux implementations are in `src/platform/linux/` and, shared with macOS,
+`src/platform/unix/`: `paths.rs`,
 `keyring.rs` (with `csrc/keyring.c`), `ssh.rs`, `terminal.rs`, `i18n.rs`,
 `signals.rs`, `rdp.rs`, `ipc.rs`, `shm.rs`. [in the tree]
 
@@ -435,14 +436,14 @@ what the other systems need is [CONJECTURE] unless a section above says more.
 - **Process reaping relies on SIGCHLD or pidfd.** The worker and a terminal
   process whose tab was closed early are reaped by a GLib child watch
   (`src/platform/linux/rdp.rs`, `Worker::watch`;
-  `src/platform/linux/terminal.rs`, `reap`), and VTE reaps the others. The
+  `src/platform/unix/terminal.rs`, `reap`), and VTE reaps the others. The
   helpers on the tokio runtime (`src/io.rs`, `src/sftp/client.rs`) are reaped
   by tokio, which on Linux uses a pidfd or SIGCHLD; the code takes care never
   to drop a running child, so that tokio's own SIGCHLD handling for orphans is
   not needed (decision 103). On macOS both GLib and tokio depend on SIGCHLD
   and have to coexist. Windows has neither: a process is a handle that is
   waited for and closed, `Worker` holds a pid and calls `kill`, and
-  `src/platform/linux/ssh.rs` (`wait_all`) kills a process group by a negative
+  `src/platform/unix/ssh.rs` (`wait_all`) kills a process group by a negative
   pid.
 - **`is_plain_name` is not enough for Windows file names.** It refuses the
   empty name, `.`, `..`, `/` and NUL (`core/src/remote.rs`). `local_name` for
@@ -473,7 +474,7 @@ what the other systems need is [CONJECTURE] unless a section above says more.
     is portable, but the list of FreeRDP's log settings on Windows was not
     checked.
   - Jump hosts (decision 290, step 47): core writes `-J`; the Linux launcher
-    (`src/platform/linux/ssh.rs`, `outliving`) turns it into a ProxyCommand
+    (`src/platform/unix/ssh.rs`, `outliving`) turns it into a ProxyCommand
     with `env --ignore-signal=HUP` (GNU coreutils 8.31 or later), `2>/dev/tty`
     and `SHELL=/bin/sh`. The cause (the proxy dies with the process group of
     the terminal) is Unix and likely the same on macOS, whose `env` has no

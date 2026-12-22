@@ -3,7 +3,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
@@ -20,12 +20,15 @@ use lotse_core::platform::Paths;
 use lotse_core::ssh::{self, Endpoint, Launcher, Resolved, Target};
 use lotse_core::tunnels::Tunnel;
 
-use super::paths::LinuxPaths;
 use crate::i18n::gettext;
+use crate::platform::system::paths::SystemPaths;
+use crate::platform::system::process::{
+    self, IGNORE_HANGUP, READ_LOCK, SOCKET_PATH_MAX, WRITE_LOCK,
+};
 
 /// Room for `/`, the 40 characters of %C and the 17-character suffix ssh adds
-/// while creating the socket, within the 107 usable bytes of sun_path.
-const MAX_DIR_LEN: usize = 107 - 1 - 40 - 17;
+/// while creating the socket, within the usable bytes of sun_path.
+const MAX_DIR_LEN: usize = SOCKET_PATH_MAX - 1 - 40 - 17;
 
 /// Lotse's own ssh configuration as ssh is given it: as it is. The
 /// ProxyCommand of jump hosts is built here and quotes it (`outliving`).
@@ -41,7 +44,7 @@ impl Launcher for OpenSsh {
     }
 
     fn prepare(&self) -> Result<PathBuf, String> {
-        let dir = prepare_control_dir(LinuxPaths.runtime())?;
+        let dir = prepare_control_dir(SystemPaths.runtime())?;
         if !ensure_lock(&dir) {
             return Err(gettext("the lock file cannot be used"));
         }
@@ -64,14 +67,14 @@ impl Launcher for OpenSsh {
     fn keep_on_hangup(&self, mut command: Command) -> Command {
         // A SIGHUP that is ignored stays ignored in ssh and in the
         // connection that it forks, as for the proxy of a way (`proxy_command`).
-        let mut argv = vec!["env".to_owned(), "--ignore-signal=HUP".to_owned()];
+        let mut argv: Vec<String> = IGNORE_HANGUP.iter().map(|&a| a.to_owned()).collect();
         argv.append(&mut command.argv);
         command.argv = argv;
         command
     }
 
     fn start_up(&self) {
-        let Ok(dir) = prepare_control_dir(LinuxPaths.runtime()) else {
+        let Ok(dir) = prepare_control_dir(SystemPaths.runtime()) else {
             return;
         };
         if !ensure_lock(&dir) {
@@ -110,13 +113,13 @@ impl Launcher for OpenSsh {
     }
 
     fn end(&self, control_paths: &[PathBuf]) {
-        if let Ok(dir) = prepare_control_dir(LinuxPaths.runtime()) {
+        if let Ok(dir) = prepare_control_dir(SystemPaths.runtime()) {
             alone(&dir, || end(control_paths, END_TIME));
         }
     }
 
     fn shut_down(&self) {
-        if let Ok(dir) = prepare_control_dir(LinuxPaths.runtime()) {
+        if let Ok(dir) = prepare_control_dir(SystemPaths.runtime()) {
             alone(&dir, || end(&sockets(&dir), END_TIME));
         }
     }
@@ -212,7 +215,7 @@ fn ensure_lock(dir: &Path) -> bool {
         return false;
     };
     let limit = Instant::now() + LOCK_TIME;
-    while !set_lock(&file, libc::F_RDLCK) {
+    while !set_lock(&file, READ_LOCK) {
         if Instant::now() >= limit {
             return false;
         }
@@ -232,10 +235,10 @@ fn alone(dir: &Path, work: impl FnOnce()) {
     }
     let guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(file) = &*guard else { return };
-    if set_lock(file, libc::F_WRLCK) {
+    if set_lock(file, WRITE_LOCK) {
         work();
         // Weakening a lock cannot conflict with others.
-        if !set_lock(file, libc::F_RDLCK) {
+        if !set_lock(file, READ_LOCK) {
             glib::g_warning!("lotse", "the lock stays exclusive");
         }
     }
@@ -246,7 +249,7 @@ fn alone(dir: &Path, work: impl FnOnce()) {
 fn is_dead(path: &Path) -> bool {
     let bytes = path.as_os_str().as_bytes();
     // SAFETY: an all-zero address is valid. The path is copied if it fits with its
-    // final zero, and the descriptor is owned by `socket`.
+    // final zero.
     unsafe {
         let mut address: libc::sockaddr_un = std::mem::zeroed();
         if bytes.len() >= address.sun_path.len() {
@@ -256,12 +259,9 @@ fn is_dead(path: &Path) -> bool {
         for (to, from) in address.sun_path.iter_mut().zip(bytes) {
             *to = libc::c_char::from_ne_bytes([*from]);
         }
-        let flags = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
-        let fd = libc::socket(libc::AF_UNIX, flags, 0);
-        if fd < 0 {
+        let Ok(socket) = process::unix_socket() else {
             return false;
-        }
-        let socket = OwnedFd::from_raw_fd(fd);
+        };
         let size = size_of::<libc::sockaddr_un>() as libc::socklen_t;
         let rc = libc::connect(socket.as_raw_fd(), (&raw const address).cast(), size);
         rc != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ECONNREFUSED)
@@ -282,7 +282,7 @@ fn settings(target: &Target, control_dir: Option<&Path>) -> Option<String> {
         .envs(command.env)
         .stdout(Stdio::piped());
     // As the tab itself.
-    process.current_dir(LinuxPaths.home());
+    process.current_dir(SystemPaths.home());
     let mut child = start(&mut process)?;
     let mut stdout = child.stdout.take()?;
     let (sender, receiver) = mpsc::channel();
@@ -388,6 +388,7 @@ fn prepare_control_dir(runtime: Option<PathBuf>) -> Result<PathBuf, String> {
     };
     let dir = runtime.join("lotse");
     check_control_path(&dir)?;
+    process::prepare_runtime(&runtime)?;
     create_private_dir(&dir)?;
     Ok(dir)
 }
@@ -527,7 +528,23 @@ fn proxy_command(jump: &str, config: Option<&str>, errors: Errors) -> Option<Str
             format!(" 2>>{}", shell_quote(&path.replace('%', "%%")))
         }
     };
-    proxy.map(|line| format!("env --ignore-signal=HUP {line}{errors}"))
+    proxy.map(|line| format!("{} {line}{errors}", hangup_words()))
+}
+
+/// `IGNORE_HANGUP` as words for sh.
+fn hangup_words() -> String {
+    let plain = |word: &str| {
+        word.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-=".contains(&b))
+    };
+    let words = IGNORE_HANGUP.iter().map(|&word| {
+        if plain(word) {
+            word.to_owned()
+        } else {
+            shell_quote(word)
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// One word for sh, in single quotes.
@@ -543,8 +560,9 @@ mod tests {
     fn a_login_that_goes_into_the_background_ignores_the_hangup() {
         let command = OpenSsh.command(&Target::alias("t"), None);
         let kept = OpenSsh.keep_on_hangup(command.clone());
-        assert_eq!(kept.argv[..2], ["env", "--ignore-signal=HUP"]);
-        assert_eq!(kept.argv[2..], command.argv[..]);
+        let (before, after) = kept.argv.split_at(IGNORE_HANGUP.len());
+        assert_eq!(before, IGNORE_HANGUP);
+        assert_eq!(after, command.argv);
         assert_eq!((kept.title, kept.env), (command.title, command.env));
     }
 
@@ -560,7 +578,10 @@ mod tests {
         assert_eq!(argv[..3], ["ssh", "-F", config]);
         assert_eq!(
             argv[argv.len() - 3],
-            "ProxyCommand=env --ignore-signal=HUP ssh -F '/home/me/.config/lotse/ssh_config' -o ControlMaster=no -o ControlPath=none -o 'ProxyCommand=ssh -F '\\''/home/me/.config/lotse/ssh_config'\\'' -o ControlMaster=no -o ControlPath=none -W '\\''[%%h]:%%p'\\'' j1' -W '[%h]:%p' j2 2>/dev/tty"
+            format!(
+                "ProxyCommand={} ssh -F '/home/me/.config/lotse/ssh_config' -o ControlMaster=no -o ControlPath=none -o 'ProxyCommand=ssh -F '\\''/home/me/.config/lotse/ssh_config'\\'' -o ControlMaster=no -o ControlPath=none -W '\\''[%%h]:%%p'\\'' j1' -W '[%h]:%p' j2 2>/dev/tty",
+                hangup_words()
+            )
         );
         // A percent sign in the path is no token, also one station further in.
         let odd = "/home/me/100%/ssh_config";
@@ -584,7 +605,7 @@ mod tests {
             argv[argv.len() - 4..],
             [
                 "-o",
-                "ProxyCommand=env --ignore-signal=HUP ssh -o ControlMaster=no -o ControlPath=none -W '[%h]:%p' j1 2>/dev/tty",
+                format!("ProxyCommand={} ssh -o ControlMaster=no -o ControlPath=none -W '[%h]:%p' j1 2>/dev/tty", hangup_words()).as_str(),
                 "--",
                 "t"
             ]
@@ -597,7 +618,10 @@ mod tests {
         let argv = OpenSsh.command(&target, None).argv;
         assert_eq!(
             argv[argv.len() - 3],
-            "ProxyCommand=env --ignore-signal=HUP ssh -o ControlMaster=no -o ControlPath=none -o 'ProxyCommand=ssh -o ControlMaster=no -o ControlPath=none -W '\\''[%%h]:%%p'\\'' j1' -W '[%h]:%p' ssh://alice@j2:2222 2>/dev/tty"
+            format!(
+                "ProxyCommand={} ssh -o ControlMaster=no -o ControlPath=none -o 'ProxyCommand=ssh -o ControlMaster=no -o ControlPath=none -W '\\''[%%h]:%%p'\\'' j1' -W '[%h]:%p' ssh://alice@j2:2222 2>/dev/tty",
+                hangup_words()
+            )
         );
         // Three: the innermost twice doubled.
         target.jump = Some("a,b,c".into());
@@ -639,7 +663,10 @@ mod tests {
         let background = OpenSsh.background_command(&target, None, errors).argv;
         assert_eq!(
             background[background.len() - 3],
-            "ProxyCommand=env --ignore-signal=HUP ssh -o ControlMaster=no -o ControlPath=none -W '[%h]:%p' j1 2>>'/run/user/1000/it'\\''s 100%%'"
+            format!(
+                "ProxyCommand={} ssh -o ControlMaster=no -o ControlPath=none -W '[%h]:%p' j1 2>>'/run/user/1000/it'\\''s 100%%'",
+                hangup_words()
+            )
         );
         // Without jump hosts nothing changes, the environment neither.
         let plain = OpenSsh.command(&Target::alias("t"), None);
@@ -711,7 +738,7 @@ mod tests {
         let pid = child.id();
         wait_all(vec![child, quick], Duration::from_millis(100));
         assert!(start_time.elapsed() < Duration::from_secs(20));
-        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+        assert!(crate::platform::process_gone(pid));
     }
 
     /// It also returns in the end if the master does not go away.
@@ -740,19 +767,19 @@ mod tests {
     fn locks_of_several_instances() {
         let dir = lotse_core::testdir::TestDir::new("st-lock");
         let [a, b] = [(); 2].map(|()| open_lock(&dir).expect("lock"));
-        assert!(set_lock(&a, libc::F_RDLCK) && set_lock(&b, libc::F_RDLCK));
+        assert!(set_lock(&a, READ_LOCK) && set_lock(&b, READ_LOCK));
         // Trying in vain keeps what one has, so that nobody else is alone.
-        assert!(!set_lock(&a, libc::F_WRLCK) && !set_lock(&b, libc::F_WRLCK));
+        assert!(!set_lock(&a, WRITE_LOCK) && !set_lock(&b, WRITE_LOCK));
         drop(b);
         // Tests that start processes at the same moment hold a copy until exec.
         let limit = Instant::now() + Duration::from_secs(5);
-        while !set_lock(&a, libc::F_WRLCK) {
+        while !set_lock(&a, WRITE_LOCK) {
             assert!(Instant::now() < limit);
             std::thread::sleep(Duration::from_millis(5));
         }
         let c = open_lock(&dir).expect("lock");
-        assert!(!set_lock(&c, libc::F_RDLCK));
-        assert!(set_lock(&a, libc::F_RDLCK) && set_lock(&c, libc::F_RDLCK));
+        assert!(!set_lock(&c, READ_LOCK));
+        assert!(set_lock(&a, READ_LOCK) && set_lock(&c, READ_LOCK));
     }
 
     #[test]
@@ -774,7 +801,7 @@ mod tests {
     fn a_replaced_lock_file_is_locked_again() {
         let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = lotse_core::testdir::TestDir::new("st-again");
-        let others_see_it = || !set_lock(&open_lock(&dir).expect("lock"), libc::F_WRLCK);
+        let others_see_it = || !set_lock(&open_lock(&dir).expect("lock"), WRITE_LOCK);
         assert!(ensure_lock(&dir) && others_see_it());
         fs::remove_file(dir.join("lock")).expect("remove");
         assert!(!others_see_it());
@@ -794,7 +821,7 @@ mod tests {
         assert_eq!(ran.get(), 1);
         fs::remove_file(dir.join("lock")).expect("remove");
         let other = open_lock(&dir).expect("lock");
-        assert!(set_lock(&other, libc::F_RDLCK));
+        assert!(set_lock(&other, READ_LOCK));
         alone(&dir, count);
         assert_eq!(ran.get(), 1);
         drop(other);

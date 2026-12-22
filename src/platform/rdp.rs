@@ -53,6 +53,10 @@ pub struct Received {
 
 /// How a worker ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    target_os = "macos",
+    allow(dead_code, reason = "macOS has no workers yet")
+)]
 pub enum Ending {
     /// By itself, whatever its exit status.
     Exited,
@@ -73,8 +77,11 @@ impl Ending {
 /// Why a process cannot be a worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
-    windows,
-    allow(dead_code, reason = "Windows has no check that could fail")
+    any(windows, target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "Windows has no check that could fail, macOS no worker yet"
+    )
 )]
 pub enum EnterError {
     Unprotected,

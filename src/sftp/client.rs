@@ -520,7 +520,11 @@ mod tests {
     use super::*;
     use crate::io::tests::block_on;
 
-    const SERVER: &str = "/usr/lib/openssh/sftp-server";
+    const SERVER: &str = if cfg!(target_os = "macos") {
+        "/usr/libexec/sftp-server"
+    } else {
+        "/usr/lib/openssh/sftp-server"
+    };
 
     fn scratch(name: &str) -> lotse_core::testdir::TestDir {
         lotse_core::testdir::TestDir::new(&format!("st-sftp-{name}"))

@@ -115,6 +115,8 @@ fn tile(icon: &str, text: &str, tooltip: &str) -> gtk::ToggleButton {
 /// A serial device as the system names them.
 const EXAMPLE_DEVICE: &str = if cfg!(windows) {
     "COM3"
+} else if cfg!(target_os = "macos") {
+    "/dev/cu.usbserial-10"
 } else {
     "/dev/ttyUSB0"
 };
@@ -520,6 +522,10 @@ impl NewSessionDialog {
             tile.set_group(Some(&tiles[0]));
         }
         tiles[0].set_active(true);
+        for (tile, kind) in tiles.iter().zip(TILES) {
+            let desktop = matches!(kind, Kind::Rdp | Kind::Vnc);
+            tile.set_visible(crate::platform::DESKTOPS || !desktop);
+        }
         let (color_choices, names): (Vec<TerminalColors>, Vec<String>) =
             crate::theme::color_choices().into_iter().unzip();
         let colors: Vec<String> = std::iter::once(gettext("As in the settings"))

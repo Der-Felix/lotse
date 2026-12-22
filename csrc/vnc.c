@@ -12,6 +12,12 @@
 #else
 #include <poll.h>
 #endif
+#ifdef __APPLE__
+/* For memset_s, before anything includes string.h. */
+#define __STDC_WANT_LIB_EXT1__ 1
+#include <string.h>
+#define explicit_bzero(buffer, length) memset_s((buffer), (length), 0, (length))
+#endif
 #include <rfb/rfbclient.h>
 #include <stdarg.h>
 #include <stdio.h>

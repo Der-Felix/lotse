@@ -16,6 +16,7 @@ use lotse_core::plain::{Flow, Parity, Plain, Serial};
 use lotse_core::telnet::Telnet;
 
 use crate::i18n::gettext;
+use crate::platform::system::process::STTY_DEVICE;
 
 pub const TELNET_ARG: &str = "--telnet";
 pub const SERIAL_ARG: &str = "--serial";
@@ -208,7 +209,7 @@ fn stream_writer(stream: &TcpStream) -> impl Write + use<> {
 /// The arguments for stty that set a serial line. `raw` comes first: it
 /// clears the input flags, among them those of the flow control.
 fn line_settings(serial: &Serial) -> Vec<String> {
-    let mut settings = vec!["-F".to_owned(), serial.device.clone()];
+    let mut settings = vec![STTY_DEVICE.to_owned(), serial.device.clone()];
     // Bytes as they are, and no waiting for a carrier.
     settings.extend(["raw", "-echo", "clocal", "cread"].map(str::to_owned));
     settings.push(serial.baud.to_string());

@@ -16,6 +16,8 @@ use lotse_core::tunnels::{self, Change, Kind, Saved, Tunnel};
 use crate::i18n::gettext;
 use crate::io::{self, Failure};
 use crate::platform;
+use crate::platform::parent_of;
+pub use crate::platform::port_user;
 
 /// A shared connection that takes longer to answer is not waited for.
 const TIME: Duration = Duration::from_secs(10);
@@ -714,53 +716,7 @@ fn port_problem(port: u16, all: bool) -> Option<String> {
 
 /// Whether a process was started by this one. Blocking.
 fn own_child(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| parent_in_stat(&stat))
-        == Some(std::process::id())
-}
-
-/// The parent process in a line of /proc/PID/stat: the second field after
-/// the name, which is in parentheses and may hold any character.
-fn parent_in_stat(stat: &str) -> Option<u32> {
-    let (_, rest) = stat.rsplit_once(')')?;
-    rest.split_whitespace().nth(1)?.parse().ok()
-}
-
-/// The program that listens on a port, with its process, if it is one of
-/// this user. Blocking.
-pub fn port_user(port: u16) -> Option<(String, u32)> {
-    let mut inodes = Vec::new();
-    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
-        let text = std::fs::read_to_string(table).unwrap_or_default();
-        inodes.extend(tunnels::listening_inodes(&text, port));
-    }
-    if inodes.is_empty() {
-        return None;
-    }
-    let wanted: Vec<String> = inodes.iter().map(|i| format!("socket:[{i}]")).collect();
-    for process in std::fs::read_dir("/proc").ok()?.flatten() {
-        let Some(pid) = process
-            .file_name()
-            .to_str()
-            .and_then(|n| n.parse::<u32>().ok())
-        else {
-            continue;
-        };
-        let Ok(fds) = std::fs::read_dir(process.path().join("fd")) else {
-            continue;
-        };
-        let holds = fds.flatten().any(|fd| {
-            std::fs::read_link(fd.path())
-                .is_ok_and(|link| wanted.iter().any(|w| link.as_os_str() == w.as_str()))
-        });
-        if holds {
-            let name = std::fs::read_to_string(process.path().join("comm")).unwrap_or_default();
-            let name = lotse_core::askpass::clean(name.trim()).replace('\n', " ");
-            return Some((name, pid));
-        }
-    }
-    None
+    parent_of(pid) == Some(std::process::id())
 }
 
 /// All connections are being ended.
@@ -866,8 +822,8 @@ pub mod tests {
         let held =
             std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).expect("bind");
         let said = port_problem(port, false).expect("in use");
-        // Only Linux names the program so far.
-        let named = if cfg!(target_os = "linux") {
+        // Windows does not name the program so far.
+        let named = if cfg!(unix) {
             "is in use by"
         } else {
             "is in use"
@@ -904,9 +860,6 @@ pub mod tests {
 
     #[test]
     fn the_parent_is_read_after_the_name() {
-        assert_eq!(parent_in_stat("42 (ssh) S 7 42 42 0 -1"), Some(7));
-        assert_eq!(parent_in_stat("42 (a) b (c) S 9 42 42 0"), Some(9));
-        assert_eq!(parent_in_stat("42 (ssh"), None);
         assert!(!own_child(std::process::id()));
     }
 

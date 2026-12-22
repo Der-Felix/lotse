@@ -40,7 +40,7 @@ and has no access to the password store. It gets everything in messages.
 `ControlPersist=10` (`core/src/ssh.rs`, `command`). The first ssh to a host
 becomes the master and moves to the background; later tabs to the same host
 reuse it. Lotse adds no other options (decision 36). Which master a tab uses is
-found with `ssh -G` (`src/platform/linux/ssh.rs`, `control_path`) and tracked in
+found with `ssh -G` (`src/platform/unix/ssh.rs`, `control_path`) and tracked in
 `core/src/masters.rs` and `src/ssh_masters.rs`. Masters are ended with
 `ssh -O exit` when no tab runs on them any more (their last tab closes, or
 its session ends and the tab stays, decision 315), at the end of the program
@@ -533,4 +533,4 @@ external SIGSEGV in the worker, so `harden` resets SIGSEGV and SIGBUS (decision
 55); a process that is being started holds copies of all descriptors until it
 execs, which disturbs tests that expect an end of stream at once (decision
 106); VTE does not wait for a process whose terminal went away before the start
-was reported, so `src/platform/linux/terminal.rs` (`reap`) does.
+was reported, so `src/platform/unix/terminal.rs` (`reap`) does.

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! glibc's gettext.
+//! gettext: that of glibc, or libintl on macOS.
 
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;
 
+#[cfg_attr(target_os = "macos", link(name = "intl"))]
 unsafe extern "C" {
     fn bindtextdomain(domain: *const c_char, dir: *const c_char) -> *const c_char;
     fn bind_textdomain_codeset(domain: *const c_char, codeset: *const c_char) -> *const c_char;

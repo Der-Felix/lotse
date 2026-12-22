@@ -31,6 +31,8 @@ kein Zero-Copy/DMA-BUF (erst wenn eine Messung es rechtfertigt).
   Ausnahme macOS-Port: auf dem Mac des Nutzers rustup mit genau 1.85.1 und
   Homebrew (GTK, libadwaita, VTE, FreeRDP, libvncclient); Homebrew-Pakete
   installiert der Nutzer. Anleitung und Stand: docs/MACOS.md, Branch macos.
+  Auf dem Windows-Rechner zusaetzlich das Ziel aarch64-apple-darwin, nur zum
+  Pruefen (cargo clippy), nicht zum Bauen.
 - Verteilung: Windows ueber den Microsoft Store (MSIX) und als .exe auf GitHub;
   macOS zuerst als .dmg auf GitHub (Apple Silicon); der App Store ist
   zurueckgestellt (DECISIONS 418).

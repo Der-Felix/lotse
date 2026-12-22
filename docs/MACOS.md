@@ -2,9 +2,10 @@
 
 # Working on the macOS port
 
-State: 2026-12-22. Nothing of Lotse's user interface has been built or run on
-macOS yet; only `lotse-core` is built and tested there, by the CI. This page is
-the work order for whoever continues on a Mac. The research behind it is in
+State: 2026-12-22. The code of step 1 is written, but it was **never linked or
+run on a Mac**: on another system it passed the type check and clippy for
+`aarch64-apple-darwin` (Rust only; the C files were not compiled for macOS).
+This page is the work order for whoever continues on a Mac. The research behind it is in
 [PORTING.md](PORTING.md), the decision is 418 in
 [DECISIONS.md](../DECISIONS.md). What is marked (to check) is an expectation,
 not a finding.
@@ -63,28 +64,31 @@ libadwaita 1.10.0, VTE 0.84.3, FreeRDP 3.35.0). The feature flags in
 
 ## Step 1 in detail
 
-Start with a small trial before the long work: a window with a VTE terminal
-that runs a shell. If typing, Escape, resizing or drawing are bad under GTK's
-macOS backend, tell the user first; everything else rests on it.
+First build and start it:
 
-| Place | Today | For macOS |
+```sh
+cargo build --locked && "$CARGO_TARGET_DIR/debug/lotse"
+```
+
+Look at the terminal before anything else. If typing, Escape, resizing or
+drawing are bad under GTK's macOS backend, tell the user first; everything else
+rests on it.
+
+What is written, and what to check of it:
+
+| Place | What it does | To check on the Mac |
 |---|---|---|
-| `src/platform/mod.rs` | `compile_error!` for other systems | `mod macos`, used as `system` |
-| `Cargo.toml` | `vte4` for Linux only | also for macOS; `security-framework` 3.7 for macOS only |
-| `build.rs` | libsecret for Linux only | already right; whether `csrc/vnc.c` compiles: see `explicit_bzero` below |
-| `platform/linux/terminal.rs` | VTE | expected to be shared as it is (to check) |
-| `platform/linux/paths.rs` | XDG, `/proc/self/exe` | configuration stays in `~/.config/lotse`, as documented; `own_program` from `std::env::current_exe`; `runtime` a private folder with a short path, since the path of a socket holds at most 104 bytes |
-| `platform/linux/keyring.rs` | libsecret | keychain, generic passwords; wipe the buffers, hosts without regard to ASCII case, nothing longer than `MAX_SHORT` |
-| `platform/linux/ssh.rs` | `F_OFD_SETLK`, `SOCK_CLOEXEC`, `SOCK_NONBLOCK`, `env --ignore-signal=HUP` | macOS has none of them for sure: another lock that keeps the old one if changing fails, `fcntl` after `socket`, another way to ignore SIGHUP; ControlMaster is expected to work (to check) |
-| `src/askpass.rs` | `/proc/PID/stat` and `cmdline` | `proc_pidinfo` and `sysctl` (`KERN_PROCARGS2`) of libc |
-| `src/forwards.rs`, `src/helpers.rs` | `/proc/net/tcp`, `/proc/PID/stat`, `/proc/self/exe` for ssh-keygen; output of `ping` | find what fails and give it a macOS form or leave the check out with a note |
-| `platform/linux/signals.rs`, `i18n.rs`, `line.rs` | Unix | expected to be shared (to check); serial devices are `/dev/cu.*` |
-| `platform/linux/rdp.rs`, `ipc.rs`, `shm.rs` | memfd, `SOCK_SEQPACKET`, `prctl` | step 2; in step 1 a stub that returns errors, and the window hides RDP and VNC |
-| Tests | `/usr/lib/openssh/sftp-server` | `/usr/libexec/sftp-server` |
-| Shortcuts | Ctrl | GTK does not turn them into Cmd; ask the user which they want before changing any |
+| `src/platform/unix/` | terminal (VTE), ssh, signals, telnet and serial, translations: shared with Linux | all of it |
+| `macos/paths.rs` | the folders of Linux (`~/.config/lotse` and so on); help and translations from `Lotse.app/Contents/Resources` if there; control sockets in `~/.cache/run/lotse` | a user name longer than about 20 characters makes the path of the sockets too long (103 bytes); connections are not shared then |
+| `macos/keyring.rs` | generic passwords in the keychain, named `Lotse FTP host:21` | `LOTSE_TEST_KEYRING=1 cargo test keychain -- --ignored` writes an entry for a host that does not exist and deletes it |
+| `macos/process.rs` | SIGHUP ignored through `sh` and `trap` (tried with a real ssh on Linux), parents and arguments of processes, who listens on a port (`lsof`) | its unit tests; a tunnel with a password (askpass finds the login through the parents) |
+| the lock in `unix/ssh.rs` | `F_OFD_SETLK`, which the libc crate has for macOS as well | that two running Lotse see each other |
+| `macos/viewers.rs`, `src/opened.rs` | files that might run are never given to their program: as text (`open -t`) or in the Finder (`open -R`) | both; that a `.command` file asks |
+| `macos/rdp.rs` | a stub: nothing works, the tiles are hidden, a stored RDP or VNC session says that it does not work yet | |
+| `build.rs`, `csrc/vnc.c` | libintl is linked; `memset_s` instead of `explicit_bzero` | that the C files compile with clang |
+| Shortcuts | Ctrl, as on Linux | GTK does not turn them into Cmd; ask the user which they want before changing any |
 
-`csrc/vnc.c` wipes the password with `explicit_bzero`, which macOS lacks;
-`memset_s` is there instead.
+`scripts/ui-test.sh` needs Xvfb and does not run on macOS.
 
 Done when, on the Mac:
 
@@ -98,8 +102,9 @@ Done when, on the Mac:
 - the user has tried it: typing with a German keyboard, copy and paste,
   scrolling, dark and light, a Retina display.
 
-Then the CI job `macos` builds the whole program instead of the core only,
-and this page and `STATUS.md` say what was tested and what was not.
+Then the steps of the CI job `macos` that build the whole program lose their
+`continue-on-error`, and this page and `STATUS.md` say what was tested and what
+was not.
 
 ## Step 2, known so far
 

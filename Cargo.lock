@@ -783,6 +783,7 @@ dependencies = [
  "lotse-core",
  "russh-sftp",
  "rustls-platform-verifier",
+ "security-framework",
  "tokio",
  "tokio-rustls",
  "vte4",

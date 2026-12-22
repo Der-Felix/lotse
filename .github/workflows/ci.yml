@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, macos]
   pull_request:
 
 permissions:
@@ -114,12 +114,13 @@ jobs:
           path: artifacts/
           if-no-files-found: error
 
-  # The core only: the user interface is not ported to macOS yet
-  # (docs/PORTING.md). rustup is allowed on macOS and Windows, pinned to 1.85.
+  # The core, and the whole program with the libraries of Homebrew: a port in
+  # progress (docs/MACOS.md), so the program does not make the whole run red
+  # yet. rustup is allowed on macOS and Windows, pinned to 1.85.
   macos:
-    name: macOS (core)
+    name: macOS (Homebrew)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -133,6 +134,22 @@ jobs:
         run: cargo check --locked -p lotse-core
       - name: cargo test
         run: cargo test --locked -p lotse-core
+      - name: Libraries
+        id: libraries
+        continue-on-error: true
+        run: |
+          brew install pkgconf gtk4 libadwaita vte3 adwaita-icon-theme librsvg gettext freerdp libvncserver
+          rustup component add clippy
+      - name: The program, clippy
+        if: steps.libraries.outcome == 'success'
+        continue-on-error: true
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: The program, build and unit tests
+        if: steps.libraries.outcome == 'success'
+        continue-on-error: true
+        run: |
+          cargo build --locked
+          cargo test --locked -p lotse
 
   # The whole program: Rust 1.85.1 for the GNU target and the GTK stack of
   # MSYS2 UCRT64, as on the Windows machine of the port (docs/PORTING.md).

@@ -267,8 +267,9 @@ impl Opened {
         {
             // GTK does not ask on Windows: with `always_ask` its launcher
             // does nothing at all, and without it the program of the type
-            // runs the file. Lotse asks itself (decision 378).
-            #[cfg(windows)]
+            // runs the file. Lotse asks itself (decision 378), on macOS as
+            // well, where the Terminal runs a script that is opened.
+            #[cfg(any(windows, target_os = "macos"))]
             if ask {
                 ask_how_to_open(local, anchor.as_ref(), owner);
                 return;
@@ -445,7 +446,7 @@ impl Opened {
 ///   own (such as Wine or javaws) is asked.
 ///
 /// Reads the MIME database and the program settings: not on the main thread.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn may_run(local: &Path) -> bool {
     const RUN: [&str; 21] = [
         "application/x-executable",
@@ -482,10 +483,11 @@ pub fn may_run(local: &Path) -> bool {
     own.is_some() && own != program("text/plain")
 }
 
-/// Windows: asks what to do with a file that its program might run. Lotse
-/// never gives it to that program: Notepad shows it as text, or Explorer
-/// shows it in its folder (decision 378).
-#[cfg(all(windows, not(test)))]
+/// Windows and macOS: asks what to do with a file that its program might
+/// run. Lotse never gives it to that program: Notepad or the text editor
+/// shows it as text, or Explorer or the Finder shows it in its folder
+/// (decision 378).
+#[cfg(all(any(windows, target_os = "macos"), not(test)))]
 fn ask_how_to_open(local: &Path, anchor: Option<&gtk::Widget>, owner: Weak<dyn Owner>) {
     let name = local
         .file_name()
@@ -493,9 +495,15 @@ fn ask_how_to_open(local: &Path, anchor: Option<&gtk::Widget>, owner: Weak<dyn O
         .unwrap_or_default();
     let dialog = adw::AlertDialog::new(
         Some(&gettext("Open “{name}”?").replace("{name}", &name)),
-        Some(&gettext(
-            "Windows would run a file of this type with its program. Lotse can open it as text in Notepad, or show it in its folder.",
-        )),
+        Some(&if cfg!(windows) {
+            gettext(
+                "Windows would run a file of this type with its program. Lotse can open it as text in Notepad, or show it in its folder.",
+            )
+        } else {
+            gettext(
+                "macOS might run a file of this type. Lotse can open it as text, or show it in the Finder.",
+            )
+        }),
     );
     dialog.add_responses(&[
         ("cancel", &gettext("_Cancel")),
@@ -528,11 +536,11 @@ fn ask_how_to_open(local: &Path, anchor: Option<&gtk::Widget>, owner: Weak<dyn O
     dialog.present(anchor);
 }
 
-/// Whether a file of this name is asked for on Windows: every type but the
-/// documents of this list. There GLib knows only the extension, and the
+/// Whether a file of this name is asked for on Windows and macOS: every type
+/// but the documents of this list. There GLib knows only the extension, and the
 /// registry decides which program opens it and whether that one runs it
 /// (.js, .cmd, .hta, .lnk, .msi, …), so nothing is guessed (decision 378).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn may_run(local: &Path) -> bool {
     const DOCUMENTS: [&str; 32] = [
         "txt", "log", "md", "markdown", "csv", "json", "yaml", "yml", "toml", "ini", "conf", "cfg",
@@ -565,11 +573,11 @@ async fn stamp_of(path: &Path) -> std::io::Result<Stamp> {
 mod tests {
     use super::*;
 
-    /// On Windows only documents open without the question; the rest, also
+    /// On Windows and macOS only documents open without the question; the rest, also
     /// text that a program runs, asks (decision 378).
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
-    fn on_windows_only_documents_open_without_asking() {
+    fn only_documents_open_without_asking() {
         for name in [
             "notes.txt",
             "A.PDF",
@@ -608,7 +616,7 @@ mod tests {
 
     /// Run with: scripts/ui-test.sh. Text opens in its editor; what a
     /// program might run makes the desktop ask for the program.
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     #[ignore = "needs shared-mime-info"]
     fn only_what_might_run_asks_for_the_program() {

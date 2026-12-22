@@ -2308,7 +2308,11 @@ pub mod tests {
     use super::*;
     use adw::prelude::AlertDialogExt;
 
-    pub const SERVER: &str = "/usr/lib/openssh/sftp-server";
+    pub const SERVER: &str = if cfg!(target_os = "macos") {
+        "/usr/libexec/sftp-server"
+    } else {
+        "/usr/lib/openssh/sftp-server"
+    };
 
     /// sftp-server in a folder, on a pipe.
     pub fn pipe_start(dir: &Path) -> crate::sftp::Start {

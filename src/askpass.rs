@@ -142,10 +142,7 @@ fn open_pipe(name: &OsStr) -> Option<std::fs::File> {
 /// The host that the asking ssh connects to: its last argument.
 #[cfg(unix)]
 fn parent_host() -> Option<String> {
-    let parent = std::os::unix::process::parent_id();
-    let line = std::fs::read(format!("/proc/{parent}/cmdline")).ok()?;
-    let last = line.split(|b| *b == 0).rfind(|arg| !arg.is_empty())?;
-    Some(String::from_utf8_lossy(last).into_owned())
+    crate::platform::last_argument(std::os::unix::process::parent_id())
 }
 
 /// Windows does not let another process read the arguments of ssh simply;
@@ -265,26 +262,8 @@ fn parent_of(pid: u32) -> Option<u32> {
     (crate::platform::process_start(parent)? <= started).then_some(parent)
 }
 
-/// Whether a process still runs: it exists and has not ended.
 #[cfg(unix)]
-fn alive(pid: u32) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-        return false;
-    };
-    let state = stat
-        .rfind(')')
-        .and_then(|end| stat[end + 1..].split_whitespace().next());
-    !matches!(state, None | Some("Z" | "X" | "x"))
-}
-
-/// The parent of a process, from /proc.
-#[cfg(unix)]
-fn parent_of(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The name of the program stands in parentheses and may hold any.
-    let rest = &stat[stat.rfind(')')? + 1..];
-    rest.split_whitespace().nth(1)?.parse().ok()
-}
+use crate::platform::{alive, parent_of};
 
 /// The login that a helper belongs to: one of its ancestors is its ssh.
 /// Also how many steps up that one is: 1 for the ssh of the session itself,
@@ -435,7 +414,7 @@ fn remove_left(dir: &Path) {
         let Some(pid) = name.to_str().and_then(left_by) else {
             continue;
         };
-        if pid == own || Path::new(&format!("/proc/{pid}")).exists() {
+        if pid == own || !crate::platform::process_gone(pid) {
             continue;
         }
         let path = entry.path();

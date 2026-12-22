@@ -17,6 +17,8 @@ const HEADERS: &[&str] = &["csrc/shim.h", "csrc/keyring.h", "csrc/vnc.h"];
 /// Only where passwords are kept in the Secret Service.
 const LINUX_PACKAGES: &[&str] = &["libsecret-1 >= 0.21"];
 const LINUX_SOURCES: &[&str] = &["csrc/keyring.c"];
+/// Its libraries name the folder of libintl, which Lotse calls itself.
+const MACOS_PACKAGES: &[&str] = &["glib-2.0"];
 
 /// Lotse's own symbols, relative to their folder.
 const ICONS: &str = "data/icons/lotse";
@@ -33,6 +35,9 @@ fn main() {
     if linux {
         packages.extend(LINUX_PACKAGES);
         sources.extend(LINUX_SOURCES);
+    }
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "macos") {
+        packages.extend(MACOS_PACKAGES);
     }
     for path in sources.iter().chain(HEADERS) {
         println!("cargo::rerun-if-changed={path}");

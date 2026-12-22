@@ -9,18 +9,29 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as system;
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as system;
+
+/// What Linux and macOS share.
+#[cfg(unix)]
+mod unix;
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 use windows as system;
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 compile_error!("Lotse has no platform code for this system yet, see docs/PORTING.md");
 
+#[cfg(unix)]
+pub use system::process::{alive, last_argument};
+#[cfg(all(any(windows, target_os = "macos"), not(test)))]
+pub use system::viewers::{open_as_text, show_in_folder};
 #[cfg(windows)]
 pub use windows::CREATE_NO_WINDOW;
-#[cfg(all(windows, not(test)))]
-pub use windows::viewers::{open_as_text, show_in_folder};
 #[cfg(windows)]
 pub use windows::{end_children_with_lotse, parent_process, pipe_client, process_start};
 
@@ -30,6 +41,7 @@ use lotse_core::ssh::Launcher;
 pub use system::i18n::bind_translations;
 pub use system::line::main as line_main;
 pub use system::line::program as line_program;
+pub use system::process::{parent_of, port_user};
 pub use system::process_gone;
 pub use system::rdp_keycode;
 pub use system::signals::watch_end_signals;
@@ -40,6 +52,9 @@ pub use system::terminal::tests::{
     unselect,
 };
 pub use system::terminal::{create_terminal, local_shell};
+
+/// Whether RDP and VNC work on this system; on macOS not yet (docs/MACOS.md).
+pub const DESKTOPS: bool = !cfg!(target_os = "macos");
 
 pub fn paths() -> &'static dyn Paths {
     &system::paths::SystemPaths

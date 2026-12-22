@@ -208,6 +208,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "RDP is not done there yet")]
     fn a_lent_buffer_is_never_written() {
         let mut s = surface();
         let mut pixels = vec![1; W as usize * H as usize * PIXEL];
@@ -233,6 +234,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "RDP is not done there yet")]
     fn both_buffers_catch_up_with_missed_changes() {
         let mut s = surface();
         let mut pixels = vec![0; W as usize * H as usize * PIXEL];
@@ -258,6 +260,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "RDP is not done there yet")]
     fn many_rects_collapse_and_bad_ones_are_dropped() {
         let mut s = surface();
         let pixels = vec![0; W as usize * H as usize * PIXEL];

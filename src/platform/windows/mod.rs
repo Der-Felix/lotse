@@ -9,6 +9,7 @@ pub mod line;
 mod output;
 mod palette;
 pub mod paths;
+pub mod process;
 pub mod rdp;
 mod scancodes;
 mod shm;
