@@ -2,10 +2,9 @@
 
 # Working on the macOS port
 
-State: 2026-12-22. The code of step 1 is written, but it was **never linked or
-run on a Mac**: on another system it passed the type check and clippy for
-`aarch64-apple-darwin` (Rust only; the C files were not compiled for macOS).
-This page is the work order for whoever continues on a Mac. The research behind it is in
+State: 2026-12-22. Step 1 builds and runs on a Mac (macOS 27.3, Apple
+Silicon); what was tried and what was not is under "Tried on a Mac" below. The
+user has not tried it yet, so step 1 is not done. This page is the work order for whoever continues on a Mac. The research behind it is in
 [PORTING.md](PORTING.md), the decision is 418 in
 [DECISIONS.md](../DECISIONS.md). What is marked (to check) is an expectation,
 not a finding.
@@ -58,6 +57,9 @@ export CARGO_TARGET_DIR="$HOME/.cache/lotse-nightly/target-macos"
 cargo test --locked -p lotse-core
 ```
 
+If Homebrew's own `rust` is installed as well, its `cargo` comes first without
+the first line, and it is not 1.85.
+
 Homebrew's versions are newer than Debian's (on 2026-12-22: GTK 4.24.2,
 libadwaita 1.10.0, VTE 0.84.3, FreeRDP 3.35.0). The feature flags in
 `Cargo.toml` stay as they are.
@@ -88,7 +90,36 @@ What is written, and what to check of it:
 | `build.rs`, `csrc/vnc.c` | libintl is linked; `memset_s` instead of `explicit_bzero` | that the C files compile with clang |
 | Shortcuts | Ctrl, as on Linux | GTK does not turn them into Cmd; ask the user which they want before changing any |
 
-`scripts/ui-test.sh` needs Xvfb and does not run on macOS.
+`scripts/ui-test.sh` needs Xvfb and does not run on macOS. Its tests of the
+window cannot run there in another way either: AppKit wants the main thread,
+and the test harness of Rust 1.85 gives each test a thread of its own, also
+with `--test-threads=1`. They would need a harness of their own.
+
+### Tried on a Mac
+
+On 2026-12-22 with a throwaway `HOME` and a local `sshd`, in the window unless
+said otherwise:
+
+- `cargo fmt --check`, clippy, the build and the unit tests (88 and 270) pass;
+  so does the test of the keychain, and those ignored tests that need no
+  window (transfers in both directions, SFTP, ssh-keygen, translations).
+- Terminal: typing with umlauts and the euro sign, Escape and drawing in vim,
+  a larger window, long output.
+- A key without and one with a passphrase; a second tab and the SFTP browser
+  do not ask again; a local tunnel that asks for the passphrase in a dialog
+  and carries data.
+- No `ssh` is left after closing the window and after SIGTERM; one that is
+  left after `kill -9` goes at the next start.
+- The dark and the light scheme, German.
+
+Three faults were found and corrected (decision 420): every terminal ended at
+once when Lotse was started with a very high limit of open files; the first
+output of a terminal was lost; a free port could be called taken.
+
+Not tried: a login with a password, a real server, a password kept through
+the window (FTP), copy and paste, a real German keyboard with its Option key,
+scrolling with the trackpad, two running Lotse, files opened from the SFTP
+browser, telnet and serial lines, and whether Linux still passes.
 
 Done when, on the Mac:
 

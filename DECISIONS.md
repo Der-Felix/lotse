@@ -6313,3 +6313,29 @@ of one number.
       for the C compiler was used, so no C was compiled and nothing linked.
     - The CI builds and tests the whole program on macOS as well, for the
       branch `macos` too; its failures do not make the run red yet.
+
+420. **Step 1 of macOS runs; what the first run on a Mac changed.** 2026-12-22,
+    macOS 27.3 with VTE 0.84.3 and GTK 4.24.2 of Homebrew.
+    - Lotse lowers its limit of open files to 10240 at the start, if it is
+      higher (`limit_open_files`). VTE reserves 8 bytes on the stack for every
+      file that may be open when it starts a process (`fdwalk` in
+      src/missing.cc): with 1048576, as a shell may pass on, that is the
+      whole stack, and every terminal ended with SIGSEGV. 524288 still
+      worked. A local terminal gets the lower limit as well. Started from the
+      Finder the limit is 256.
+    - The new process of a terminal says itself that its input is UTF-8
+      (`prepare_terminal`), before its program runs. VTE does so once the
+      program runs, with `tcsetattr` on its own side of the terminal, and
+      macOS then drops all output that was not read yet: the first prompt
+      was missing, and a question of ssh could have been. VTE changes nothing
+      if the flag is set already. On Linux the function is empty.
+    - The port check of a tunnel (decision 380) takes a process that has
+      ended since it was found as no holder of the port (`own_child`): macOS
+      names no parent of it, and the free port was called taken. This is
+      shared code, so it holds on Linux as well.
+    - Tests that took Linux for granted: `/dev/full`, `stty -F`, MIME types,
+      file names that are no UTF-8, `ps --ppid`, `/proc`, and a socket that
+      another test's child holds until its exec.
+    - Both faults of VTE were shown without Lotse, in a small program in C and
+      one in Python. They were not reported to VTE.
+    - Not checked: the build and the tests on Linux and Windows after this.

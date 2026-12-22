@@ -2,6 +2,15 @@
 
 # Status
 
+## macOS, step 1: first run on a Mac
+
+DECISIONS 420, on the branch `macos`. Lotse builds and runs on macOS 27.3
+(Apple Silicon) with the packages of Homebrew: terminal, SSH with a shared
+connection, SFTP and a local tunnel, against a local sshd. Three faults
+corrected. 88 and 270 unit tests, clippy and fmt pass there. What was tried and
+what was not is in docs/MACOS.md. Not checked: Linux and Windows after these
+changes; the user has not tried it yet.
+
 ## After 1.9.0: toward Debian unstable
 
 DECISIONS 411 and 412. In a WSL distribution of Debian unstable (rustc
