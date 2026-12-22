@@ -5147,10 +5147,6 @@ msgstr "Die Farben konnten nicht kopiert werden: {reason}"
 msgid "Could not start the process:"
 msgstr "Der Prozess konnte nicht gestartet werden:"
 
-#: src/window.rs:2682
-msgid "RDP and VNC do not work on macOS yet."
-msgstr "RDP und VNC funktionieren unter macOS noch nicht."
-
 #: src/window.rs:2698
 msgid "The RDP profiles could not be read."
 msgstr "Die RDP-Profile konnten nicht gelesen werden."

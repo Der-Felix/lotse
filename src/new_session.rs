@@ -522,10 +522,6 @@ impl NewSessionDialog {
             tile.set_group(Some(&tiles[0]));
         }
         tiles[0].set_active(true);
-        for (tile, kind) in tiles.iter().zip(TILES) {
-            let desktop = matches!(kind, Kind::Rdp | Kind::Vnc);
-            tile.set_visible(crate::platform::DESKTOPS || !desktop);
-        }
         let (color_choices, names): (Vec<TerminalColors>, Vec<String>) =
             crate::theme::color_choices().into_iter().unzip();
         let colors: Vec<String> = std::iter::once(gettext("As in the settings"))

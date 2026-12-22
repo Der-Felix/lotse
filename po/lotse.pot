@@ -4708,10 +4708,6 @@ msgstr ""
 msgid "Could not start the process:"
 msgstr ""
 
-#: src/window.rs:2682
-msgid "RDP and VNC do not work on macOS yet."
-msgstr ""
-
 #: src/window.rs:2698
 msgid "The RDP profiles could not be read."
 msgstr ""

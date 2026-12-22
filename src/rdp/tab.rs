@@ -641,8 +641,11 @@ impl RdpTab {
             self.pressed.borrow_mut().remove(&keycode);
         }
         if !self.vnc.get() {
-            if let Some(keycode) = crate::platform::rdp_keycode(keycode, pressed) {
-                self.send(&ToWorker::Key { keycode, pressed });
+            match crate::platform::rdp_keycode(keycode, pressed) {
+                Some(keycode) => self.send(&ToWorker::Key { keycode, pressed }),
+                // Perhaps Caps Lock, of which macOS only reports the state.
+                None if cfg!(target_os = "macos") => self.send_locks(),
+                None => {}
             }
             return;
         }
@@ -682,10 +685,15 @@ impl RdpTab {
             .default_seat()
             .and_then(|s| s.keyboard());
         if let Some(keyboard) = keyboard {
+            #[cfg(not(target_os = "macos"))]
+            let (num, caps) = (keyboard.is_num_locked(), keyboard.is_caps_locked());
+            // The keypad of a Mac always types digits.
+            #[cfg(target_os = "macos")]
+            let (num, caps) = (true, crate::platform::caps_locked());
             self.send_input(&ToWorker::Locks {
                 scroll: keyboard.is_scroll_locked(),
-                num: keyboard.is_num_locked(),
-                caps: keyboard.is_caps_locked(),
+                num,
+                caps,
             });
         }
     }
@@ -1242,6 +1250,8 @@ impl RdpTab {
             let index = usize::try_from(keyboard.active_layout_index()).unwrap_or(0);
             keyboard.layout_names().get(index).map(|n| n.to_string())
         });
+        #[cfg(target_os = "macos")]
+        let name = crate::platform::layout_name().map(str::to_owned).or(name);
         let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
             .iter()
             .filter_map(|name| std::env::var(name).ok())

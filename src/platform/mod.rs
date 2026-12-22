@@ -27,6 +27,8 @@ use windows as system;
 compile_error!("Lotse has no platform code for this system yet, see docs/PORTING.md");
 
 #[cfg(target_os = "macos")]
+pub use system::keys::{caps_locked, layout_name};
+#[cfg(target_os = "macos")]
 pub use system::process::limit_open_files;
 #[cfg(unix)]
 pub use system::process::{alive, last_argument};
@@ -54,9 +56,6 @@ pub use system::terminal::tests::{
     unselect,
 };
 pub use system::terminal::{create_terminal, local_shell};
-
-/// Whether RDP and VNC work on this system; on macOS not yet (docs/MACOS.md).
-pub const DESKTOPS: bool = !cfg!(target_os = "macos");
 
 pub fn paths() -> &'static dyn Paths {
     &system::paths::SystemPaths

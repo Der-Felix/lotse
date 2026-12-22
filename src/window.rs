@@ -2676,19 +2676,8 @@ impl MainWindow {
         }
     }
 
-    /// Says so where RDP and VNC do not work yet.
-    fn no_desktops(&self) -> bool {
-        if !crate::platform::DESKTOPS {
-            self.show_message(&gettext("RDP and VNC do not work on macOS yet."));
-        }
-        !crate::platform::DESKTOPS
-    }
-
     /// Opens an RDP URL. A host that is the name of a profile means the profile.
     fn open_rdp_url(self: &Rc<Self>, typed: Profile) {
-        if self.no_desktops() {
-            return;
-        }
         let this = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let dir = paths().config();
@@ -2713,9 +2702,6 @@ impl MainWindow {
     /// Opens a profile from the tree, as its file is now: the tree may be older,
     /// and restrictions set since then must count.
     fn open_stored_rdp(self: &Rc<Self>, id: &str) {
-        if self.no_desktops() {
-            return;
-        }
         let this = Rc::downgrade(self);
         let id = id.to_owned();
         glib::spawn_future_local(async move {
@@ -4086,9 +4072,7 @@ impl MainWindow {
             gateway,
         } = &session.link
         {
-            if !self.no_desktops() {
-                self.open_vnc(host, *port, gateway.as_ref(), &title, key);
-            }
+            self.open_vnc(host, *port, gateway.as_ref(), &title, key);
             return;
         }
         let Some(arguments) = session.helper_arguments() else {
