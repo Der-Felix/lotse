@@ -13687,6 +13687,21 @@ mod tests {
         Some(out)
     }
 
+    /// Presses at a point of the window or dialog around a field as a click
+    /// does, for the open list of suggestions. False if nothing waits for one.
+    fn press_beside_suggestions(around: &gtk::Widget, x: f64, y: f64) -> bool {
+        let gesture = around
+            .observe_controllers()
+            .snapshot()
+            .into_iter()
+            .filter_map(|c| c.downcast::<gtk::GestureClick>().ok())
+            .find(|c| c.name().as_deref() == Some(crate::suggest::BESIDE));
+        if let Some(gesture) = &gesture {
+            gesture.emit_by_name::<()>("pressed", &[&1i32, &x, &y]);
+        }
+        gesture.is_some()
+    }
+
     /// Picks the suggestion at `index` below a field, as a click does.
     fn pick_suggestion(entry: &gtk::Entry, index: i32) {
         let (list, _) = suggestion_list(entry).expect("suggestions");
@@ -13818,6 +13833,29 @@ mod tests {
         settle(50);
         assert_eq!(entry.text(), "Office/Floor 1");
         assert_eq!(suggested(&entry), None);
+        // A click beside the field closes the list, though the focus stays in
+        // the field (GitHub issue 53); one into the field does not.
+        // A dialog keeps the clicks for itself, so the dialog has to hear them.
+        let root = entry.ancestor(adw::Dialog::static_type()).expect("dialog");
+        let root = &root;
+        assert!(!press_beside_suggestions(root, 2.0, 2.0));
+        entry.grab_focus();
+        entry.emit_by_name::<()>("icon-press", &[&gtk::EntryIconPosition::Secondary]);
+        settle(50);
+        assert!(suggested(&entry).is_some());
+        let field = entry.compute_bounds(root).expect("bounds").center();
+        assert!(press_beside_suggestions(
+            root,
+            field.x().into(),
+            field.y().into()
+        ));
+        settle(50);
+        assert!(suggested(&entry).is_some());
+        assert!(press_beside_suggestions(root, 2.0, 2.0));
+        settle(50);
+        assert_eq!(suggested(&entry), None);
+        assert_eq!(entry.text(), "Office/Floor 1");
+        assert!(!press_beside_suggestions(root, 2.0, 2.0));
         // A new folder can still be typed.
         entry.set_text("Lab/New");
         settle(50);

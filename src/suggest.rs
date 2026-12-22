@@ -6,9 +6,13 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, glib, graphene};
 
 use crate::i18n::gettext;
+
+/// The name of the gesture of `close_on_click_beside`, by which the tests
+/// find it.
+pub const BESIDE: &str = "lotse-suggestions-beside";
 
 /// Suggestions shown for a typed text.
 const MAX: usize = 8;
@@ -100,6 +104,7 @@ impl Suggestions {
             move |_| popover.popdown()
         ));
         entry.add_controller(focus);
+        close_on_click_beside(entry, &this.popover);
         this
     }
 
@@ -248,6 +253,68 @@ impl Suggestions {
         }
         hosts
     }
+}
+
+/// Closes the open list when something else in the window or dialog is clicked (GitHub
+/// issue 53). The focus does not tell: a click on a free area or a label
+/// leaves it in the entry. Not `autohide`, which would take the keyboard from
+/// the entry. The click still does what it does without the list.
+fn close_on_click_beside(entry: &gtk::Entry, popover: &gtk::Popover) {
+    let added: Rc<RefCell<Option<(gtk::Widget, gtk::GestureClick)>>> = Rc::default();
+    popover.connect_map(glib::clone!(
+        #[weak]
+        entry,
+        #[strong]
+        added,
+        move |popover| {
+            // A dialog keeps the clicks for itself: they never reach the
+            // window around it.
+            let dialog = entry.ancestor(adw::Dialog::static_type());
+            let Some(around) = dialog.or_else(|| entry.root().and_upcast()) else {
+                return;
+            };
+            let click = gtk::GestureClick::new();
+            click.set_name(Some(BESIDE));
+            click.set_button(0);
+            // Before whatever is clicked takes the click for itself.
+            click.set_propagation_phase(gtk::PropagationPhase::Capture);
+            click.connect_pressed(glib::clone!(
+                #[weak]
+                entry,
+                #[weak]
+                popover,
+                move |click, _, x, y| {
+                    if is_beside(&entry, click, x, y) {
+                        popover.popdown();
+                    }
+                }
+            ));
+            around.add_controller(click.clone());
+            if let Some((around, click)) = added.replace(Some((around, click))) {
+                around.remove_controller(&click);
+            }
+        }
+    ));
+    popover.connect_unmap(move |_| {
+        if let Some((around, click)) = added.take() {
+            around.remove_controller(&click);
+        }
+    });
+}
+
+/// Whether a click in the window is neither in the entry, whose symbol opens
+/// and closes the list itself, nor in the list, a surface of its own.
+fn is_beside(entry: &gtk::Entry, click: &gtk::GestureClick, x: f64, y: f64) -> bool {
+    let surface = click.current_event().and_then(|event| event.surface());
+    let own = entry.native().and_then(|native| native.surface());
+    if surface.is_some() && surface != own {
+        return false;
+    }
+    let point = graphene::Point::new(x as f32, y as f32);
+    click
+        .widget()
+        .and_then(|around| entry.compute_bounds(&around))
+        .is_none_or(|bounds| !bounds.contains_point(&point))
 }
 
 /// The items that contain `text`, the first `MAX` of them; none for no text.

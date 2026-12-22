@@ -8,6 +8,13 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
+## [Unreleased]
+
+### Fixed
+- The list of folders below the field of a folder closes when something else
+  is clicked, also a free area of the dialog (GitHub issue 53). The same for
+  the suggestions of the quick connect.
+
 ## [1.10.0] - 2026-12-18
 
 ### Added

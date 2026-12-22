@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.10.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-18 00:25+0100\n"
+"POT-Creation-Date: 2026-12-22 02:42+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3717,7 +3717,7 @@ msgstr ""
 msgid "Remove"
 msgstr ""
 
-#: src/suggest.rs:218
+#: src/suggest.rs:223
 msgid "Show Folders"
 msgstr ""
 

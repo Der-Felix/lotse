@@ -6263,3 +6263,17 @@ of one number.
     - Files over 2 GiB may fail: WinPR 3.15 seeks with a signed 32-bit
       low word (`file_get_range` in winpr/libwinpr/clipboard/
       synthetic_file.c); not tried.
+
+417. **A click beside a field closes its list.** GitHub issue 53: the list
+    of folders (decision 414) stayed open when a free area of the dialog
+    was clicked, since it closed only when the focus left the field, and
+    such a click leaves the focus there. The same for the quick connect.
+    - While the list is open, a gesture in the capture phase closes it on a
+      press outside of the field and of the list (`close_on_click_beside`
+      in `src/suggest.rs`). The click still does what it does otherwise.
+    - The gesture is on the dialog of the field, else on the window: while
+      a dialog is open, GTK hands no click to the window around it.
+    - Not `autohide`: it would take the keyboard from the field.
+    - Test: `folders_are_offered_where_a_folder_is_typed` emits the press.
+      Tried once with real clicks under Xvfb (xdotool), in the session
+      dialog and the quick connect; not in a GNOME or KDE session.

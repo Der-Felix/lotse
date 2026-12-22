@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lotse 1.10.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Der-Felix/lotse/issues\n"
-"POT-Creation-Date: 2026-12-18 00:25+0100\n"
+"POT-Creation-Date: 2026-12-22 02:42+0100\n"
 "PO-Revision-Date: 2026-11-30 00:39+0100\n"
 "Last-Translator: Felix Möschen\n"
 "Language-Team: German\n"
@@ -2624,7 +2624,8 @@ msgstr "Das Ordnerfeld einer Sitzung bietet die vorhandenen Ordner an"
 
 #: src/news.rs:20
 msgid "Sessions are dragged onto a folder of the tree, also several at once"
-msgstr "Sitzungen werden auf einen Ordner im Baum gezogen, auch mehrere auf einmal"
+msgstr ""
+"Sitzungen werden auf einen Ordner im Baum gezogen, auch mehrere auf einmal"
 
 #: src/news.rs:21
 msgid ""
@@ -4051,7 +4052,7 @@ msgstr "Nach unten"
 msgid "Remove"
 msgstr "Entfernen"
 
-#: src/suggest.rs:218
+#: src/suggest.rs:223
 msgid "Show Folders"
 msgstr "Ordner zeigen"
 
