@@ -10,6 +10,10 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
+
 #include <freerdp/config.h>
 
 #include <freerdp/client.h>
@@ -90,6 +94,9 @@ struct lotse_rdp
 	/* Protects everything below. */
 	CRITICAL_SECTION lock;
 	HANDLE changed; /* set when there is new damage */
+#ifdef __APPLE__
+	HANDLE channel; /* see channel_event */
+#endif
 	uint8_t* image; /* width * height pixels without padding */
 	uint32_t width, height;
 	uint32_t count;
@@ -1008,9 +1015,12 @@ static uint32_t poll_failed(lotse_rdp* rdp)
 	return LOTSE_POLL_ENDED;
 }
 
-/* An event for the channel that the caller closes. */
-static HANDLE channel_event(lotse_wait channel)
+/* An event for the channel that the caller gives back with done_with_event. */
+static HANDLE channel_event(lotse_rdp* rdp, lotse_wait channel)
 {
+#ifndef __APPLE__
+	(void)rdp;
+#endif
 #ifdef _WIN32
 	/* There the channel is an event handle already; the copy is closed by the
 	 * caller as the event of a descriptor is elsewhere. */
@@ -1019,8 +1029,30 @@ static HANDLE channel_event(lotse_wait channel)
 	                     FALSE, DUPLICATE_SAME_ACCESS))
 		return NULL;
 	return copy;
+#elif defined(__APPLE__)
+	/* Without eventfd, winpr closes the descriptor together with the event, so
+	 * it gets one of its own, once for the whole connection. */
+	if (!rdp->channel)
+	{
+		const int copy = fcntl((int)channel, F_DUPFD_CLOEXEC, 3);
+		if (copy < 0)
+			return NULL;
+		rdp->channel = CreateFileDescriptorEvent(NULL, FALSE, FALSE, copy, WINPR_FD_READ);
+		if (!rdp->channel)
+			(void)close(copy);
+	}
+	return rdp->channel;
 #else
 	return CreateFileDescriptorEvent(NULL, FALSE, FALSE, (int)channel, WINPR_FD_READ);
+#endif
+}
+
+static void done_with_event(HANDLE event)
+{
+#ifdef __APPLE__
+	(void)event;
+#else
+	(void)CloseHandle(event);
 #endif
 }
 
@@ -1031,7 +1063,7 @@ uint32_t lotse_rdp_poll(lotse_rdp* rdp, lotse_wait channel, uint32_t timeout_ms)
 	const DWORD count = freerdp_get_event_handles(context, handles, MAX_HANDLES - 2);
 	if (count == 0)
 		return poll_failed(rdp);
-	HANDLE extra = channel_event(channel);
+	HANDLE extra = channel_event(rdp, channel);
 	if (!extra)
 		return poll_failed(rdp);
 	handles[count] = extra;
@@ -1040,12 +1072,12 @@ uint32_t lotse_rdp_poll(lotse_rdp* rdp, lotse_wait channel, uint32_t timeout_ms)
 	uint32_t result = 0;
 	if (status == WAIT_FAILED)
 	{
-		(void)CloseHandle(extra);
+		done_with_event(extra);
 		return poll_failed(rdp);
 	}
 	if (WaitForSingleObject(extra, 0) == WAIT_OBJECT_0)
 		result |= LOTSE_POLL_CHANNEL;
-	(void)CloseHandle(extra);
+	done_with_event(extra);
 	send_layout(rdp);
 	const BOOL alive = freerdp_check_event_handles(context);
 	/* A redirect within the session may have asked for it again. */
@@ -1097,6 +1129,10 @@ void lotse_rdp_free(lotse_rdp* rdp)
 	freerdp_client_context_free(context);
 	if (rdp->changed)
 		(void)CloseHandle(rdp->changed);
+#ifdef __APPLE__
+	if (rdp->channel)
+		(void)CloseHandle(rdp->channel);
+#endif
 	DeleteCriticalSection(&rdp->lock);
 	DeleteCriticalSection(&rdp->disp_lock);
 	DeleteCriticalSection(&rdp->clip_lock);
