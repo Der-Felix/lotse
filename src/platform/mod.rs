@@ -29,6 +29,8 @@ compile_error!("Lotse has no platform code for this system yet, see docs/PORTING
 #[cfg(target_os = "macos")]
 pub use system::keys::{caps_locked, layout_name};
 #[cfg(target_os = "macos")]
+pub use system::locale::set_language;
+#[cfg(target_os = "macos")]
 pub use system::process::limit_open_files;
 #[cfg(unix)]
 pub use system::process::{alive, last_argument};

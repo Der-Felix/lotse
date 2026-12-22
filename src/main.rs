@@ -73,6 +73,11 @@ fn main() -> glib::ExitCode {
     {
         return rdp::worker::main();
     }
+    // SAFETY: nothing has started a thread yet.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        platform::set_language();
+    }
     // Lotse as the askpass program of ssh for a connection of tunnels: the
     // question goes to the Lotse that started it.
     if let Some(code) = askpass::helper_main() {

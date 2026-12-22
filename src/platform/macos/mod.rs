@@ -3,6 +3,7 @@
 mod ipc;
 pub mod keyring;
 pub mod keys;
+pub mod locale;
 pub mod paths;
 pub mod process;
 pub mod rdp;
