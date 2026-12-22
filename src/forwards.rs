@@ -714,9 +714,10 @@ fn port_problem(port: u16, all: bool) -> Option<String> {
     }
 }
 
-/// Whether a process was started by this one. Blocking.
+/// Whether a process was started by this one, or has ended since it was found:
+/// macOS names no parent then, and it holds no port any more. Blocking.
 fn own_child(pid: u32) -> bool {
-    parent_of(pid) == Some(std::process::id())
+    parent_of(pid).is_none_or(|parent| parent == std::process::id())
 }
 
 /// All connections are being ended.
@@ -861,6 +862,15 @@ pub mod tests {
     #[test]
     fn the_parent_is_read_after_the_name() {
         assert!(!own_child(std::process::id()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_has_ended_holds_no_port() {
+        let mut child = std::process::Command::new("true").spawn().expect("true");
+        let pid = child.id();
+        assert!(child.wait().expect("wait").success());
+        assert!(own_child(pid));
     }
 
     #[test]
