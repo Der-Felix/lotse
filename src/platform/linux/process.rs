@@ -53,6 +53,9 @@ pub fn alive(pid: u32) -> bool {
     !matches!(state, None | Some("Z" | "X" | "x"))
 }
 
+/// Runs in the new process of a terminal, before its program: nothing to do.
+pub fn prepare_terminal() {}
+
 /// The parent of a process.
 pub fn parent_of(pid: u32) -> Option<u32> {
     parent_in_stat(&stat(pid)?)

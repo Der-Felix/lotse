@@ -12,6 +12,7 @@ use vte4::prelude::*;
 
 use crate::i18n::gettext;
 use crate::platform::system::paths::SystemPaths;
+use crate::platform::system::process::prepare_terminal;
 use crate::terminal::{Command, Directory, Look, Source, Terminal, TitleChanged, Typed};
 
 /// PCRE2_CASELESS and PCRE2_MULTILINE, as VTE wants them for a search.
@@ -375,7 +376,7 @@ impl Terminal for VteTerminal {
                 &argv,
                 &env,
                 glib::SpawnFlags::SEARCH_PATH,
-                || {},
+                prepare_terminal,
                 -1,
                 gtk::gio::Cancellable::NONE,
                 move |result| {

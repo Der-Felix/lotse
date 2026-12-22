@@ -64,6 +64,27 @@ pub fn limit_open_files() {
     }
 }
 
+/// Runs in the new process of a terminal, before its program: says that input
+/// is UTF-8. VTE does it as well, but only once the program runs, through its
+/// own side of the terminal, and macOS then drops what the program has written
+/// and VTE has not read yet: the first prompt, or a question of ssh. When it is
+/// said already, VTE changes nothing.
+pub fn prepare_terminal() {
+    say_utf8(libc::STDIN_FILENO);
+}
+
+/// Only calls that are allowed between fork and exec.
+fn say_utf8(terminal: libc::c_int) {
+    // SAFETY: plain calls with a structure of our own.
+    unsafe {
+        let mut settings: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(terminal, &mut settings) == 0 {
+            settings.c_iflag |= libc::IUTF8;
+            libc::tcsetattr(terminal, libc::TCSANOW, &settings);
+        }
+    }
+}
+
 /// Makes the directory of `Paths::runtime`, which macOS does not. Blocking.
 pub fn prepare_runtime(dir: &Path) -> Result<(), String> {
     files::create_private_dirs(dir).map_err(|error| error.to_string())
@@ -170,6 +191,41 @@ mod tests {
         assert!(alive(own) && !alive(u32::MAX));
         assert_eq!(parent_of(own), Some(std::os::unix::process::parent_id()));
         assert_eq!(last_argument(own), std::env::args().next_back());
+    }
+
+    /// What VTE looks at on its side before it would drop output.
+    #[test]
+    fn a_terminal_is_said_to_be_utf8_without_losing_output() {
+        let (mut ours, mut theirs) = (0, 0);
+        let null: *mut libc::c_void = std::ptr::null_mut();
+        // SAFETY: two new descriptors, which are ours from then on.
+        let (ours, theirs) = unsafe {
+            let done = libc::openpty(
+                &mut ours,
+                &mut theirs,
+                null.cast(),
+                null.cast(),
+                null.cast(),
+            );
+            assert_eq!(done, 0);
+            (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
+        };
+        let utf8 = || {
+            // SAFETY: as in say_utf8.
+            unsafe {
+                let mut settings: libc::termios = std::mem::zeroed();
+                assert_eq!(libc::tcgetattr(ours.as_raw_fd(), &mut settings), 0);
+                settings.c_iflag & libc::IUTF8 != 0
+            }
+        };
+        assert!(!utf8());
+        let mut theirs = std::fs::File::from(theirs);
+        io::Write::write_all(&mut theirs, b"first").expect("write");
+        say_utf8(theirs.as_raw_fd());
+        assert!(utf8());
+        let mut text = [0; 5];
+        io::Read::read_exact(&mut std::fs::File::from(ours), &mut text).expect("read");
+        assert_eq!(&text, b"first");
     }
 
     /// In a process of its own, since the limit is one of the whole process.
