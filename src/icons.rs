@@ -352,13 +352,16 @@ mod tests {
             colored.cloned().collect::<Vec<_>>()
         };
         assert_eq!(names(folder()), ["folder", FOLDER]);
-        let text = names(file_type("text/plain"));
-        // GLib of Windows knows types by their file extension, not by MIME.
-        let first = if cfg!(windows) {
-            "text-x-generic"
+        // GLib of Windows knows types by their file extension, and that of
+        // macOS by the identifiers of the system, not by MIME.
+        let (kind, first) = if cfg!(windows) {
+            ("text/plain", "text-x-generic")
+        } else if cfg!(target_os = "macos") {
+            ("public.json", "application-json")
         } else {
-            "text-plain"
+            ("text/plain", "text-plain")
         };
+        let text = names(file_type(kind));
         assert_eq!(text.first().map(String::as_str), Some(first));
         assert_eq!(text.last().map(String::as_str), Some(FILE));
         assert_eq!(names(plain_file()), ["text-x-generic", FILE]);

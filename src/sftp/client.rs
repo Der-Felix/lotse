@@ -534,6 +534,14 @@ mod tests {
         path.as_os_str().as_bytes().to_vec()
     }
 
+    /// A name with a line break and a control character, and with a byte that
+    /// is no UTF-8 where the system takes such names; APFS of macOS does not.
+    const ODD: &[u8] = if cfg!(target_os = "macos") {
+        b"odd\x1b[31m\nname"
+    } else {
+        b"odd\xff\x1b[31m\nname"
+    };
+
     async fn connect() -> Client {
         Client::connect(&[SERVER.to_owned(), "-e".to_owned()])
             .await
@@ -550,12 +558,13 @@ mod tests {
         std::fs::create_dir(dir.join("sub")).expect("mkdir");
         symlink("plain.txt", dir.join("link")).expect("symlink");
         symlink("nowhere", dir.join("dangling")).expect("symlink");
-        let odd = std::ffi::OsStr::from_bytes(b"odd\xff\x1b[31m\nname");
+        let odd = std::ffi::OsStr::from_bytes(ODD);
         std::fs::write(dir.join(odd), b"").expect("write");
         let content: Vec<u8> = (0..3_000_000_u32).map(|i| (i % 251) as u8).collect();
         std::fs::write(dir.join("big"), &content).expect("write");
         let expected = content.clone();
-        let root = dir.to_path_buf();
+        // The temporary folder of macOS is behind a link, which the server follows.
+        let root = std::fs::canonicalize(&*dir).expect("path");
         block_on(async move {
             let client = connect().await;
             assert!(client.0.read_chunk > SAFE_CHUNK && client.0.write_chunk > SAFE_CHUNK);
@@ -566,14 +575,7 @@ mod tests {
             let mut entries = client.list(&bytes(&root)).await.expect("list");
             entries.sort_by(|a, b| a.name.cmp(&b.name));
             let names: Vec<&[u8]> = entries.iter().map(|e| &e.name[..]).collect();
-            let all: [&[u8]; 6] = [
-                b"big",
-                b"dangling",
-                b"link",
-                b"odd\xff\x1b[31m\nname",
-                b"plain.txt",
-                b"sub",
-            ];
+            let all: [&[u8]; 6] = [b"big", b"dangling", b"link", ODD, b"plain.txt", b"sub"];
             assert_eq!(names, all);
             let kinds: Vec<Kind> = entries.iter().map(|e| e.attributes.kind).collect();
             use Kind::{Directory, File, Link};
@@ -649,6 +651,7 @@ mod tests {
     }
 
     /// Files in /proc claim to be empty.
+    #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "needs openssh-sftp-server"]
     fn a_file_with_a_wrong_size_is_read_to_its_end() {
@@ -696,10 +699,17 @@ mod tests {
         let count = |name: &str| {
             let mine = std::process::id().to_string();
             let out = std::process::Command::new("ps")
-                .args(["-o", "args=", "--ppid", &mine])
+                .args(["-A", "-o", "ppid=,args="])
                 .output()
                 .expect("ps");
-            String::from_utf8_lossy(&out.stdout).matches(name).count()
+            let text = String::from_utf8_lossy(&out.stdout);
+            let children = text.lines().filter_map(|line| {
+                let (parent, args) = line.trim_start().split_once(' ')?;
+                (parent == mine).then_some(args)
+            });
+            children
+                .map(|args| args.matches(name).count())
+                .sum::<usize>()
         };
         let children = || count("sftp-server");
         block_on(async {

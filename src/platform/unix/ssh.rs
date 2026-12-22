@@ -790,7 +790,12 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind");
         assert!(!is_dead(&path));
         drop(listener);
-        assert!(is_dead(&path));
+        // Tests that start processes at the same moment hold a copy until exec.
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !is_dead(&path) {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
         fs::remove_file(&path).expect("cleanup");
     }
 

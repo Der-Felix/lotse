@@ -305,15 +305,16 @@ mod tests {
             device: "/dev/ttyUSB0".into(),
             ..Serial::default()
         };
-        let plain = "-F /dev/ttyUSB0 raw -echo clocal cread 9600 cs8 -parenb -parodd -inpck -cstopb -crtscts -ixon -ixoff";
-        assert_eq!(line_settings(&serial).join(" "), plain);
+        let plain = "/dev/ttyUSB0 raw -echo clocal cread 9600 cs8 -parenb -parodd -inpck -cstopb -crtscts -ixon -ixoff";
+        let expected = |settings: &str| format!("{STTY_DEVICE} {settings}");
+        assert_eq!(line_settings(&serial).join(" "), expected(plain));
         serial.baud = 115_200;
         serial.data_bits = 7;
         serial.parity = Parity::Odd;
         serial.stop_bits = 2;
         serial.flow = Flow::Hardware;
-        let all = "-F /dev/ttyUSB0 raw -echo clocal cread 115200 cs7 parenb parodd inpck cstopb crtscts -ixon -ixoff";
-        assert_eq!(line_settings(&serial).join(" "), all);
+        let all = "/dev/ttyUSB0 raw -echo clocal cread 115200 cs7 parenb parodd inpck cstopb crtscts -ixon -ixoff";
+        assert_eq!(line_settings(&serial).join(" "), expected(all));
         serial.parity = Parity::Even;
         serial.flow = Flow::Software;
         let settings = line_settings(&serial).join(" ");

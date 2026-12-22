@@ -154,11 +154,9 @@ mod tests {
         assert!(open(&dir.join("link")).is_err());
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "three\n");
         assert!(open(&dir).is_err());
-        // A file that cannot be written is said with the next lines.
-        let full = Log::start(
-            "/dev/full".into(),
-            File::options().write(true).open("/dev/full").expect("open"),
-        );
+        // A file that cannot be written is said with the next lines: here one
+        // that is open for reading only, since not every system has /dev/full.
+        let full = Log::start(path.clone(), File::open(&path).expect("open"));
         full.write("x\n".into()).expect("first");
         let end = Instant::now() + Duration::from_secs(10);
         while full.write("y\n".into()).is_ok() {
