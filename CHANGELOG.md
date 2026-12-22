@@ -8,7 +8,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
-## [Unreleased]
+## [1.10.1] - 2026-12-22
 
 ### Fixed
 - The list of folders below the field of a folder closes when something else
