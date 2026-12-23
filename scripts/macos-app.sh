@@ -1,26 +1,50 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Makes Lotse.app from a built program, with its symbol and translations, for
-# trying it on the Mac that built it: the libraries stay those of Homebrew, and
-# nothing is signed or notarized (docs/MACOS.md, step 3).
+# Makes Lotse.app from a built program, with its symbol and translations, and
+# with -s one that needs no Homebrew (docs/MACOS.md, step 3).
 #
-# Usage: scripts/macos-app.sh PROGRAM DIR
+# Usage: scripts/macos-app.sh [-s] [-m] [-i IDENTITY] [-d DOCS] PROGRAM DIR
 #
-#   PROGRAM  the built program, such as $CARGO_TARGET_DIR/debug/lotse
-#   DIR      gets Lotse.app; one that is there already is not replaced
+#   -s           with the libraries of Homebrew in it; without -s it runs only
+#                on a Mac that has them
+#   -m           also a disk image, DIR/lotse-VERSION-macos-ARCH.dmg
+#   -i IDENTITY  sign with this certificate ("Developer ID Application: ..."),
+#                with the hardened runtime; else signed for this Mac only
+#   -d DOCS      with the documentation that scripts/build-site.py wrote
+#   PROGRAM      the built program, such as $CARGO_TARGET_DIR/release/lotse
+#   DIR          gets Lotse.app; what is there already is not replaced
 #
-# Needs rsvg-convert (librsvg) and msgfmt (gettext) of Homebrew, and iconutil
-# of macOS.
+# Needs rsvg-convert (librsvg) and msgfmt (gettext) of Homebrew, and the
+# command line tools of Xcode. Nothing is notarized here.
 set -eu
-[ $# -eq 2 ] || { sed -n '3,14s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '3,18s/^# \{0,1\}//p' "$0"; exit 2; }
+standalone= image= identity=- docs=
+while getopts smi:d: option; do
+    case $option in
+        s) standalone=1 ;;
+        m) image=1 ;;
+        i) identity=$OPTARG ;;
+        d) docs=$OPTARG ;;
+        *) usage ;;
+    esac
+done
+shift $((OPTIND - 1))
+[ $# -eq 2 ] || usage
 program=$1
 app=$2/Lotse.app
 here=$(cd "$(dirname "$0")/.." && pwd)
 [ -x "$program" ] || { echo "macos-app.sh: no program at $program" >&2; exit 1; }
+if [ -n "$standalone" ] && strings -a "$program" | grep -qF "$HOME/"; then
+    echo "macos-app.sh: $program names folders of $HOME; build it with --remap-path-prefix (docs/MACOS.md)" >&2
+    exit 1
+fi
 [ ! -e "$app" ] || { echo "macos-app.sh: $app is there already" >&2; exit 1; }
 id=io.github.der_felix.lotse
 version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$here/Cargo.toml")
 [ -n "$version" ] || { echo "macos-app.sh: no version in Cargo.toml" >&2; exit 1; }
+dmg=$2/lotse-$version-macos-$(uname -m).dmg
+[ -z "$image" ] || [ ! -e "$dmg" ] || { echo "macos-app.sh: $dmg is there already" >&2; exit 1; }
+[ -z "$docs" ] || [ -f "$docs/index.html" ] || { echo "macos-app.sh: no index.html in $docs" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 resources=$app/Contents/Resources
@@ -58,6 +82,13 @@ for lang in $(sed 's/#.*//' "$here/po/LINGUAS"); do
     languages="$languages<string>$lang</string>"
 done
 
+[ -z "$docs" ] || cp -R "$docs" "$resources/doc"
+
+# The oldest macOS it runs on: that of its libraries, which Homebrew builds for
+# the macOS of the Mac that has them.
+oldest=$(vtool -show-build "$program" | sed -n 's/^ *minos //p')
+[ -z "$standalone" ] || oldest=$("$here/scripts/macos-libraries.py" "$app")
+
 cat > "$app/Contents/Info.plist" <<EOF2
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -71,10 +102,31 @@ cat > "$app/Contents/Info.plist" <<EOF2
 <key>CFBundleVersion</key><string>$version</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string>$languages</array>
-<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSMinimumSystemVersion</key><string>$oldest</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOF2
 plutil -lint -s "$app/Contents/Info.plist"
-echo "$app"
+
+# From the inside out, as codesign wants it.
+sign() {
+    if [ "$identity" = - ]; then
+        codesign --force --sign - "$@"
+    else
+        codesign --force --options runtime --timestamp --sign "$identity" "$@"
+    fi
+}
+[ -z "$standalone" ] || sign "$app"/Contents/Frameworks/*.dylib 2> "$work/sign" || { cat "$work/sign" >&2; exit 1; }
+sign "$app" 2> "$work/sign" || { cat "$work/sign" >&2; exit 1; }
+codesign --verify --deep --strict "$app"
+echo "$app (macOS $oldest or newer)"
+
+if [ -n "$image" ]; then
+    mkdir "$work/image"
+    cp -R "$app" "$work/image/"
+    ln -s /Applications "$work/image/Applications"
+    hdiutil create -quiet -fs HFS+ -format UDZO -volname Lotse -srcfolder "$work/image" "$dmg"
+    [ "$identity" = - ] || codesign --timestamp --sign "$identity" "$dmg"
+    echo "$dmg"
+fi
