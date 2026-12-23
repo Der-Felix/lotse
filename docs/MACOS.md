@@ -198,6 +198,10 @@ Without RUSTFLAGS the program names the home folder of who built it in
 hundreds of places, and `-s` refuses it. The entries for a debugger name it as
 well; the script takes them out.
 
+How the Finder shows the disk image is in `scripts/macos-window.py` (size,
+places) and `packaging/macos/background.svg`. The picture is found by the name
+of the volume, so it can be missing while another image named Lotse is open.
+
 The symbol is that of the other systems on a light plate, in the shape that
 macOS gives all symbols. Started from the Finder Lotse has no `LANG`, and sets
 it itself (`macos/locale.rs`), as the Terminal of macOS does. The libraries

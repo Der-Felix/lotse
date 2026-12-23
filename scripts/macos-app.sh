@@ -130,6 +130,14 @@ if [ -n "$image" ]; then
     mkdir "$work/image"
     cp -R "$app" "$work/image/"
     ln -s /Applications "$work/image/Applications"
+    # The picture for usual and for fine displays in one file.
+    mkdir "$work/image/.background"
+    picture=$here/packaging/macos/background.svg
+    rsvg-convert -o "$work/background.png" "$picture"
+    rsvg-convert -z 2 -o "$work/background@2x.png" "$picture"
+    tiffutil -cathidpicheck "$work/background.png" "$work/background@2x.png" \
+        -out "$work/image/.background/background.tiff" 2> "$work/tiff" || { cat "$work/tiff" >&2; exit 1; }
+    "$here/scripts/macos-window.py" "$work/image" Lotse
     # Now and then macOS still reads what was just written ("Resource busy").
     for try in 1 2 3; do
         hdiutil create -quiet -ov -fs HFS+ -format UDZO -volname Lotse -srcfolder "$work/image" "$dmg" && break

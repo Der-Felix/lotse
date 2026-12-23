@@ -6405,3 +6405,9 @@ of one number.
       Not signed; nothing is published by it.
     - python-markdown 3.7 from PyPI for the documentation, the version of
       trixie, only in that job.
+
+425. **The window of the disk image.** 2026-12-23. Lotse to the left, an arrow,
+    the folder of the programs to the right, no words. Its `.DS_Store` is
+    written by a script of our own instead of the Finder (needs a desktop, and
+    notes the path of the image on the Mac that made it) or dmgbuild (two more
+    packages from PyPI for one small file).

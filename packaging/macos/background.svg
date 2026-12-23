@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     Behind the two symbols of the disk image (scripts/macos-window.py). No
+     words: it is the same for every language. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7faff"/><stop offset="1" stop-color="#cfdff3"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#sky)"/>
+  <!-- The compass rose of the symbol, large and faint -->
+  <g transform="translate(320 200)" fill="#3584e4" opacity="0.09">
+    <circle r="168" fill="none" stroke="#3584e4" stroke-width="10"/>
+    <path d="M0-150L26-26 150 0 26 26 0 150-26 26-150 0-26-26z"/>
+    <path d="M0-100L18-18 100 0 18 18 0 100-18 18-100 0-18-18z" transform="rotate(45)"/>
+  </g>
+  <!-- From Lotse to the folder of the programs -->
+  <path d="M276 186h76m-24-24l24 24-24 24" fill="none" stroke="#3584e4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
