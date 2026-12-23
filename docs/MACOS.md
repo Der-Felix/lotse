@@ -185,18 +185,38 @@ Known gaps:
 
 ## Step 3, begun
 
-`scripts/macos-app.sh PROGRAM DIR` makes `Lotse.app` with the symbol and the
-translations, for trying it on the same Mac:
+`scripts/macos-app.sh [-s] [-m] [-i IDENTITY] [-d DOCS] PROGRAM DIR` makes
+`Lotse.app` with the symbol and the translations. `-s` puts the libraries of
+Homebrew into it (`scripts/macos-libraries.py`), `-m` makes a `.dmg` as well:
 
 ```sh
-scripts/macos-app.sh "$CARGO_TARGET_DIR/debug/lotse" "$HOME/.cache/lotse-nightly"
-open "$HOME/.cache/lotse-nightly/Lotse.app"
+RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$PWD=/lotse" cargo build --locked --release
+scripts/macos-app.sh -s -m "$CARGO_TARGET_DIR/release/lotse" "$HOME/.cache/lotse-nightly/package"
 ```
 
-The symbol is that of the other systems on a light plate, in the shape that
-macOS gives all symbols. Started like this Lotse has no `LANG`, and sets it
-itself (`macos/locale.rs`), as the Terminal of macOS does.
+Without RUSTFLAGS the program names the home folder of who built it in
+hundreds of places, and `-s` refuses it.
 
-Missing: the libraries of Homebrew and what GTK loads (schemas, symbols,
-picture loaders), the documentation in `Resources/doc`, the signature with a
-"Developer ID Application" certificate, notarization, and the `.dmg`.
+The symbol is that of the other systems on a light plate, in the shape that
+macOS gives all symbols. Started from the Finder Lotse has no `LANG`, and sets
+it itself (`macos/locale.rs`), as the Terminal of macOS does. The libraries
+have paths of Homebrew built in; `macos/bundle.rs` points them to the bundle:
+schemas and symbols, translations, and the legacy provider of OpenSSL, without
+which NTLM and so every RDP login fails.
+
+Tried on 2026-12-23 with a sandbox that denies `/opt/homebrew`: the window with
+symbols and German texts, a shell in the terminal (which inherits nothing of
+the bundle), an RDP session with NLA against the test server, and a start from
+the disk image. Not tried: another Mac.
+
+**The oldest macOS.** Homebrew builds its libraries for the macOS of the Mac
+that has them. The bundle made on macOS 27.3 needs 27.2; the script finds the
+number and writes it into `Info.plist`. For older ones the bundle has to be
+made on an older macOS, such as an older runner of GitHub.
+
+Missing: the signature with a "Developer ID Application" certificate (`-i`,
+not tried), notarization, the documentation in the bundle (`-d`, not tried:
+`scripts/build-site.py` needs python3-markdown), and the sources of the
+libraries for a release. With the hardened runtime, which notarization asks
+for, try the search in the terminal: PCRE2 compiles its patterns to machine
+code, which may need an entitlement.

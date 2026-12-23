@@ -6385,3 +6385,14 @@ of one number.
       no language: language and region of the user, else the language in its
       own country, else en_US, each only if macOS has it, because ssh passes
       the name on to servers.
+
+423. **Lotse.app without Homebrew.** 2026-12-23.
+    - `scripts/macos-libraries.py` copies the libraries, found from the program
+      with otool, into `Contents/Frameworks` and rewrites their names. No
+      dylibbundler or gtk-mac-bundler: a further tool for little work.
+    - Lotse sets XDG_DATA_DIRS only until GLib has read it, so that the shell
+      and ssh do not inherit it; OPENSSL_MODULES only in the RDP worker.
+    - The loaders of gdk-pixbuf stay out: Lotse does not use it, and GTK draws
+      its symbols itself.
+    - LSMinimumSystemVersion is the highest that any of the files asks for, not
+      a wish.

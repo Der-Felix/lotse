@@ -2,6 +2,15 @@
 
 # Status
 
+## macOS, step 3 begun: a bundle without Homebrew
+
+DECISIONS 422 and 423, on the branch `macos`. `scripts/macos-app.sh -s -m`
+makes `Lotse.app` with its libraries and a `.dmg`. With Homebrew denied by a
+sandbox the window, the terminal and an RDP login with NLA work. 114 and 270
+unit tests, clippy and fmt pass on the Mac. Missing: certificate, notarization,
+documentation in the bundle; not tried on another Mac. Made on macOS 27.3 it
+needs macOS 27.2.
+
 ## macOS, step 2: RDP and VNC against test servers
 
 DECISIONS 421, on the branch `macos`. RDP and VNC are offered on macOS and
