@@ -195,7 +195,8 @@ scripts/macos-app.sh -s -m "$CARGO_TARGET_DIR/release/lotse" "$HOME/.cache/lotse
 ```
 
 Without RUSTFLAGS the program names the home folder of who built it in
-hundreds of places, and `-s` refuses it.
+hundreds of places, and `-s` refuses it. The entries for a debugger name it as
+well; the script takes them out.
 
 The symbol is that of the other systems on a light plate, in the shape that
 macOS gives all symbols. Started from the Finder Lotse has no `LANG`, and sets
@@ -215,7 +216,8 @@ number and writes it into `Info.plist`. For older ones the CI makes the bundle
 on macOS 15 (job "macOS package (.dmg)"), the oldest that both GitHub and
 Homebrew offer, with the documentation in it. The `.dmg` is the artifact
 `lotse-macos` of the run. `scripts/macos-check.sh APP` starts a bundle with
-Homebrew denied; the CI does that as well.
+Homebrew denied; the CI does that as well. The first one, of 2026-12-23, needs
+macOS 15.0 and was tried on macOS 27.3: start, and an RDP session with NLA.
 
 Missing: the signature with a "Developer ID Application" certificate (`-i`,
 not tried), notarization, and the sources of the libraries for a release. With

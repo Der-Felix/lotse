@@ -8,7 +8,7 @@ DECISIONS 422 and 423, on the branch `macos`. `scripts/macos-app.sh -s -m`
 makes `Lotse.app` with its libraries and a `.dmg`. With Homebrew denied by a
 sandbox the window, the terminal and an RDP login with NLA work. 114 and 270
 unit tests, clippy and fmt pass on the Mac. Made on macOS 27.3 it needs macOS 27.2, so a job
-of the CI makes it on macOS 15; that job has not run yet. Missing: certificate
+of the CI makes it on macOS 15, for 15.0 and newer. Missing: certificate
 and notarization; not tried on another Mac.
 
 ## macOS, step 2: RDP and VNC against test servers

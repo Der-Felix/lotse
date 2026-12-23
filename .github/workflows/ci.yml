@@ -171,7 +171,10 @@ jobs:
           rustup default 1.85
           rustc --version
       - name: Libraries
-        run: brew install pkgconf gtk4 libadwaita vte3 adwaita-icon-theme librsvg gettext freerdp libvncserver
+        # The list of the runner is weeks old, and FreeRDP should be the newest.
+        run: |
+          brew update --quiet
+          brew install pkgconf gtk4 libadwaita vte3 adwaita-icon-theme librsvg gettext freerdp libvncserver
       - name: Documentation
         # The version of trixie, as in the Debian package.
         run: |

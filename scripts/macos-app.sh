@@ -34,7 +34,13 @@ program=$1
 app=$2/Lotse.app
 here=$(cd "$(dirname "$0")/.." && pwd)
 [ -x "$program" ] || { echo "macos-app.sh: no program at $program" >&2; exit 1; }
-if [ -n "$standalone" ] && strings -a "$program" | grep -qF "$HOME/"; then
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Without the entries for a debugger: they name the folders it was built in.
+cp "$program" "$work/lotse"
+strip -S "$work/lotse" 2> "$work/strip" || { cat "$work/strip" >&2; exit 1; }
+# Not with strings, which leaves out parts of the file.
+if [ -n "$standalone" ] && LC_ALL=C /usr/bin/grep -aqF "$HOME/" "$work/lotse"; then
     echo "macos-app.sh: $program names folders of $HOME; build it with --remap-path-prefix (docs/MACOS.md)" >&2
     exit 1
 fi
@@ -45,11 +51,9 @@ version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$
 dmg=$2/lotse-$version-macos-$(uname -m).dmg
 [ -z "$image" ] || [ ! -e "$dmg" ] || { echo "macos-app.sh: $dmg is there already" >&2; exit 1; }
 [ -z "$docs" ] || [ -f "$docs/index.html" ] || { echo "macos-app.sh: no index.html in $docs" >&2; exit 1; }
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 resources=$app/Contents/Resources
 mkdir -p "$app/Contents/MacOS" "$resources"
-cp "$program" "$app/Contents/MacOS/lotse"
+cp "$work/lotse" "$app/Contents/MacOS/lotse"
 
 # The symbol as it is, on a plate in the shape that macOS gives all symbols:
 # 824 of 1024 points wide. macOS would put one of its own under it otherwise.

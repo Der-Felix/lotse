@@ -45,7 +45,8 @@ if ! kill -0 "$pid" 2> /dev/null; then
     fail "Lotse ended at once"
 fi
 vmmap "$pid" 2> /dev/null | grep -oE '/[^ ]*\.(dylib|so)$' | sort -u > "$work/loaded"
-own=$(grep -cF "$app/Contents/Frameworks/" "$work/loaded" || true)
+# Only the end of the path: vmmap writes /tmp for /private/tmp.
+own=$(grep -cF "/$(basename "$app")/Contents/Frameworks/" "$work/loaded" || true)
 other=$(grep -E '^/(opt|usr/local)/' "$work/loaded" || true)
 cat "$work/output"
 [ -z "$other" ] || fail "libraries from outside: $other"
