@@ -6396,3 +6396,12 @@ of one number.
       its symbols itself.
     - LSMinimumSystemVersion is the highest that any of the files asks for, not
       a wish.
+
+424. **The package for macOS comes from the CI, on macOS 15.** 2026-12-23.
+    - The oldest runner of GitHub for which Homebrew still builds its
+      libraries: they decide on which macOS Lotse runs. When either drops it,
+      the oldest that is left.
+    - The job starts what it made with Homebrew denied, before it uploads it.
+      Not signed; nothing is published by it.
+    - python-markdown 3.7 from PyPI for the documentation, the version of
+      trixie, only in that job.

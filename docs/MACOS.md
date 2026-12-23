@@ -211,12 +211,14 @@ the disk image. Not tried: another Mac.
 
 **The oldest macOS.** Homebrew builds its libraries for the macOS of the Mac
 that has them. The bundle made on macOS 27.3 needs 27.2; the script finds the
-number and writes it into `Info.plist`. For older ones the bundle has to be
-made on an older macOS, such as an older runner of GitHub.
+number and writes it into `Info.plist`. For older ones the CI makes the bundle
+on macOS 15 (job "macOS package (.dmg)"), the oldest that both GitHub and
+Homebrew offer, with the documentation in it. The `.dmg` is the artifact
+`lotse-macos` of the run. `scripts/macos-check.sh APP` starts a bundle with
+Homebrew denied; the CI does that as well.
 
 Missing: the signature with a "Developer ID Application" certificate (`-i`,
-not tried), notarization, the documentation in the bundle (`-d`, not tried:
-`scripts/build-site.py` needs python3-markdown), and the sources of the
-libraries for a release. With the hardened runtime, which notarization asks
-for, try the search in the terminal: PCRE2 compiles its patterns to machine
-code, which may need an entitlement.
+not tried), notarization, and the sources of the libraries for a release. With
+the hardened runtime, which notarization asks for, try the search in the
+terminal: PCRE2 compiles its patterns to machine code, which may need an
+entitlement.

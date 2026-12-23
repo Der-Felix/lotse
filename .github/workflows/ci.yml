@@ -151,6 +151,51 @@ jobs:
           cargo build --locked
           cargo test --locked -p lotse
 
+  # Lotse.app and its .dmg, not signed for other Macs (docs/MACOS.md, step 3).
+  # On the oldest macOS that both GitHub and Homebrew offer: Homebrew's
+  # libraries run only on the macOS they were built for and newer ones. It has
+  # not run on GitHub yet; until it has passed once it does not make the whole
+  # run red.
+  macos-package:
+    name: macOS package (.dmg)
+    runs-on: macos-15
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Rust 1.85
+        run: |
+          rustup toolchain install 1.85 --profile minimal --no-self-update
+          rustup default 1.85
+          rustc --version
+      - name: Libraries
+        run: brew install pkgconf gtk4 libadwaita vte3 adwaita-icon-theme librsvg gettext freerdp libvncserver
+      - name: Documentation
+        # The version of trixie, as in the Debian package.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet markdown==3.7
+          "$RUNNER_TEMP/venv/bin/python3" scripts/build-site.py "$RUNNER_TEMP/doc"
+          rm "$RUNNER_TEMP/doc/.nojekyll"
+      - name: cargo build
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$PWD=/lotse"
+          cargo build --locked --release
+      - name: Lotse.app and the disk image
+        run: |
+          mkdir artifacts
+          scripts/macos-app.sh -s -m -d "$RUNNER_TEMP/doc" target/release/lotse artifacts
+          hdiutil verify -quiet artifacts/*.dmg
+      - name: Start it without Homebrew
+        run: scripts/macos-check.sh artifacts/Lotse.app
+      - uses: actions/upload-artifact@v6
+        with:
+          name: lotse-macos
+          path: artifacts/*.dmg
+          if-no-files-found: error
+
   # The whole program: Rust 1.85.1 for the GNU target and the GTK stack of
   # MSYS2 UCRT64, as on the Windows machine of the port (docs/PORTING.md).
   # It has not run on GitHub yet; until it has passed once it does not make

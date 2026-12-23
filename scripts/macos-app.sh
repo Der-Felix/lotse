@@ -126,7 +126,12 @@ if [ -n "$image" ]; then
     mkdir "$work/image"
     cp -R "$app" "$work/image/"
     ln -s /Applications "$work/image/Applications"
-    hdiutil create -quiet -fs HFS+ -format UDZO -volname Lotse -srcfolder "$work/image" "$dmg"
+    # Now and then macOS still reads what was just written ("Resource busy").
+    for try in 1 2 3; do
+        hdiutil create -quiet -ov -fs HFS+ -format UDZO -volname Lotse -srcfolder "$work/image" "$dmg" && break
+        [ $try -lt 3 ] || { echo "macos-app.sh: hdiutil could not make $dmg" >&2; exit 1; }
+        sleep 5
+    done
     [ "$identity" = - ] || codesign --timestamp --sign "$identity" "$dmg"
     echo "$dmg"
 fi
