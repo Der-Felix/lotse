@@ -6411,3 +6411,11 @@ of one number.
     written by a script of our own instead of the Finder (needs a desktop, and
     notes the path of the image on the Mac that made it) or dmgbuild (two more
     packages from PyPI for one small file).
+
+426. **One job for macOS in the CI.** 2026-12-23. The check of the program and
+    the package were two jobs, and in each of the three runs that had both,
+    GitHub had no Mac for one of them. Now one job on macOS 15 checks, tests
+    and makes the package. The CI no longer tries a newer macOS; that is left
+    to the Mac of the port. The package passed twice on GitHub, so a fault in
+    it now makes the run red; clippy and the tests of the program still do not,
+    until step 1 of docs/MACOS.md is done.

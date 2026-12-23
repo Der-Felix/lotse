@@ -134,7 +134,7 @@ Done when, on the Mac:
 - the user has tried it: typing with a German keyboard, copy and paste,
   scrolling, dark and light, a Retina display.
 
-Then the steps of the CI job `macos` that build the whole program lose their
+Then the steps of the CI job `macos` that check the whole program lose their
 `continue-on-error`, and this page and `STATUS.md` say what was tested and what
 was not.
 
@@ -217,11 +217,13 @@ the disk image. Not tried: another Mac.
 **The oldest macOS.** Homebrew builds its libraries for the macOS of the Mac
 that has them. The bundle made on macOS 27.3 needs 27.2; the script finds the
 number and writes it into `Info.plist`. For older ones the CI makes the bundle
-on macOS 15 (job "macOS package (.dmg)"), the oldest that both GitHub and
-Homebrew offer, with the documentation in it. The `.dmg` is the artifact
-`lotse-macos` of the run. `scripts/macos-check.sh APP` starts a bundle with
-Homebrew denied; the CI does that as well. The first one, of 2026-12-23, needs
-macOS 15.0 and was tried on macOS 27.3: start, and an RDP session with NLA.
+on macOS 15 (job "macOS (Homebrew, .dmg)"), the oldest that both GitHub and
+Homebrew offer, with the documentation in it. The same job runs clippy and the
+tests before; newer versions of macOS are only tried by hand. The `.dmg` is
+the artifact `lotse-macos` of the run. `scripts/macos-check.sh APP` starts a
+bundle with Homebrew denied; the CI does that as well. The first one, of
+2026-12-23, needs macOS 15.0 and was tried on macOS 27.3: start, and an RDP
+session with NLA.
 
 Missing: the signature with a "Developer ID Application" certificate (`-i`,
 not tried), notarization, and the sources of the libraries for a release. With

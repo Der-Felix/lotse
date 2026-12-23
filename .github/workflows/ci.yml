@@ -114,12 +114,16 @@ jobs:
           path: artifacts/
           if-no-files-found: error
 
-  # The core, and the whole program with the libraries of Homebrew: a port in
-  # progress (docs/MACOS.md), so the program does not make the whole run red
-  # yet. rustup is allowed on macOS and Windows, pinned to 1.85.
+  # The core, the whole program with the libraries of Homebrew, then Lotse.app
+  # and its .dmg, not signed for other Macs (docs/MACOS.md). One job, not two:
+  # GitHub often has no second Mac. On the oldest macOS that both GitHub and
+  # Homebrew offer: Homebrew's libraries run only on the macOS they were built
+  # for and newer ones. The port is in progress, so clippy and the tests of the
+  # program do not make the run red yet. rustup is allowed on macOS and Windows,
+  # pinned to 1.85.
   macos:
-    name: macOS (Homebrew)
-    runs-on: macos-latest
+    name: macOS (Homebrew, .dmg)
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -135,46 +139,19 @@ jobs:
       - name: cargo test
         run: cargo test --locked -p lotse-core
       - name: Libraries
-        id: libraries
-        continue-on-error: true
-        run: |
-          brew install pkgconf gtk4 libadwaita vte3 adwaita-icon-theme librsvg gettext freerdp libvncserver
-          rustup component add clippy
-      - name: The program, clippy
-        if: steps.libraries.outcome == 'success'
-        continue-on-error: true
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: The program, build and unit tests
-        if: steps.libraries.outcome == 'success'
-        continue-on-error: true
-        run: |
-          cargo build --locked
-          cargo test --locked -p lotse
-
-  # Lotse.app and its .dmg, not signed for other Macs (docs/MACOS.md, step 3).
-  # On the oldest macOS that both GitHub and Homebrew offer: Homebrew's
-  # libraries run only on the macOS they were built for and newer ones. It has
-  # not run on GitHub yet; until it has passed once it does not make the whole
-  # run red.
-  macos-package:
-    name: macOS package (.dmg)
-    runs-on: macos-15
-    timeout-minutes: 60
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Rust 1.85
-        run: |
-          rustup toolchain install 1.85 --profile minimal --no-self-update
-          rustup default 1.85
-          rustc --version
-      - name: Libraries
         # The list of the runner is weeks old, and FreeRDP should be the newest.
         run: |
           brew update --quiet
           brew install pkgconf gtk4 libadwaita vte3 adwaita-icon-theme librsvg gettext freerdp libvncserver
+          rustup component add clippy
+      - name: The program, clippy
+        continue-on-error: true
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: The program, build and unit tests
+        continue-on-error: true
+        run: |
+          cargo build --locked
+          cargo test --locked -p lotse
       - name: Documentation
         # The version of trixie, as in the Debian package.
         run: |
@@ -182,7 +159,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet markdown==3.7
           "$RUNNER_TEMP/venv/bin/python3" scripts/build-site.py "$RUNNER_TEMP/doc"
           rm "$RUNNER_TEMP/doc/.nojekyll"
-      - name: cargo build
+      - name: Release build
         run: |
           export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$PWD=/lotse"
           cargo build --locked --release
