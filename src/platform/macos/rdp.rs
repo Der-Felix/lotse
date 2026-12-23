@@ -206,6 +206,8 @@ fn ending(status: i32) -> Ending {
 }
 
 pub fn enter_worker() -> Result<Channel, EnterError> {
+    // SAFETY: the worker has just started and has no other thread.
+    unsafe { super::bundle::use_bundled_openssl() };
     if !harden() {
         return Err(EnterError::Unprotected);
     }

@@ -77,6 +77,7 @@ fn main() -> glib::ExitCode {
     #[cfg(target_os = "macos")]
     unsafe {
         platform::set_language();
+        platform::use_bundled_data();
     }
     // Lotse as the askpass program of ssh for a connection of tunnels: the
     // question goes to the Lotse that started it.

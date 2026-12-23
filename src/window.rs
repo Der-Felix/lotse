@@ -119,6 +119,8 @@ pub fn startup(app: &adw::Application) {
     #[cfg(not(test))]
     crate::sftp_browser::clear_drag_cache();
     crate::opened::clear_left();
+    #[cfg(target_os = "macos")]
+    platform::bind_library_translations();
     theme::install();
     theme::apply_scheme(Scheme::default());
     platform::watch_end_signals(move || {

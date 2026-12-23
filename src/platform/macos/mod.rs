@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! macOS. What is not here is shared with Linux (`platform/unix`).
+pub mod bundle;
 mod ipc;
 pub mod keyring;
 pub mod keys;

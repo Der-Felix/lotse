@@ -7,22 +7,16 @@ use std::path::PathBuf;
 use gtk::glib;
 use lotse_core::platform::Paths;
 
+use super::bundle::folder;
+
 pub struct SystemPaths;
 
 impl SystemPaths {
-    /// A folder of the app bundle (`Lotse.app/Contents/Resources/NAME`), if
-    /// this program is in one.
-    fn resources(name: &str) -> Option<PathBuf> {
-        let program = std::env::current_exe().ok()?;
-        let contents = program.parent()?.parent()?;
-        Some(contents.join("Resources").join(name)).filter(|dir| dir.is_dir())
-    }
-
     /// The variable, else the bundle, else the folder of the build.
     fn data(variable: &str, bundled: &str, built: Option<&str>, usual: &str) -> PathBuf {
         std::env::var_os(variable)
             .map(PathBuf::from)
-            .or_else(|| Self::resources(bundled))
+            .or_else(|| folder(&format!("Resources/{bundled}")))
             .unwrap_or_else(|| built.unwrap_or(usual).into())
     }
 }

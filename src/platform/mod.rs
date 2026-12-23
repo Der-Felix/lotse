@@ -27,6 +27,8 @@ use windows as system;
 compile_error!("Lotse has no platform code for this system yet, see docs/PORTING.md");
 
 #[cfg(target_os = "macos")]
+pub use system::bundle::{bind_library_translations, use_bundled_data};
+#[cfg(target_os = "macos")]
 pub use system::keys::{caps_locked, layout_name};
 #[cfg(target_os = "macos")]
 pub use system::locale::set_language;
