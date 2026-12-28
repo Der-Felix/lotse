@@ -237,10 +237,11 @@ pub fn uri_list(files: &[gtk::gio::File]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use gtk::gio;
-
+    /// With paths as Unix has them; on Windows no files are offered yet.
     #[test]
+    #[cfg(unix)]
     fn only_local_files_are_listed() {
+        use gtk::gio;
         let files = [
             gio::File::for_path("/home/me/a b.txt"),
             gio::File::for_uri("sftp://host/etc/passwd"),
