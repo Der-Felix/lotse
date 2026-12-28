@@ -184,7 +184,7 @@ pub fn tools() -> Vec<(&'static str, &'static str, String)> {
         (
             "win.check-port-selected",
             crate::icons::WIRED,
-            gettext("Check the Port of the Selected Session"),
+            gettext("Check Ports…"),
         ),
         (
             "win.open-folder-selected",

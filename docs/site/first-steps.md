@@ -52,7 +52,7 @@ At the left edge of the window is a rail of vertical tabs: **Sessions**,
 sidebar (also Ctrl+Shift+B); a tab chosen while it is collapsed opens it.
 "Sftp" is there only while the selected tab is a connected SSH session (see
 "The SFTP browser"). "Tools" lists the tools of Lotse, each a row with its
-symbol: ping and port check of the selected session, opening all sessions of
+symbol: ping of the selected session, the check of ports, opening all sessions of
 the selected folder, the symbol of a folder, tunnels, a new SSH key, find
 and record in the terminal, MultiExec, import and export.
 
@@ -177,16 +177,15 @@ unknown name is reported on standard error, and the exit status is 1.
 ### Tools
 
 The "Tools" menu of the toolbar works on what is selected in the session tree.
-The same helpers are at the end of the menu of a row: "Ping" and "Check Port"
+The same helpers are at the end of the menu of a row: "Ping" and "Check Ports…"
 for a session (greyed out for a serial line), "Open All Sessions" for a folder.
 
 - **Ping the Selected Session**: four pings to the host of the session, with
   the number of answers and the average time. For SSH sessions the host is
   what `ssh -G` says, so aliases and `HostName` apply; `ProxyJump` does not
   (the ping goes straight to the host).
-- **Check the Port of the Selected Session**: opens a TCP connection to the
-  port of the session and closes it again at once; nothing is sent. Open,
-  closed (refused) or no answer within 5 seconds.
+- **Check Ports…**: whether ports of a computer answer; see
+  [checking ports](#checking-ports).
 - **Open All Sessions of the Selected Folder**: every session of the folder
   and of its folders, each once, in the order of the tree. From 11 sessions
   on, Lotse asks first.
@@ -197,6 +196,32 @@ for a session (greyed out for a serial line), "Open All Sessions" for a folder.
   argument, a file or the environment; a key that was to have a passphrase
   but opens without one is deleted again. The dialog then shows the public
   key to copy.
+
+### Checking ports
+
+"Check Ports…", in "Tools" and in the menu of a session, shows which ports
+of a computer answer. For a session it checks the port of the session at
+once; without one, the fields are empty, for a computer that has no session
+yet.
+
+- **Host**: a name or an address. For an SSH session it is what `ssh -G`
+  says, so aliases and `HostName` apply.
+- **Ports**: single ports and ranges, such as `22, 80, 8000-8100`. "Usual
+  Ports" fills in about fifty ports of common services: SSH, telnet, HTTP
+  and HTTPS, RDP, VNC, SMB, mail, databases and others.
+
+Each port gets a TCP connection that is closed again at once; nothing is
+sent. A port is open, closed (the host refused) or gives no answer, which
+often means a firewall. Up to 16 ports are all listed, of more only the open
+ones, each with the service that usually runs there: the number alone
+proves nothing. A port has 5 seconds to answer, or 3 when there are more
+than 16; 64 are tried at a time. "Stop" ends the check, and so does closing
+the window.
+
+The connections go straight from this computer, not through jump hosts or
+an SSH gateway. UDP is not checked. A check of many ports can set off an
+alarm of a firewall or a monitoring system: check only computers that you
+may.
 
 ### Tabs
 
@@ -332,9 +357,10 @@ and never overwritten.
 
 - **General**: the window buttons ("As the system", or "Always minimize,
   maximize, close" for desktops such as GNOME that show "close" alone),
-  "Close tabs when their session ends", and "What's new after an update"
+  "Close tabs when their session ends", "What's new after an update"
   (`whats-new = false` switches off the note; Help, "What's New" still has
-  it).
+  it), and "Sign out when disconnecting" for RDP tabs (see [signing
+  out](session-types.md#signing-out-when-disconnecting)).
 - **Appearance**: the looks at the top set the color scheme of the window,
   the accent color and the colors of the terminals in one click: Lotse
   dark (the default), Lotse light, As the system, Solarized dark and light,

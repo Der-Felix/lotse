@@ -24,6 +24,7 @@ are only here.
 | Ctrl+Comma | Open the settings |
 | Ctrl+Shift+E | Split the view side by side |
 | Ctrl+Shift+D | Split the view one above the other |
+| Ctrl+Shift+Left, Right, Up, Down | In a split tab: the pane at that side |
 | Ctrl+Alt+Shift+E | Open the session of the tab once more, side by side |
 | Ctrl+Alt+Shift+D | Open the session of the tab once more, one above the other |
 
@@ -36,8 +37,8 @@ settings (Ctrl+Comma), page "Keyboard Shortcuts": click its row and press
 the new keys; "No Keys" leaves it without, Escape keeps the keys it has.
 The keys need Ctrl, Alt or Super, so that typing still reaches the tab, and
 keys that another shortcut has are refused with its name. The button at the
-end of a changed row gives it its default keys again. "Keyboard Shortcuts"
-in "Help" leads there as well ("Change in the Settings…").
+end of a changed row gives it its default keys again. "Keyboard Shortcuts…"
+in "Help" leads there as well.
 
 Keys without Shift are taken before the program in a tab sees them: with
 Ctrl+T for a new tab, Ctrl+T no longer reaches bash or a Windows server.
@@ -54,14 +55,14 @@ The keys are kept in `~/.config/lotse/settings.toml`, in a table
     split-vertical = "<Ctrl>parenright"
 
 The names are `new-tab`, `close-tab`, `copy`, `paste`, `find`, `next-tab`,
-`previous-tab`, `quick-connect`, `other-pane`, `focus-tabs`,
+`previous-tab`, `quick-connect`, `other-pane`, `pane-left`, `pane-right`,
+`pane-up`, `pane-down`, `focus-tabs`,
 `toggle-sidebar`, `reload-sessions`, `split-horizontal`, `split-vertical`,
 `split-same-horizontal`, `split-same-vertical` and `preferences`. A name
 or keys that cannot be used are reported below the session tree, and that
 shortcut keeps its keys; keys that two shortcuts have by hand are marked in
-the settings. "Keyboard Shortcuts" in "Help" shows the keys in use and the
-name of each shortcut. Its button "Change in settings.toml…" (and "Open
-settings.toml…" in the settings) opens the file; where it has no table
+the settings, which show the name of each shortcut below what it does.
+"Open settings.toml…" there opens the file; where it has no table
 `[shortcuts]` yet, one is added at its end with every shortcut as a
 comment, by its name and with its keys:
 

@@ -129,6 +129,11 @@ purpose, because they could make it log secrets.
                                # (ssh: any exit but 255; telnet, serial:
                                # 0; RDP: ended without an error). Written
                                # once it was turned on
+    rdp-sign-out = false       # false (default): "Disconnect" of an RDP
+                               # tab only disconnects; true: it signs out
+                               # on the server first. A session can say yes
+                               # or no for itself. Written once it was
+                               # turned on
     accent-color = "lotse"     # "lotse" (default): Lotse's own accent;
                                # "system": that of the desktop; or "blue",
                                # "teal", "green", "yellow", "orange", "red",
@@ -247,7 +252,9 @@ One file per RDP session. The file name without `.toml` identifies the profile.
     keyboard-layout = 0x0407      # Windows layout; default: the local one
     clipboard = "both"            # "both" (default), "from-server" or "off"
     decode = "auto"               # "auto" (default), "gpu" or "cpu"
-    sign-out = true               # "Disconnect" signs out first; default false (since 1.8)
+    sign-out = true               # "Disconnect" signs out first; false: never; without
+                                  # it as rdp-sign-out of settings.toml (since 1.11,
+                                  # before false)
     icon = "windows"              # symbol in the tree, see "Symbols" below
     gateway = ["bastion"]         # optional SSH gateway, see below
     comment = "Room 4"            # optional note, one line (since 1.1)

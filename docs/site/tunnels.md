@@ -116,7 +116,7 @@ SSH sessions reach hosts behind a jump host the way OpenSSH does it, with
 - A `ProxyCommand` that you wrote by hand is kept and shown, marked "set by
   hand"; the dialog sets no jump host next to it.
 
-Ping and the port check of the "Tools" menu go straight to the host, not
+Ping and "Check Ports…" of the "Tools" menu go straight to the host, not
 through the jump host.
 
 ## Desktops behind an SSH gateway

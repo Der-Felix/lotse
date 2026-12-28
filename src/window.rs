@@ -16,7 +16,7 @@ use crate::files_view::{FilesView, Server};
 use crate::forwards;
 use crate::ftp_tab::{FtpTab, State as FtpState};
 use crate::gateway_link;
-use crate::helpers::{Check, KeyDialog, check_dialog, show_public_key};
+use crate::helpers::{KeyDialog, ping_dialog, show_public_key};
 use crate::home::Home;
 use crate::i18n::gettext;
 use crate::import_dialog::{self, ImportDialog, Source as ImportSource};
@@ -25,6 +25,7 @@ use crate::multi_exec::{Band, Chooser};
 use crate::new_session::NewSessionDialog;
 use crate::plain::{Ftp, Link, Plain};
 use crate::platform::{self, paths};
+use crate::ports::PortsDialog;
 use crate::preferences::{self, Preferences};
 use crate::rail::{self, Rail};
 use crate::rdp::profile::{self, Profile};
@@ -448,6 +449,7 @@ pub struct MainWindow {
     /// Only to look at them; they belong to the window that shows them.
     tree_question: glib::WeakRef<adw::AlertDialog>,
     session_dialog: RefCell<std::rc::Weak<NewSessionDialog>>,
+    ports_dialog: RefCell<std::rc::Weak<PortsDialog>>,
     /// The tab whose menu is open, and the actions of that menu (GitHub
     /// issue 46).
     menu_page: RefCell<Option<adw::TabPage>>,
@@ -694,6 +696,7 @@ impl MainWindow {
             controls,
             tree_question: glib::WeakRef::new(),
             session_dialog: RefCell::default(),
+            ports_dialog: RefCell::default(),
             menu_page: RefCell::default(),
             tab_actions: gio::SimpleActionGroup::new(),
             key_dialog: RefCell::default(),
@@ -3573,7 +3576,12 @@ impl MainWindow {
                 self.show_message(&gettext("Select a folder in the session tree first."));
                 return;
             }
-            (Tool::Ping | Tool::Port, _) => {
+            // The fields are empty then (GitHub issue 57).
+            (Tool::Port, _) => {
+                self.show_ports(None, None);
+                return;
+            }
+            (Tool::Ping, _) => {
                 self.show_message(&gettext("Select a session in the session tree first."));
                 return;
             }
@@ -3927,6 +3935,14 @@ impl MainWindow {
         Some(dialog)
     }
 
+    /// "Check Ports…": for a session, whose port is checked at once, or with
+    /// empty fields.
+    fn show_ports(&self, name: Option<&str>, place: Option<helpers::Place>) {
+        let dialog = PortsDialog::new(name, place);
+        dialog.present(&self.window);
+        self.ports_dialog.replace(Rc::downgrade(&dialog));
+    }
+
     /// Does what was picked in the menu of the session tree or the tools.
     fn tree_request(self: &Rc<Self>, request: Request) {
         let request = match request {
@@ -3950,13 +3966,12 @@ impl MainWindow {
                     self.show_message(&gettext("A serial line has no host to check."));
                     return;
                 };
-                let check = if matches!(request, Request::Ping(_)) {
-                    Check::Ping
+                if matches!(request, Request::Ping(_)) {
+                    let question = ping_dialog(&self.window, host.name(), place);
+                    self.tree_question.set(Some(&question));
                 } else {
-                    Check::Port
-                };
-                let question = check_dialog(&self.window, host.name(), place, check);
-                self.tree_question.set(Some(&question));
+                    self.show_ports(Some(host.name()), Some(place));
+                }
                 return;
             }
             Request::LogInAs(alias) => {
@@ -13361,7 +13376,7 @@ mod tests {
                 "Move to Folder\u{2026}",
                 "Delete\u{2026}",
                 "Ping",
-                "Check Port"
+                "Check Ports\u{2026}"
             ]
         );
         // Since 1.3 it can be edited and deleted as well (decision 291).
@@ -16331,19 +16346,63 @@ mod tests {
             window.sessions.select(row);
             WidgetExt::activate_action(&window.window, action, None).expect("action");
         };
-        // The checks of the selected session.
+        // The port of the selected session is checked at once.
+        let ports = || {
+            let dialog = window.ports_dialog.borrow().upgrade().expect("ports");
+            wait_until("checked", || !dialog.is_running());
+            dialog
+        };
         tool("Up", "win.check-port-selected");
-        let heading = window.tree_question.upgrade().and_then(|q| q.heading());
-        assert_eq!(heading.as_deref(), Some("Check the Port of Up"));
-        let body = tree_answer(&window, "port");
+        let dialog = ports();
+        assert_eq!(dialog.dialog.title(), "Ports of Up");
+        assert_eq!(dialog.fields(), ("127.0.0.1".into(), "3409".into()));
+        let said = dialog.said();
         let open = "Port 3409 of 127.0.0.1 is open (answer after ";
-        assert!(body.starts_with(open) && body.ends_with(" ms)."), "{body}");
-        tool("Down", "win.check-port-selected");
-        let body = tree_answer(&window, "closed port");
-        assert_eq!(
-            body,
-            format!("Port {closed_port} of 127.0.0.1 is closed: the host refused the connection.")
+        assert!(said.starts_with(open) && said.ends_with(" ms)."), "{said}");
+        // More of them (GitHub issue 57): a few with a row each.
+        dialog.fill("127.0.0.1", &format!("3409, {closed_port}"));
+        dialog.press();
+        assert!(dialog.is_running());
+        wait_until("both", || !dialog.is_running());
+        assert_eq!(dialog.said(), "1 open, 1 closed, 0 without an answer.");
+        let mut both = [3409, closed_port];
+        both.sort_unstable();
+        assert_eq!(dialog.listed(), both);
+        // Many: only the open ones are listed.
+        dialog.fill("127.0.0.1", "3380-3460");
+        dialog.press();
+        wait_until("many", || !dialog.is_running());
+        assert_eq!(dialog.said(), "1 open, 80 closed, 0 without an answer.");
+        assert_eq!(dialog.listed(), [3409]);
+        // Stopped in between, and nothing more comes of it.
+        dialog.fill("127.0.0.1", "1-65535");
+        dialog.press();
+        dialog.press();
+        assert!(!dialog.is_running());
+        let said = dialog.said();
+        assert!(
+            said.starts_with("Stopped after 0 of 65535 ports: "),
+            "{said}"
         );
+        settle(300);
+        assert_eq!(dialog.said(), said);
+        for (host, list) in [("", "22"), ("a b", "22"), ("host", ""), ("host", "70000")] {
+            dialog.fill(host, list);
+            assert!(!dialog.can_check(), "{host} {list}");
+        }
+        dialog.dialog.force_close();
+        settle(200);
+        // Nothing keeps it once it is closed.
+        drop(dialog);
+        assert!(window.ports_dialog.borrow().upgrade().is_none());
+        // Nothing selected but a folder: empty fields, for any computer.
+        tool("Lab 3", "win.check-port-selected");
+        let dialog = ports();
+        assert_eq!(dialog.dialog.title(), "Check Ports");
+        assert_eq!(dialog.fields(), (String::new(), String::new()));
+        assert!(!dialog.can_check() && dialog.said().is_empty());
+        dialog.dialog.force_close();
+        settle(200);
         tool("Up", "win.ping-selected");
         let body = tree_answer(&window, "ping");
         assert!(
@@ -16354,13 +16413,14 @@ mod tests {
         window.tree_question.set(None);
         window.sessions.menu_of(Some("Down"));
         window.sessions.pick("check-port");
-        let heading = window.tree_question.upgrade().and_then(|q| q.heading());
-        assert_eq!(heading.as_deref(), Some("Check the Port of Down"));
-        let body = tree_answer(&window, "closed port from the menu");
-        assert!(
-            body.starts_with(&format!("Port {closed_port} of 127.0.0.1 is closed")),
-            "{body}"
+        let dialog = ports();
+        assert_eq!(dialog.dialog.title(), "Ports of Down");
+        assert_eq!(
+            dialog.said(),
+            format!("Port {closed_port} of 127.0.0.1 is closed: the host refused the connection.")
         );
+        dialog.dialog.force_close();
+        settle(200);
         window.sessions.menu_of(Some("Up"));
         window.sessions.pick("ping");
         let heading = window.tree_question.upgrade().and_then(|q| q.heading());
@@ -16387,7 +16447,7 @@ mod tests {
         // Nothing to check for a serial line, and no session in a folder.
         window.tree_question.set(None);
         tool("Line", "win.ping-selected");
-        tool("Lab 3", "win.check-port-selected");
+        tool("Lab 3", "win.ping-selected");
         tool("Up", "win.open-folder-selected");
         assert!(window.tree_question.upgrade().is_none());
         let messages = window.messages.borrow().clone();

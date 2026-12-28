@@ -342,7 +342,7 @@ passwords. These keys are read:
 | `keyboard-layout` | integer | Windows keyboard layout, such as `0x0407`. Default: derived from the local layout, then from the locale, then US. |
 | `clipboard` | string | `"both"` (default), `"from-server"` or `"off"`. See below. |
 | `decode` | string | `"auto"` (default), `"gpu"` or `"cpu"`. See below. |
-| `sign-out` | boolean | "Disconnect" signs out on the server first; default `false`. See below. |
+| `sign-out` | boolean | Whether "Disconnect" signs out on the server first; without it as the settings say. See below. |
 
 Example:
 
@@ -405,8 +405,11 @@ path. Shortcut inhibition was not tested under Wayland.
 
 RDP has no way for the client to sign out of a session: a disconnected
 session goes on running on the server. "Sign out when disconnecting" in the
-"Advanced" tab of an RDP session (`sign-out = true` in its file) changes what
-"Disconnect" does. Lotse then
+settings (Ctrl+Comma), page "General", changes what "Disconnect" does in
+every RDP tab (`rdp-sign-out = true` in `settings.toml`; off at first). A
+session can say otherwise: the same list in the "Advanced" tab of its dialog
+has "As in the settings", "On" and "Off" (`sign-out` in its file). Lotse
+then
 
 1. presses Windows+R in the session, which opens "Run",
 2. types `logoff` there, as Unicode characters, so that the keyboard layout

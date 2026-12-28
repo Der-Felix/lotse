@@ -136,7 +136,7 @@ fn host_menu() -> [(&'static str, String); 7] {
         ("move", gettext("Move to Folder…")),
         ("delete", gettext("Delete…")),
         ("ping", gettext("Ping")),
-        ("check-port", gettext("Check Port")),
+        ("check-port", gettext("Check Ports…")),
     ]
 }
 

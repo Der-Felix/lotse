@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Helpers around the sessions: ping, a check of the port, and a dialog that
+//! Helpers around the sessions: ping, the check of a port, and a dialog that
 //! makes an SSH key with ssh-keygen.
 //!
 //! The passphrase of a new key never goes into arguments, files or the
@@ -7,6 +7,7 @@
 //! reads it from its input, a pipe that only ssh-keygen and it share.
 
 use std::io::{Read, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::rc::Rc;
@@ -135,22 +136,27 @@ pub enum Port {
     Failed(String),
 }
 
-/// Opens a connection to the port and closes it again; nothing is sent.
-pub async fn check_port(host: String, port: u16) -> Port {
-    let lookup = tokio::net::lookup_host((host.as_str(), port));
+/// The addresses of a host, or why there are none.
+pub async fn addresses_of(host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
+    let lookup = tokio::net::lookup_host((host, port));
     let addresses = match tokio::time::timeout(PORT_TIME, lookup).await {
         Ok(Ok(addresses)) => addresses.collect::<Vec<_>>(),
-        Ok(Err(error)) => return Port::Failed(error.to_string()),
-        Err(_) => return Port::Failed(gettext("The host name could not be resolved in time.")),
+        Ok(Err(error)) => return Err(error.to_string()),
+        Err(_) => return Err(gettext("The host name could not be resolved in time.")),
     };
     if addresses.is_empty() {
-        return Port::Failed(gettext("The host name has no address."));
+        return Err(gettext("The host name has no address."));
     }
-    // The time of the connection only, not of the name.
+    Ok(addresses)
+}
+
+/// Opens a connection to the port and closes it again; nothing is sent. The
+/// addresses of the host are tried one after the other, all within `time`.
+pub async fn check_addresses(addresses: &[SocketAddr], time: Duration) -> Port {
     let start = Instant::now();
     let mut result = Port::Silent;
     for address in addresses {
-        let left = PORT_TIME.saturating_sub(start.elapsed());
+        let left = time.saturating_sub(start.elapsed());
         match tokio::time::timeout(left, tokio::net::TcpStream::connect(address)).await {
             Ok(Ok(_)) => return Port::Open(start.elapsed().as_millis()),
             Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
@@ -209,25 +215,10 @@ pub fn port_text(host: &str, port: u16, result: &Port) -> String {
         .replace("{host}", &host)
 }
 
-/// What the dialog checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Check {
-    Ping,
-    Port,
-}
-
-/// Shows a dialog that checks the host and then says what it found.
-pub fn check_dialog(
-    parent: &impl IsA<gtk::Widget>,
-    name: &str,
-    place: Place,
-    check: Check,
-) -> adw::AlertDialog {
+/// Shows a dialog that pings the host and then says what it found.
+pub fn ping_dialog(parent: &impl IsA<gtk::Widget>, name: &str, place: Place) -> adw::AlertDialog {
     let name = remote::display(name.as_bytes());
-    let heading = match check {
-        Check::Ping => gettext("Ping {name}"),
-        Check::Port => gettext("Check the Port of {name}"),
-    };
+    let heading = gettext("Ping {name}");
     let dialog = adw::AlertDialog::builder()
         .heading(heading.replace("{name}", &name))
         .body(gettext("Checking…"))
@@ -240,11 +231,8 @@ pub fn check_dialog(
     let weak = dialog.downgrade();
     glib::spawn_future_local(async move {
         let work = async move {
-            let (host, port) = resolve(place).await?;
-            Ok::<_, String>(match check {
-                Check::Ping => ping_text(&host, &ping(host.clone()).await),
-                Check::Port => port_text(&host, port, &check_port(host.clone(), port).await),
-            })
+            let (host, _) = resolve(place).await?;
+            Ok::<_, String>(ping_text(&host, &ping(host.clone()).await))
         };
         let text = match io::run(work).await {
             Some(Ok(text)) => text,
@@ -780,14 +768,13 @@ mod tests {
             other.local_addr().expect("addr").port()
         };
         run(async {
-            let host = "127.0.0.1".to_owned();
-            assert!(matches!(
-                check_port(host.clone(), open).await,
-                Port::Open(_)
-            ));
-            assert_eq!(check_port(host, closed).await, Port::Refused);
-            let unknown = check_port("no-such-host.invalid".into(), 22).await;
-            assert!(matches!(unknown, Port::Failed(_)), "{unknown:?}");
+            let check = async |port| {
+                let addresses = addresses_of("127.0.0.1", port).await.expect("address");
+                check_addresses(&addresses, PORT_TIME).await
+            };
+            assert!(matches!(check(open).await, Port::Open(_)));
+            assert_eq!(check(closed).await, Port::Refused);
+            assert!(addresses_of("no-such-host.invalid", 22).await.is_err());
         });
         drop(listener);
     }

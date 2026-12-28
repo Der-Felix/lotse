@@ -476,7 +476,7 @@ fn tools_menu() -> gio::Menu {
         Some("win.ping-selected"),
     );
     selected.append(
-        Some(&gettext("Check the Port of the Selected Session")),
+        Some(&gettext("Check Ports…")),
         Some("win.check-port-selected"),
     );
     selected.append(

@@ -41,6 +41,7 @@ pub const IMPORT: Topic = topic("import", None);
 pub const EXPORT: Topic = topic("import", Some("import-and-export"));
 pub const SETTINGS: Topic = topic("first-steps", Some("settings"));
 pub const TOOLS: Topic = topic("first-steps", Some("tools"));
+pub const PORTS: Topic = topic("first-steps", Some("checking-ports"));
 pub const MULTIEXEC: Topic = topic("multiexec", None);
 pub const SHORTCUTS: Topic = topic("shortcuts", None);
 
@@ -62,6 +63,7 @@ pub const ALL: &[Topic] = &[
     EXPORT,
     SETTINGS,
     TOOLS,
+    PORTS,
     MULTIEXEC,
     SHORTCUTS,
 ];
