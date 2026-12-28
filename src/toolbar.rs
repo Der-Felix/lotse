@@ -58,6 +58,20 @@ pub fn shortcuts() -> Vec<(&'static str, &'static str, String)> {
             "<Ctrl><Shift>o",
             gettext("Next pane of a split tab"),
         ),
+        // GitHub issue 42: as in Konsole. Only in a split tab, see
+        // `MainWindow::update_pane_keys`.
+        (
+            "win.pane-left",
+            "<Ctrl><Shift>Left",
+            gettext("Pane at the left"),
+        ),
+        (
+            "win.pane-right",
+            "<Ctrl><Shift>Right",
+            gettext("Pane at the right"),
+        ),
+        ("win.pane-up", "<Ctrl><Shift>Up", gettext("Pane above")),
+        ("win.pane-down", "<Ctrl><Shift>Down", gettext("Pane below")),
         (
             "win.focus-tabs",
             "<Ctrl><Shift>F6",
@@ -311,6 +325,13 @@ impl Toolbar {
         );
         split.set_tooltip_text(Some(&gettext("Split the tab, up to four panes")));
         root.append(&split);
+        // The ways to split, as in View (GitHub issue 42).
+        let ways = gtk::MenuButton::builder()
+            .menu_model(&split_menu())
+            .tooltip_text(gettext("Ways to split, also with the same session"))
+            .css_classes(["flat", "tool-more"])
+            .build();
+        root.append(&ways);
         let multi = toggle(
             &content(
                 crate::icons::TOOL_MULTIEXEC,
@@ -514,6 +535,19 @@ fn view_menu() -> gio::Menu {
         Some("win.show-quick-connect"),
     );
     menu.append_section(None, &sidebar);
+    menu.append_section(Some(&gettext("Split")), &split_menu());
+    // The look itself is in the settings window (Ctrl+Comma).
+    let more = gio::Menu::new();
+    more.append(
+        Some(&gettext("Appearance Settings…")),
+        Some("win.appearance-settings"),
+    );
+    menu.append_section(None, &more);
+    menu
+}
+
+/// The ways to split a tab: in View, and beside the button Split.
+fn split_menu() -> gio::Menu {
     let panes = gio::Menu::new();
     for (name, text) in [
         ("horizontal", gettext("Side by side")),
@@ -531,15 +565,7 @@ fn view_menu() -> gio::Menu {
         same.append(Some(&text), Some(&format!("win.split-same::{name}")));
     }
     panes.append_section(None, &same);
-    menu.append_section(Some(&gettext("Split")), &panes);
-    // The look itself is in the settings window (Ctrl+Comma).
-    let more = gio::Menu::new();
-    more.append(
-        Some(&gettext("Appearance Settings…")),
-        Some("win.appearance-settings"),
-    );
-    menu.append_section(None, &more);
-    menu
+    panes
 }
 
 fn help_menu() -> gio::Menu {
@@ -685,7 +711,7 @@ pub fn about_dialog() -> adw::AboutDialog {
 /// Used by the tests and by nothing else: the menus, to check their actions.
 #[cfg(test)]
 pub fn menus() -> Vec<gio::Menu> {
-    vec![tools_menu(), view_menu(), help_menu()]
+    vec![tools_menu(), view_menu(), split_menu(), help_menu()]
 }
 
 /// The size a widget takes in its parent, frame included.

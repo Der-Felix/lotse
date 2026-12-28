@@ -44,6 +44,7 @@ pub struct Preferences {
     // General
     window_buttons: adw::ComboRow,
     close_ended_tabs: adw::SwitchRow,
+    rdp_sign_out: adw::SwitchRow,
     whats_new: adw::SwitchRow,
     // Appearance
     presets: Vec<(gtk::ToggleButton, &'static Preset)>,
@@ -283,6 +284,16 @@ impl Preferences {
         window.add(&whats_new);
         window.set_header_suffix(Some(&crate::help::button(crate::help::SETTINGS)));
         general.add(&window);
+        let rdp_sign_out = switch(
+            &gettext("Sign out when disconnecting"),
+            &gettext(
+                "\"Disconnect\" signs out on the server first, so that no session goes on there; a session can say otherwise",
+            ),
+        );
+        let rdp_tabs = group(&gettext("RDP tabs"));
+        rdp_tabs.add(&rdp_sign_out);
+        rdp_tabs.set_header_suffix(Some(&crate::help::button(crate::help::SIGN_OUT)));
+        general.add(&rdp_tabs);
 
         // Appearance
         let appearance = page(APPEARANCE, &gettext("Appearance"), crate::icons::TOOL_VIEW);
@@ -532,6 +543,7 @@ impl Preferences {
             actions,
             window_buttons,
             close_ended_tabs,
+            rdp_sign_out,
             whats_new,
             presets: preset_buttons,
             scheme,
@@ -626,6 +638,7 @@ impl Preferences {
 
     fn connect(self: &Rc<Self>) {
         self.on_switch(&self.close_ended_tabs, |s, on| s.close_ended_tabs = on);
+        self.on_switch(&self.rdp_sign_out, |s, on| s.rdp_sign_out = on);
         self.on_switch(&self.whats_new, |s, on| s.whats_new = on);
         self.on_switch(&self.show_rail, |s, on| s.show_rail = on);
         self.on_switch(&self.show_quick_connect, |s, on| s.show_quick_connect = on);
@@ -818,6 +831,7 @@ impl Preferences {
             BUTTONS.iter().position(|b| *b == settings.window_buttons),
         ));
         self.close_ended_tabs.set_active(settings.close_ended_tabs);
+        self.rdp_sign_out.set_active(settings.rdp_sign_out);
         self.whats_new.set_active(settings.whats_new);
         let chosen = presets::chosen(settings);
         for (button, preset) in &self.presets {
@@ -969,6 +983,10 @@ impl TestRows<'_> {
 
     pub fn close_ended_tabs(&self) -> &adw::SwitchRow {
         &self.this.close_ended_tabs
+    }
+
+    pub fn rdp_sign_out(&self) -> &adw::SwitchRow {
+        &self.this.rdp_sign_out
     }
 
     fn key(&self, name: &str) -> &KeyRow {

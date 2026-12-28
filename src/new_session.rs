@@ -135,6 +135,23 @@ fn choice(values: &[&str]) -> gtk::DropDown {
 /// The width of the dialog, if its fields allow it.
 const WIDTH: i32 = 860;
 
+/// The entry of a list "As in the settings", "On", "Off".
+fn own_choice(own: Option<bool>) -> u32 {
+    match own {
+        None => 0,
+        Some(true) => 1,
+        Some(false) => 2,
+    }
+}
+
+fn chosen_own(list: &gtk::DropDown) -> Option<bool> {
+    match list.selected() {
+        1 => Some(true),
+        2 => Some(false),
+        _ => None,
+    }
+}
+
 fn switch() -> gtk::Switch {
     gtk::Switch::builder()
         .halign(gtk::Align::Start)
@@ -336,7 +353,7 @@ pub struct NewSessionDialog {
     clipboard: gtk::DropDown,
     decode: gtk::DropDown,
     /// RDP: "Disconnect" signs out on the server first (GitHub issue 45).
-    sign_out: gtk::Switch,
+    sign_out: gtk::DropDown,
     /// A serial line.
     device: gtk::Entry,
     baud: gtk::DropDown,
@@ -686,7 +703,11 @@ impl NewSessionDialog {
                 &gettext("Graphics hardware (GPU)"),
                 &gettext("Processor (CPU)"),
             ]),
-            sign_out: switch(),
+            sign_out: choice(&[
+                &gettext("As in the settings"),
+                &gettext("On"),
+                &gettext("Off"),
+            ]),
             device: entry(Some(EXAMPLE_DEVICE.to_owned())),
             baud: choice(
                 &BAUD_RATES
@@ -1551,7 +1572,7 @@ impl NewSessionDialog {
         let decode = Decode::ALL.iter().position(|d| *d == session.decode);
         self.decode
             .set_selected(decode.and_then(|d| u32::try_from(d).ok()).unwrap_or(0));
-        self.sign_out.set_active(session.sign_out);
+        self.sign_out.set_selected(own_choice(session.sign_out));
         self.favorite.set_active(session.favorite);
         self.jump_host.set_active(session.jump_host);
         let ssh = &session.ssh;
@@ -1581,11 +1602,8 @@ impl NewSessionDialog {
             .map_or(0, |index| index + 1);
         self.icon.set_selected(u32::try_from(symbol).unwrap_or(0));
         self.follow_folder.set_active(extras.follow_folder);
-        self.server_load.set_selected(match extras.server_load {
-            None => 0,
-            Some(true) => 1,
-            Some(false) => 2,
-        });
+        self.server_load
+            .set_selected(own_choice(extras.server_load));
         self.set_font(&extras.terminal_font);
         let colors = extras.terminal_colors.as_ref().map(|colors| {
             let mut choices = self.color_choices.borrow_mut();
@@ -1618,7 +1636,7 @@ impl NewSessionDialog {
         let rdp = session.kind == Kind::Rdp
             && (session.clipboard != ClipMode::default()
                 || session.decode != Decode::default()
-                || session.sign_out);
+                || session.sign_out.is_some());
         let terminal = !extras.terminal_font.is_empty()
             || extras.terminal_colors.is_some()
             || !extras.record_to.is_empty();
@@ -1685,7 +1703,7 @@ impl NewSessionDialog {
                 .get(self.decode.selected() as usize)
                 .copied()
                 .unwrap_or_default(),
-            sign_out: kind == Kind::Rdp && self.sign_out.is_active(),
+            sign_out: chosen_own(&self.sign_out).filter(|_| kind == Kind::Rdp),
             // A line to add a station that holds no station: one that is
             // refused, so that the dialog says so.
             gateway: if matches!(kind, Kind::Rdp | Kind::Vnc) {
@@ -1722,11 +1740,7 @@ impl NewSessionDialog {
             extras: Extras {
                 icon: symbol.and_then(|index| Icon::ALL.get(index).copied()),
                 follow_folder: ssh && self.follow_folder.is_active(),
-                server_load: match self.server_load.selected() {
-                    1 if ssh => Some(true),
-                    2 if ssh => Some(false),
-                    _ => None,
-                },
+                server_load: chosen_own(&self.server_load).filter(|_| ssh),
                 terminal_font: if terminal {
                     self.own_font.borrow().clone()
                 } else {
@@ -1955,7 +1969,6 @@ impl NewSessionDialog {
         for row in [
             &self.favorite,
             &self.jump_host,
-            &self.sign_out,
             &self.x11,
             &self.agent,
             &self.compression,
@@ -1964,6 +1977,7 @@ impl NewSessionDialog {
             row.set_sensitive(!busy);
         }
         self.server_load.set_sensitive(!busy);
+        self.sign_out.set_sensitive(!busy);
         self.font.set_sensitive(!busy);
         self.show_font_state();
         self.apply_read_only();

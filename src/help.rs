@@ -33,6 +33,7 @@ pub const SSH_CONFIG: Topic = topic("session-types", Some("editing-hosts-of-sshc
 pub const INCLUDE: Topic = topic("session-types", Some("the-one-change-to-sshconfig"));
 pub const CERTIFICATES: Topic = topic("session-types", Some("certificates"));
 pub const PASSWORDS: Topic = topic("session-types", Some("passwords"));
+pub const SIGN_OUT: Topic = topic("session-types", Some("signing-out-when-disconnecting"));
 pub const FTP: Topic = topic("session-types", Some("ftp-and-ftps"));
 pub const VNC: Topic = topic("session-types", Some("vnc"));
 pub const TUNNELS: Topic = topic("tunnels", Some("tunnels"));
@@ -53,6 +54,7 @@ pub const ALL: &[Topic] = &[
     INCLUDE,
     CERTIFICATES,
     PASSWORDS,
+    SIGN_OUT,
     FTP,
     VNC,
     TUNNELS,

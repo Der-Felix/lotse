@@ -1126,6 +1126,25 @@ impl MainWindow {
         });
         self.window.add_action(&same);
         self.add_action("other-pane", |this| this.focus_other_pane());
+        // Each on only where there is a pane that way, so that the keys
+        // reach the program in the tab otherwise.
+        for direction in split::Direction::ALL {
+            self.add_action(direction.name(), move |this| {
+                let next = this
+                    .focused_pane()
+                    .and_then(|pane| this.split.beside(pane, direction));
+                if let Some(content) = next.and_then(|page| this.split.content(&page)) {
+                    this.focus_content(&content);
+                }
+            });
+        }
+        let weak = Rc::downgrade(self);
+        self.window.connect_focus_widget_notify(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.update_pane_keys();
+            }
+        });
+        self.update_pane_keys();
         // The toggle buttons of the toolbar show what is, not what was
         // clicked: their state is set where the split view and MultiExec
         // change.
@@ -2027,7 +2046,40 @@ impl MainWindow {
         // nowhere. It goes to the pane that is worked in, unless the user is
         // typing somewhere else in the window.
         self.focus_worked_pane();
+        self.update_pane_keys();
         self.update_status();
+    }
+
+    /// The pane of a split tab that has the keyboard.
+    fn focused_pane(&self) -> Option<usize> {
+        let count = self.split.members().len();
+        let focus = gtk::prelude::RootExt::focus(&self.window)?;
+        let holders = self.split.holders();
+        let index = holders.iter().position(|h| focus.is_ancestor(h))?;
+        (index < count).then_some(index)
+    }
+
+    /// The keys to the pane beside (GitHub issue 42) work in a split tab
+    /// where there is a pane that way. Not in an RDP or VNC pane, nor in a
+    /// field: there they mark words, and Ctrl+Shift+O leaves the pane.
+    fn update_pane_keys(&self) {
+        let pane = self.focused_pane().filter(|index| {
+            let page = self.split.members().get(*index).cloned();
+            let open = self.open.borrow();
+            let desktop = open
+                .iter()
+                .any(|s| Some(&s.page) == page.as_ref() && s.rdp.is_some());
+            let focus = gtk::prelude::RootExt::focus(&self.window);
+            !desktop && !focus.is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>())
+        });
+        for direction in split::Direction::ALL {
+            let there = pane.is_some_and(|pane| self.split.beside(pane, direction).is_some());
+            if let Some(action) = self.window.lookup_action(direction.name()) {
+                if let Some(action) = action.downcast_ref::<gio::SimpleAction>() {
+                    action.set_enabled(there);
+                }
+            }
+        }
     }
 
     /// The pane that has the keyboard is the one worked in. GTK gives the
@@ -4857,6 +4909,11 @@ impl MainWindow {
             }
         });
         let weak = Rc::downgrade(self);
+        tab.set_signs_out(move || {
+            weak.upgrade()
+                .is_some_and(|this| this.settings.borrow().rdp_sign_out)
+        });
+        let weak = Rc::downgrade(self);
         let page_weak = page.downgrade();
         tab.connect_fullscreen(move |on| {
             if let (Some(this), Some(page)) = (weak.upgrade(), page_weak.upgrade()) {
@@ -6009,6 +6066,30 @@ mod tests {
             WidgetExt::activate_action(&window.window, "win.other-pane", None).expect("action");
             settle(100);
         };
+        // Panes one above the other: only down leads somewhere, and from
+        // there only up (GitHub issue 42).
+        let ways = || {
+            settle(100);
+            split::Direction::ALL
+                .map(split::Direction::name)
+                .into_iter()
+                .filter(|name| window.window.is_action_enabled(name))
+                .collect::<Vec<_>>()
+        };
+        let go = |name: &str| {
+            WidgetExt::activate_action(&window.window, &format!("win.{name}"), None)
+                .expect("action");
+            settle(100);
+        };
+        assert_eq!(ways(), ["pane-down"]);
+        go("pane-down");
+        assert!(focus_in(&local_content));
+        assert_eq!(ways(), ["pane-up"]);
+        go("pane-up");
+        assert!(focus_in(&one_content));
+        window.quick_entry.grab_focus();
+        assert!(ways().is_empty(), "keys of a field were taken");
+        shown(&one).grab_focus();
         other_pane();
         assert!(focus_in(&local_content));
         assert_eq!(window.active_page().as_ref(), Some(&local));
@@ -7124,12 +7205,15 @@ mod tests {
         assert!(current().whats_new);
         rows.close_ended_tabs().set_active(true);
         assert!(current().close_ended_tabs);
+        rows.rdp_sign_out().set_active(true);
+        assert!(current().rdp_sign_out);
         let file = paths().config().join("lotse/settings.toml");
         let saved = |text: &str| std::fs::read_to_string(&file).is_ok_and(|t| t.contains(text));
         wait_until("saved", || {
             saved("accent-color = \"red\"")
                 && saved("terminal-colors = \"nord\"")
                 && saved("close-ended-tabs = true")
+                && saved("rdp-sign-out = true")
         });
         // A copy of the colors: a new file, opened; Refresh offers it.
         crate::toolbar::tests::OPENED_FILES.with_borrow_mut(Vec::clear);
@@ -14075,13 +14159,13 @@ mod tests {
             folder: "Brand/New".into(),
             favorite: false,
             clipboard: ClipMode::Off,
-            sign_out: true,
+            sign_out: Some(true),
             ..ssh
         });
         assert!(dialog.clipboard_shown());
         assert!(dialog.domain_shown());
         // Signing out on "Disconnect" (GitHub issue 45).
-        assert!(dialog.sign_out_shown() && dialog.shown().sign_out);
+        assert!(dialog.sign_out_shown() && dialog.shown().sign_out == Some(true));
         assert!(dialog.can_save());
         dialog.press_save();
         let file = glib::user_config_dir().join("lotse/rdp.d/win-box.toml");
@@ -16908,8 +16992,23 @@ mod tests {
             .close_page(&window.tabs.selected_page().expect("page"));
         settle(200);
 
-        // On: signed out, a regular end.
-        let tab = log_in_as(&window, "once", |profile| profile.sign_out = true);
+        // On in the settings, but the session says no: as before.
+        window.change_settings(|s| s.rdp_sign_out = true);
+        let tab = log_in_as(&window, "once", |profile| profile.sign_out = Some(false));
+        open(&tab);
+        tab.press("disconnect");
+        wait_until("end", || tab.message_text().is_some());
+        assert_eq!(runs(), 0);
+        window
+            .tabs
+            .close_page(&window.tabs.selected_page().expect("page"));
+        settle(200);
+
+        // On in the settings alone, turned on while the tab is open: signed
+        // out, a regular end.
+        window.change_settings(|s| s.rdp_sign_out = false);
+        let tab = log_in(&window, "once");
+        window.change_settings(|s| s.rdp_sign_out = true);
         open(&tab);
         tab.press("disconnect");
         wait_until("signed out", || tab.message_text().is_some());
@@ -16928,7 +17027,8 @@ mod tests {
 
         // Run turned off on the server (F11 there): disconnected after a
         // while, with a note that the session may still run.
-        let tab = log_in_as(&window, "once", |profile| profile.sign_out = true);
+        window.change_settings(|s| s.rdp_sign_out = false);
+        let tab = log_in_as(&window, "once", |profile| profile.sign_out = Some(true));
         open(&tab);
         tab.tap(95);
         settle(200);

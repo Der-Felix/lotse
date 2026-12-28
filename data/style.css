@@ -89,6 +89,8 @@ window.lotse.light {
 .main-toolbar > button.flat:checked { background: var(--accent); color: var(--accent-text); }
 .main-toolbar > button.flat:disabled { color: var(--text-dim); opacity: 1; filter: none; }
 .main-toolbar > button.flat:disabled label, .main-toolbar > button.flat:disabled image { opacity: 0.5; }
+/* The arrow of Split: as high as the buttons, no wider than it needs. */
+.main-toolbar > menubutton.tool-more > button, .main-toolbar.large > menubutton.tool-more > button, .main-toolbar.compact > menubutton.tool-more > button { min-width: 0; padding: 0 2px; }
 /* The symbols are Lotse's own colored drawings (src/icons.rs), the same in
    both schemes; nothing here paints them. */
 

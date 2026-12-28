@@ -97,6 +97,9 @@ pub struct RdpTab {
     size: Cell<Option<(i32, i32)>>,
     on_status: RefCell<Option<Rc<dyn Fn()>>>,
     on_fullscreen: RefCell<Option<BoolHandler>>,
+    /// Whether the settings sign out on "Disconnect", for a session that
+    /// does not say it for itself.
+    signs_out: RefCell<Option<Rc<dyn Fn() -> bool>>>,
     message: adw::StatusPage,
     again: gtk::Button,
     profile: RefCell<Option<Profile>>,
@@ -297,6 +300,7 @@ impl RdpTab {
             size: Cell::new(None),
             on_status: RefCell::default(),
             on_fullscreen: RefCell::default(),
+            signs_out: RefCell::default(),
             message,
             again,
             profile: RefCell::default(),
@@ -569,7 +573,7 @@ impl RdpTab {
                 let sign_out = !this.vnc.get()
                     && this.connected.get()
                     && !this.signing_out.get()
-                    && this.profile.borrow().as_ref().is_some_and(|p| p.sign_out);
+                    && this.wants_sign_out();
                 if sign_out {
                     this.sign_out();
                 } else {
@@ -586,6 +590,13 @@ impl RdpTab {
                 this.update_shortcuts();
             }
         });
+    }
+
+    /// What the session says, else the settings as they are now.
+    fn wants_sign_out(&self) -> bool {
+        let own = self.profile.borrow().as_ref().and_then(|p| p.sign_out);
+        let settings = self.signs_out.borrow().clone();
+        own.unwrap_or_else(|| settings.is_some_and(|settings| settings()))
     }
 
     /// RDP has no request of the client to sign out: Windows+R opens Run,
@@ -736,6 +747,11 @@ impl RdpTab {
     /// Runs when something the status bar shows has changed.
     pub fn connect_status(&self, handler: impl Fn() + 'static) {
         *self.on_status.borrow_mut() = Some(Rc::new(handler));
+    }
+
+    /// What the settings say about signing out, asked on "Disconnect".
+    pub fn set_signs_out(&self, settings: impl Fn() -> bool + 'static) {
+        *self.signs_out.borrow_mut() = Some(Rc::new(settings));
     }
 
     /// Runs when the user toggles fullscreen.

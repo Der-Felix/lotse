@@ -261,6 +261,9 @@ pub struct Settings {
     /// A tab closes when its session ends well: not after an error, and
     /// never a tab whose session could not start (GitHub issue 29).
     pub close_ended_tabs: bool,
+    /// "Disconnect" of an RDP tab signs out on the server first, unless the
+    /// session says otherwise (GitHub issue 45).
+    pub rdp_sign_out: bool,
     /// Keys of the user for shortcuts of the window, by the name of the
     /// shortcut: "<Ctrl>t", or "" for none (GitHub issue 20). Written only
     /// by the user; the program checks names and keys.
@@ -288,6 +291,7 @@ impl Default for Settings {
             show_rail: true,
             show_quick_connect: true,
             close_ended_tabs: false,
+            rdp_sign_out: false,
             shortcuts: BTreeMap::new(),
         }
     }
@@ -314,6 +318,7 @@ const SSH_CONFIG_INCLUDE: &str = "ssh_config_include";
 const SHOW_RAIL: &str = "show-rail";
 const SHOW_QUICK_CONNECT: &str = "show-quick-connect";
 const CLOSE_ENDED_TABS: &str = "close-ended-tabs";
+const RDP_SIGN_OUT: &str = "rdp-sign-out";
 const ACCENT: &str = "accent-color";
 const WHATS_NEW: &str = "whats-new";
 /// A table: [shortcuts].
@@ -412,6 +417,10 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
             .unwrap_or(true),
         close_ended_tabs: table
             .get(CLOSE_ENDED_TABS)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        rdp_sign_out: table
+            .get(RDP_SIGN_OUT)
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         shortcuts: table
@@ -563,6 +572,10 @@ pub fn problems(config_dir: &Path) -> Vec<String> {
         let text = gettext("\"close-ended-tabs\" must be true or false");
         note(CLOSE_ENDED_TABS, &text);
     }
+    if table.get(RDP_SIGN_OUT).is_some_and(|v| !v.is_bool()) {
+        let text = gettext("\"rdp-sign-out\" must be true or false");
+        note(RDP_SIGN_OUT, &text);
+    }
     match table.get(SHORTCUTS) {
         Some(toml::Value::Table(keys)) => {
             for (name, keys) in keys {
@@ -648,6 +661,10 @@ pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
         let close = settings.close_ended_tabs;
         if close || table.contains_key(CLOSE_ENDED_TABS) {
             document::set(table, CLOSE_ENDED_TABS, close);
+        }
+        let sign_out = settings.rdp_sign_out;
+        if sign_out || table.contains_key(RDP_SIGN_OUT) {
+            document::set(table, RDP_SIGN_OUT, sign_out);
         }
         let accent = settings.accent;
         if accent != Accent::default() || table.contains_key(ACCENT) {
@@ -1081,6 +1098,30 @@ mod tests {
             "{problems:?}"
         );
         assert!(!load(&dir).expect("load").close_ended_tabs);
+    }
+
+    /// Signing out of RDP sessions is off until the user turns it on
+    /// (GitHub issue 45).
+    #[test]
+    fn rdp_sessions_can_sign_out_by_default() {
+        let dir = crate::testdir::TestDir::new("set-sign-out");
+        assert!(!load(&dir).expect("load").rdp_sign_out);
+        save(&dir, &Settings::default()).expect("save");
+        let text = || fs::read_to_string(file(&dir)).expect("read");
+        assert!(!text().contains("rdp-sign-out"));
+        let on = Settings {
+            rdp_sign_out: true,
+            ..Settings::default()
+        };
+        save(&dir, &on).expect("save");
+        assert_eq!(load(&dir), Ok(on));
+        assert!(text().contains("rdp-sign-out = true\n"));
+        fs::write(file(&dir), "rdp-sign-out = \"yes\"\n").expect("write");
+        let problems = problems(&dir);
+        assert!(
+            problems.len() == 1 && problems[0].contains("rdp-sign-out"),
+            "{problems:?}"
+        );
     }
 
     #[test]

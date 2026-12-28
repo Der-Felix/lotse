@@ -31,8 +31,9 @@ pub struct Profile {
     pub layout: u32,
     pub clipboard: ClipMode,
     pub decode: Decode,
-    /// "Disconnect" signs out on the server first (GitHub issue 45).
-    pub sign_out: bool,
+    /// "Disconnect" signs out on the server first, or never does; `None` as
+    /// the settings say (GitHub issue 45).
+    pub sign_out: Option<bool>,
     /// The symbol of the profile in the tree.
     pub icon: Option<Icon>,
     /// An SSH gateway that the desktop is reached through.
@@ -123,10 +124,7 @@ impl Profile {
                 .unwrap_or_default(),
             clipboard,
             decode,
-            sign_out: table
-                .get(SIGN_OUT)
-                .and_then(|v| v.as_bool())
-                .unwrap_or_default(),
+            sign_out: table.get(SIGN_OUT).and_then(|v| v.as_bool()),
             icon: table
                 .get(crate::extras::ICON)
                 .and_then(|v| v.as_str())

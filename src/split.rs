@@ -56,6 +56,65 @@ pub fn arrangement(count: usize, orientation: gtk::Orientation) -> Vec<gtk::Orie
     }
 }
 
+/// Where the keyboard goes from a pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Direction {
+    pub const ALL: [Self; 4] = [Self::Left, Self::Right, Self::Up, Self::Down];
+
+    /// The action without "win.", which is the name of the shortcut as well.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "pane-left",
+            Self::Right => "pane-right",
+            Self::Up => "pane-up",
+            Self::Down => "pane-down",
+        }
+    }
+}
+
+/// The panes as they stand in an area of two by two: column, row, width and
+/// height of each, in the order of `arrangement`.
+fn places(count: usize, orientation: gtk::Orientation) -> Vec<(i32, i32, i32, i32)> {
+    let wide = orientation == gtk::Orientation::Horizontal;
+    match (count, wide) {
+        (2, true) => vec![(0, 0, 1, 2), (1, 0, 1, 2)],
+        (2, false) => vec![(0, 0, 2, 1), (0, 1, 2, 1)],
+        (3, true) => vec![(0, 0, 1, 2), (1, 0, 1, 1), (1, 1, 1, 1)],
+        (3, false) => vec![(0, 0, 2, 1), (0, 1, 1, 1), (1, 1, 1, 1)],
+        (4, _) => vec![(0, 0, 1, 1), (1, 0, 1, 1), (0, 1, 1, 1), (1, 1, 1, 1)],
+        _ => Vec::new(),
+    }
+}
+
+/// The pane next to pane `from` in this direction; of two, the upper or left
+/// one.
+pub fn neighbour(
+    count: usize,
+    orientation: gtk::Orientation,
+    from: usize,
+    direction: Direction,
+) -> Option<usize> {
+    let places = places(count, orientation);
+    let (x, y, width, height) = *places.get(from)?;
+    places.iter().position(|&(left, top, w, h)| {
+        let beside = top < y + height && y < top + h;
+        let above = left < x + width && x < left + w;
+        match direction {
+            Direction::Left => beside && left + w == x,
+            Direction::Right => beside && left == x + width,
+            Direction::Up => above && top + h == y,
+            Direction::Down => above && top == y + height,
+        }
+    })
+}
+
 /// One pane: a line with the name of its tab and two buttons, above the
 /// content.
 struct Pane {
@@ -608,6 +667,13 @@ impl Split {
         (index > 0).then(|| self.members.borrow().get(index).cloned())?
     }
 
+    /// The tab in the pane next to pane `from`.
+    pub fn beside(&self, from: usize, direction: Direction) -> Option<adw::TabPage> {
+        let members = self.members.borrow();
+        let index = neighbour(members.len(), self.layout.get().1, from, direction)?;
+        members.get(index).cloned()
+    }
+
     /// The index of the pane that the user works in.
     pub fn active(&self) -> usize {
         self.active.get()
@@ -654,6 +720,56 @@ fn halve(paned: &gtk::Paned) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_keys_lead_to_the_pane_beside() {
+        use Direction::{Down, Left, Right, Up};
+        let across = gtk::Orientation::Horizontal;
+        let down = gtk::Orientation::Vertical;
+        // From each pane: left, right, up, down.
+        let ways = |count, orientation| {
+            (0..count)
+                .map(|from| Direction::ALL.map(|to| neighbour(count, orientation, from, to)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(Direction::ALL, [Left, Right, Up, Down]);
+        assert!(ways(1, across).iter().flatten().all(Option::is_none));
+        assert_eq!(
+            ways(2, across),
+            [[None, Some(1), None, None], [Some(0), None, None, None]]
+        );
+        assert_eq!(
+            ways(2, down),
+            [[None, None, None, Some(1)], [None, None, Some(0), None]]
+        );
+        assert_eq!(
+            ways(3, across),
+            [
+                [None, Some(1), None, None],
+                [Some(0), None, None, Some(2)],
+                [Some(0), None, Some(1), None]
+            ]
+        );
+        assert_eq!(
+            ways(3, down),
+            [
+                [None, None, None, Some(1)],
+                [None, Some(2), Some(0), None],
+                [Some(1), None, Some(0), None]
+            ]
+        );
+        for orientation in [across, down] {
+            assert_eq!(
+                ways(4, orientation),
+                [
+                    [None, Some(1), None, Some(2)],
+                    [Some(0), None, None, Some(3)],
+                    [None, Some(3), Some(0), None],
+                    [Some(2), None, Some(1), None]
+                ]
+            );
+        }
+    }
 
     #[test]
     fn panes_stand_two_three_and_four_ways() {
