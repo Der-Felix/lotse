@@ -100,6 +100,8 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `ftp.rs` | The FTP protocol as text: replies, PASV and EPSV, MLSD and LIST listings; all of it server data. |
 | `helpers.rs` | Ping and port check of a session, ssh-keygen arguments. Pure functions. |
 | `manage.rs` | Editing, copying, moving and deleting sessions; folders of the tree. |
+| `manage/kind.rs` | A session changes between SSH and RDP: what it loses, and the new file before the old one goes. |
+| `ports.rs` | The list of ports to check, as typed, and the usual ports with their services. |
 | `plain.rs` | Telnet, serial, SFTP, FTP, FTPS and VNC sessions in `sessions.d/`, and their addresses. |
 | `ssh_file.rs` | The session files in `~/.ssh/lotse_config.d/`: reading and changing what the dialog shows. |
 | `telnet.rs` | The telnet protocol as far as a terminal needs it. |
@@ -149,7 +151,8 @@ static library and links FreeRDP 3, libvncclient and libsecret.
 | `ssh_masters.rs` | The shared connections of this process; start-up and shut-down. |
 | `new_session.rs` | "New session" dialog, including the question about `~/.ssh/config`. |
 | `tree_actions.rs` | What the menu of the session tree does: questions, and file changes off the main thread. |
-| `helpers.rs` | Ping, port check (Tools menu and row menus of the tree), and the SSH key dialog. |
+| `helpers.rs` | Ping (Tools menu and row menus of the tree), and the SSH key dialog. |
+| `ports.rs` | The window "Check Ports": connects to each port and closes it again. |
 | `multi_exec.rs` | MultiExec: the band and the dialog; input to the chosen terminals. |
 | `terminal_view.rs` | Around a terminal: connect again, search bar, recording note. |
 | `terminal_log.rs` | Recording of a terminal into a file, on a thread of its own. |

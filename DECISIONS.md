@@ -6277,3 +6277,61 @@ of one number.
     - Test: `folders_are_offered_where_a_folder_is_typed` emits the press.
       Tried once with real clicks under Xvfb (xdotool), in the session
       dialog and the quick connect; not in a GNOME or KDE session.
+
+## Issues 42, 45 and 54 to 58 (2026-12-28)
+
+418. **The settings close on a click beside them; one place for the
+    shortcuts.** GitHub issues 54 and 55.
+    - Every change in the settings applies at once, so there is nothing to
+      lose: `widgets::close_beside`. "Move to Folder…" and the other
+      questions with a field close only while the field says what it said
+      at first (`close_beside_unchanged`), like the session dialog.
+    - The window that listed the shortcuts is removed; "Keyboard
+      Shortcuts…" in "Help" opens the page of the settings, which lists
+      the same and changes them.
+    - Test: `a_click_beside_a_dialog_closes_it_unless_it_was_changed`,
+      `shortcuts_can_be_changed_in_the_settings`.
+
+419. **Signing out when disconnecting, for all RDP sessions.** GitHub issue
+    45. `rdp-sign-out` in settings.toml, off at first; `sign-out` of a
+    profile is now true, false or missing, and missing means as the
+    settings say. The dialog has a list of the three. Profiles that said
+    nothing were "off" before and stay so while the setting is off.
+    The setting is read when "Disconnect" is chosen, so it counts for open
+    tabs as well.
+
+420. **Split: a menu at the button, and keys for a direction.** GitHub
+    issue 42. The arrow beside "Split" has the entries of "View" for it.
+    Ctrl+Shift+arrow goes to the pane at that side (`pane-left` and so on in
+    the shortcuts). The actions are on only where there is such a pane, and
+    never while an RDP or VNC pane or a text field has the keyboard: there
+    the keys belong to the program, or select text.
+
+421. **"Check Ports" instead of "Check Port".** GitHub issues 57 and 58.
+    - A window with host and ports; plain TCP connections with tokio, no
+      nmap and no raw sockets. Nothing is sent, and nothing is guessed about
+      the service beyond the usual name of the number.
+    - 64 at a time, 5 seconds each for up to 16 ports, else 3 seconds. Up to
+      16 ports are all listed, of more only the open ones.
+    - Telnet sessions stay, although issue 58 asks for a port check in
+      their place: switches and old devices have nothing else.
+    - No scan of whole networks: only one host at a time.
+
+422. **A session can change between SSH and RDP.** GitHub issue 56,
+    `core/src/manage/kind.rs`.
+    - Only these two, and only sessions of Lotse: a host of ~/.ssh/config is
+      the user's block. The other kinds share little beyond the host.
+    - The new file is written through `store::save_rdp` or `save_ssh`, with
+      the checks and the question about the Include line of a new session.
+      Then the old file goes, then tunnels.toml and sessions.toml follow.
+      Where the old file cannot be removed, the new one is taken back.
+      tunnels.toml and sessions.toml are checked before anything is written.
+    - Jump hosts and the SSH gateway are the same list of stations and go
+      along. The port does not: it belongs to the service.
+    - A question lists what the session has and the new kind does not, with
+      the lines written by hand and the sessions that go through it as a
+      jump host. "Cancel" is the default.
+    - A stored RDP password stays in the password store, as when a session
+      is deleted.
+    - Test: `manage::kind::tests` and
+      `a_session_changes_between_rdp_and_ssh`.

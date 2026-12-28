@@ -59,9 +59,29 @@ kinds that need them:
   server are not offered.
 - **Bookmark**: name, folder in the tree, a symbol and favorite.
 
-"OK" saves, "Cancel" closes. Editing a session opens the same dialog; the kind
-cannot be changed there. Where these values are stored is described in
+"OK" saves, "Cancel" closes. Editing a session opens the same dialog. Where
+these values are stored is described in
 [the configuration files](configuration.md).
+
+### Changing between SSH and RDP
+
+The tiles **SSH** and **RDP** of the dialog change a session of Lotse into
+the other kind. Name, host, user, folder, favorite, symbol and comment stay,
+and so do its places in `sessions.toml`. The jump hosts become the SSH
+gateway and the other way round. The port becomes the usual one of the new
+kind, unless you type another. ssh takes only one word as a name: "Office PC"
+becomes "Office-PC", which can be changed before saving.
+
+What the other kind does not have is removed: saved tunnels, port
+forwardings, the key file and the command of an SSH session, the domain and
+the clipboard setting of an RDP session, and lines that you wrote into the
+file by hand. A question lists what the session has of these, and which
+sessions go through it as a jump host, before anything is written; without
+any there is no question. The new file is written before the old one is
+removed.
+
+Hosts of `~/.ssh/config` stay SSH, and the other kinds cannot be changed: a
+new session is as quick there.
 
 ### The one change to ~/.ssh/config
 

@@ -77,8 +77,8 @@ Four classes for Lotse:
 |---|---|---|
 | SSH tunnels (local, remote, dynamic) | yes (MobaSSHTunnel) | **There** (overview since 1.4): all saved tunnels in one list, without a terminal tab; start with Lotse or with the session |
 | SSH key generator | yes (MobaKeyGen) | **There**: a dialog for `ssh-keygen` |
-| Ping, port check | yes (network tools) | **There**: from the menu of a session in the tree, or the Tools menu for the selected one |
-| Port scanner, network scanner, Wake-on-LAN | yes | **Not needed**: nmap and wakeonlan are in Debian |
+| Ping, port scanner | yes (network tools) | **There**: from the menu of a session in the tree, or the Tools menu; since 1.11 any ports of any host, the usual ones with a click |
+| Network scanner, Wake-on-LAN | yes | **Not needed**: nmap and wakeonlan are in Debian |
 | Built-in servers (TFTP, FTP, HTTP, SSH, NFS, VNC, cron) | yes | **Not needed**: Debian has these servers |
 
 ## Graphics and system

@@ -8,6 +8,31 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
+## [1.11.0] - 2026-12-28
+
+### Added
+- "Check Ports…" in "Tools" and in the menu of a session checks any ports
+  and ranges of any computer, or about fifty usual ones, without nmap
+  (GitHub issues 57 and 58). For a session it checks the port of the session
+  at once, as "Check Port" did.
+- A session of Lotse can change between SSH and RDP: the tiles of its dialog
+  can be chosen. Its places in the tree follow, jump hosts become the SSH
+  gateway and the other way round, and a question lists what the new kind
+  does not have (GitHub issue 56).
+- "Sign out when disconnecting" for all RDP sessions, in the settings, page
+  "General"; a session can say otherwise (GitHub issue 45).
+- An arrow beside "Split" with all ways to split, also with the same
+  session. Ctrl+Shift with an arrow key goes to the pane at that side
+  (GitHub issue 42).
+
+### Changed
+- The settings, and "Move to Folder…" while nothing was typed, close with a
+  click beside them (GitHub issue 54).
+- "Keyboard Shortcuts…" in "Help" opens the page of the settings where they
+  are changed; the window that only listed them is gone (GitHub issue 55).
+- An RDP session that says nothing about signing out follows the settings,
+  where it is off at first, as before.
+
 ## [1.10.1] - 2026-12-22
 
 ### Fixed

@@ -313,7 +313,8 @@ Tabs can be dragged onto another tab to take its place.
 
 "Split" splits the selected tab: a second tab goes into a pane beside it.
 Pressed again, it adds one more pane, up to four; with four, it goes back to
-a single view. "View" chooses how: "Side by side", "One above the other", or
+a single view. The arrow beside "Split", and "View", choose how: "Side by
+side", "One above the other", or
 "Single view", which ends the split of the selected tab; the button then
 turns on the way chosen last. Two panes stand side by side or one above the
 other; three are one large pane with two beside it the other way; four are
@@ -330,8 +331,8 @@ two rows of two. The dividers can be dragged.
   close button of the tab in the strip closes all its panes.
 - The tab after the selected one goes into the new pane, if it is not split
   itself or an RDP tab; else a new local terminal.
-- "Same session side by side" and "Same session one above the other" in
-  "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
+- "Same session side by side" and "Same session one above the other" in the
+  same menus (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
   that has the keyboard once more, in a new pane of the same tab. This works
   for SSH, telnet and local terminals. An SSH session goes over the shared
   connection where there is one, so without a new login; on Windows it logs
@@ -340,7 +341,9 @@ two rows of two. The dividers can be dragged.
   the split.
 - The status bar, copy, paste, SFTP, Tunnel and "close tab" (Ctrl+Shift+W) follow
   the pane that the keyboard was in last. Ctrl+Shift+O moves the keyboard to
-  the next pane, round.
+  the next pane, round; Ctrl+Shift with an arrow key moves it to the pane at
+  that side. Where there is none, the key goes to the program in the
+  terminal.
 - The split is not stored; a new window starts with a single view.
 
 
