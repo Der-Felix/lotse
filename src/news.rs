@@ -6,7 +6,7 @@ use adw::prelude::*;
 use crate::i18n::gettext;
 
 /// The versions that have news, newest first.
-pub const VERSIONS: &[&str] = &["1.10.0", "1.9.0", "1.8.1", "1.8.0", "1.7.0"];
+pub const VERSIONS: &[&str] = &["1.11.0", "1.10.0", "1.9.0", "1.8.1", "1.8.0", "1.7.0"];
 
 /// Where all changes are listed.
 const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md";
@@ -15,6 +15,17 @@ const CHANGES: &str = "https://github.com/Der-Felix/lotse/blob/main/CHANGELOG.md
 /// notes of the metainfo, so they share their translation.
 pub fn items(version: &str) -> Vec<String> {
     match version {
+        "1.11.0" => vec![
+            gettext("The ports of a computer can be checked: the usual ones, or any"),
+            gettext("A session can change between SSH and RDP in its dialog"),
+            gettext("RDP: signing out when disconnecting can be set for all sessions at once"),
+            gettext(
+                "An arrow beside Split with all ways to split, and Ctrl+Shift with an arrow key goes to the pane at that side",
+            ),
+            gettext(
+                "Settings close with a click beside them, and Keyboard Shortcuts in Help leads there",
+            ),
+        ],
         "1.10.0" => vec![
             gettext("The folder field of a session offers the folders that exist"),
             gettext("Sessions are dragged onto a folder of the tree, also several at once"),

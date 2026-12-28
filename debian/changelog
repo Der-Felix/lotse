@@ -1,3 +1,16 @@
+lotse (1.11.0-1) trixie; urgency=medium
+
+  * New upstream version 1.11.0.
+    - Any ports of a computer can be checked (GitHub issues 57 and 58).
+    - A session can change between SSH and RDP (GitHub issue 56).
+    - Signing out of RDP sessions when disconnecting can be set for all of
+      them (GitHub issue 45).
+    - A menu at Split, and keys for the pane at each side (GitHub issue 42).
+    - Settings close with a click beside them, and the shortcuts are shown
+      only there (GitHub issues 54 and 55).
+
+ -- Felix Möschen <felix.moeschen@cubik-systems.de>  Mon, 28 Dec 2026 12:00:00 +0100
+
 lotse (1.10.1-1) trixie; urgency=medium
 
   * New upstream version 1.10.1.

@@ -55,6 +55,17 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.11.0" date="2026-12-28">
+      <description>
+        <ul>
+          <li>The ports of a computer can be checked: the usual ones, or any</li>
+          <li>A session can change between SSH and RDP in its dialog</li>
+          <li>RDP: signing out when disconnecting can be set for all sessions at once</li>
+          <li>An arrow beside Split with all ways to split, and Ctrl+Shift with an arrow key goes to the pane at that side</li>
+          <li>Settings close with a click beside them, and Keyboard Shortcuts in Help leads there</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.10.1" date="2026-12-22">
       <description>
         <ul>
