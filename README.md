@@ -95,6 +95,8 @@ of the last release (`scripts/code-map.sh`), without a language model.
 
 Report bugs at https://github.com/Der-Felix/lotse/issues; leave out host
 names, addresses and anything else you would not publish.
+An issue of yours was closed and is not solved? A comment that begins with
+`/reopen` opens it again.
 [Contributing](https://der-felix.github.io/lotse/contributing.html) has the
 checks a change must pass. How it is built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md);
 the configuration files: [docs/FORMATS.md](docs/FORMATS.md); why:

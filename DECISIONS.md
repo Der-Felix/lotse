@@ -6367,3 +6367,14 @@ of one number.
     recognized in small sizes, where the terminal around it was not. The
     symbolic icon follows. The pictures of the documentation are not made
     anew: none of them is about the icon.
+
+426. **The author of an issue can reopen it.** GitHub lets an author without
+    rights in the repository reopen only what they closed themselves, and we
+    found no setting for it. `.github/workflows/reopen.yml` reopens a closed
+    issue when its author writes a comment that begins with `/reopen`.
+    - Not every comment reopens: a "thank you" would, too.
+    - Only for the author, and not for pull requests. The workflow has the
+      right to write issues and no other, uses no foreign action, checks out
+      nothing, and gives no text of the comment to a shell.
+    - GitHub runs it only from `main`, so it works from the push of 1.11.0
+      on and could not be tried before.

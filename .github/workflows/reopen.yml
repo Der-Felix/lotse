@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# GitHub lets the author of an issue reopen it only when they closed it
+# themselves. With this, the author of an issue that somebody else closed
+# reopens it with a comment that begins with /reopen.
+#
+# The text of the comment is only compared here, never given to a shell.
+name: Reopen an issue
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  reopen:
+    name: Reopen for its author
+    if: >-
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'closed' &&
+      github.event.comment.user.id == github.event.issue.user.id &&
+      startsWith(github.event.comment.body, '/reopen')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reopen the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh api --silent -X PATCH "repos/$REPO/issues/$NUMBER" -f state=open
