@@ -545,7 +545,7 @@ fn view_menu() -> gio::Menu {
 fn help_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     menu.append(Some(&gettext("Documentation")), Some("win.documentation"));
-    menu.append(Some(&gettext("Keyboard Shortcuts")), Some("win.shortcuts"));
+    menu.append(Some(&gettext("Keyboard Shortcuts…")), Some("win.shortcuts"));
     menu.append(Some(&gettext("What's New")), Some("win.whats-new"));
     menu.append(Some(&gettext("About Lotse")), Some("win.about"));
     menu
@@ -666,118 +666,6 @@ fn not_opened(parent: Option<&gtk::Window>, reason: &str) {
         .build();
     dialog.add_response("close", &gettext("_Close"));
     dialog.present(parent);
-}
-
-/// The keyboard shortcuts in a dialog, two columns: keys and what they do.
-pub fn shortcuts_dialog() -> adw::Dialog {
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    // The keys in use, which settings.toml may have changed.
-    let app = gio::Application::default().and_downcast::<gtk::Application>();
-    for (action, keys, text) in shortcuts() {
-        // The name for [shortcuts] in settings.toml, below what it does
-        // (GitHub issue 33); F1 cannot be changed.
-        let name = (keys != HELP_KEY).then(|| shortcut_name(action));
-        let keys = match &app {
-            Some(app) if keys != HELP_KEY => app.accels_for_action(action).first().cloned(),
-            _ => Some(keys.into()),
-        };
-        let shown = match keys {
-            Some(keys) => gtk::accelerator_parse(&keys)
-                .map(|(key, mods)| gtk::accelerator_get_label(key, mods).to_string())
-                .unwrap_or_else(|| keys.to_string()),
-            None => gettext("None"),
-        };
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        line.set_margin_start(12);
-        line.set_margin_end(12);
-        line.set_margin_top(6);
-        line.set_margin_bottom(6);
-        let what = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        what.set_hexpand(true);
-        what.append(&gtk::Label::builder().label(text).xalign(0.0).build());
-        if let Some(name) = name {
-            what.append(
-                &gtk::Label::builder()
-                    .label(name)
-                    .xalign(0.0)
-                    .selectable(true)
-                    .css_classes(["caption", "dim-label", "monospace"])
-                    .build(),
-            );
-        }
-        line.append(&what);
-        line.append(
-            &gtk::Label::builder()
-                .label(shown)
-                .css_classes(["keys", "dim-label"])
-                .build(),
-        );
-        list.append(
-            &gtk::ListBoxRow::builder()
-                .activatable(false)
-                .child(&line)
-                .build(),
-        );
-    }
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.set_margin_top(12);
-    content.set_margin_bottom(18);
-    content.set_margin_start(18);
-    content.set_margin_end(18);
-    let intro = crate::help::intro(&gettext(
-        "The keys of the window, all with Ctrl+Shift but F1 and Ctrl+Comma, so that Ctrl and a key stay with the program in a tab. The settings can change them, and so can [shortcuts] in settings.toml, by the names below. In a terminal, RDP or VNC tab, F1 goes to the program there.",
-    ));
-    intro.set_margin_bottom(12);
-    content.append(&intro);
-    content.append(&list);
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    buttons.set_margin_top(12);
-    // The page of the settings with the keys (decision 410).
-    let change = gtk::Button::builder()
-        .label(gettext("_Change in the Settings…"))
-        .use_underline(true)
-        .action_name("win.shortcut-settings")
-        .build();
-    buttons.append(&change);
-    // The file, with every shortcut in it to change (GitHub issue 33).
-    let open = gtk::Button::builder()
-        .label(gettext("_Change in settings.toml…"))
-        .use_underline(true)
-        .tooltip_text(gettext(
-            "Opens settings.toml with every shortcut in it as a comment, by its name and with its keys",
-        ))
-        .build();
-    open.connect_clicked(open_settings);
-    buttons.append(&open);
-    content.append(&buttons);
-    let header = adw::HeaderBar::new();
-    header.pack_end(&crate::help::button(crate::help::SHORTCUTS));
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(
-        &gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .child(&content)
-            .build(),
-    ));
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Keyboard Shortcuts"))
-        .content_width(460)
-        .child(&view)
-        .build();
-    crate::widgets::close_beside(&dialog);
-    // The settings take its place.
-    let weak = dialog.downgrade();
-    change.connect_clicked(move |_| {
-        if let Some(dialog) = weak.upgrade() {
-            dialog.close();
-        }
-    });
-    dialog
 }
 
 pub fn about_dialog() -> adw::AboutDialog {

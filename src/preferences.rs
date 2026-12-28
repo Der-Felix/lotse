@@ -256,6 +256,9 @@ impl Preferences {
             .content_width(720)
             .content_height(640)
             .build();
+        // Every change is saved at once: a click beside it loses nothing
+        // (GitHub issue 54).
+        crate::widgets::close_beside(&dialog);
 
         // General
         let general = page(GENERAL, &gettext("General"), crate::icons::SLIDERS);

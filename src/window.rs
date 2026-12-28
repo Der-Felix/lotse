@@ -1043,9 +1043,6 @@ impl MainWindow {
         self.add_action("terminal-settings", |this| {
             this.show_preferences(Some(preferences::TERMINAL));
         });
-        self.add_action("shortcut-settings", |this| {
-            this.show_preferences(Some(preferences::SHORTCUTS));
-        });
         self.add_action("new-session", |this| {
             this.new_session();
         });
@@ -1232,7 +1229,7 @@ impl MainWindow {
         });
         self.window.add_controller(keys);
         self.add_action("shortcuts", |this| {
-            toolbar::shortcuts_dialog().present(Some(&this.window));
+            this.show_preferences(Some(preferences::SHORTCUTS));
         });
         self.add_action("about", |this| {
             toolbar::about_dialog().present(Some(&this.window));
@@ -6359,7 +6356,6 @@ mod tests {
 
         gio::prelude::ActionGroupExt::activate_action(&window.window, "shortcuts", None);
         let dialog = shown("shortcuts");
-        check(&dialog, help::SHORTCUTS, Some("The keys of the window"));
         let texts = format!("{:?}", texts_below(dialog.upcast_ref()));
         assert!(
             texts.contains("Documentation") && texts.contains("F1"),
@@ -6956,7 +6952,7 @@ mod tests {
         let opened = crate::help::tests::opened();
         assert_eq!(opened.len(), 1, "{opened:?}");
         assert!(opened[0].ends_with("/index.html"), "{opened:?}");
-        for (action, title) in [("shortcuts", "Keyboard Shortcuts"), ("about", "About")] {
+        for (action, title) in [("shortcuts", "Settings"), ("about", "About")] {
             activate(action, None);
             settle(300);
             let shown = window.window.visible_dialog().expect(action);
@@ -12182,14 +12178,8 @@ mod tests {
 
         // In the settings window (decision 410): a row takes keys that can
         // be used, refuses others, shows a clash and goes back.
-        let shortcuts = crate::toolbar::shortcuts_dialog();
-        shortcuts.present(Some(&window.window));
-        settle(300);
-        let change = buttons_below(shortcuts.upcast_ref())
-            .into_iter()
-            .find(|b| b.label().is_some_and(|l| l.contains("in the Settings")))
-            .expect("button");
-        change.emit_clicked();
+        // Help leads there (GitHub issue 55).
+        gio::prelude::ActionGroupExt::activate_action(&window.window, "shortcuts", None);
         settle(300);
         let prefs = window.preferences.borrow().upgrade().expect("settings");
         assert_eq!(
@@ -15269,14 +15259,46 @@ mod tests {
         click(&open().expect("export"), 5.0, 5.0);
         assert!(open().is_none(), "export");
 
-        // A dialog without input closes whatever was done in it.
-        let shortcuts = crate::toolbar::shortcuts_dialog();
-        shortcuts.present(Some(&window.window));
-        settle(400);
-        inside(&shortcuts);
+        // A question with a field closes while nothing was typed, one
+        // without a field never (GitHub issue 54).
+        let ask = |request| {
+            window.tree_request(request);
+            settle(400);
+            let question = open().and_downcast::<adw::AlertDialog>();
+            question.expect("question")
+        };
+        let question = ask(crate::sidebar::Request::NewFolder(Vec::new()));
+        inside(question.upcast_ref());
         assert!(open().is_some());
-        click(&shortcuts, 5.0, 5.0);
-        assert!(open().is_none());
+        let field = question.extra_child().and_downcast::<gtk::Entry>();
+        let field = field.expect("field");
+        field.set_text("Office/Floor 1");
+        click(question.upcast_ref(), 5.0, 5.0);
+        assert!(open().is_some(), "the typed folder was lost");
+        field.set_text("");
+        click(question.upcast_ref(), 5.0, 5.0);
+        assert!(open().is_none(), "new folder");
+        let question = ask(crate::sidebar::Request::DeleteFolder {
+            path: vec!["Office".into()],
+            inside: Default::default(),
+        });
+        let controllers = question.observe_controllers();
+        assert!(
+            !(0..controllers.n_items())
+                .filter_map(|i| controllers.item(i).and_downcast::<gtk::GestureClick>())
+                .any(|c| c.name().as_deref() == Some(crate::widgets::BESIDE))
+        );
+        question.force_close();
+        settle(300);
+
+        // The settings are saved at once and close whatever was done.
+        let prefs = window.show_preferences(None);
+        settle(400);
+        let prefs: &adw::Dialog = prefs.dialog.upcast_ref();
+        inside(prefs);
+        assert!(open().is_some());
+        click(prefs, 5.0, 5.0);
+        assert!(open().is_none(), "settings");
         window.window.close();
         settle(200);
     }
