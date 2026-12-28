@@ -288,25 +288,50 @@ pub fn read(text: &str, alias: &str) -> Result<NewSession, String> {
     Ok(session)
 }
 
-/// The lines of the block and the comments above it that `read` does not
-/// know: what the user wrote into the file.
+/// The lines, without the Host line, that say more than `read` makes of
+/// them: what the user wrote into the file. Of an option that is there
+/// twice the second one, too, and one that is turned off.
 pub fn by_hand(text: &str, alias: &str) -> Result<Vec<String>, String> {
     let lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    let (host, end) = block(&lines, alias)?;
-    let known: Vec<&str> = wanted(&NewSession::default())
-        .iter()
-        .map(|(key, ..)| *key)
-        // Goes with a command.
-        .chain(["requesttty"])
-        .collect();
-    let own = |(index, line): &(usize, &String)| match keyword(line) {
-        Some((key, rest)) => {
-            *index > host && !known.contains(&key.as_str()) && forward(&key, rest).is_none()
+    let (host, _) = block(&lines, alias)?;
+    let session = read(text, alias)?;
+    let wanted = wanted(&session);
+    let mut seen = Vec::new();
+    let mut own = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if index == host || line.trim().is_empty() {
+            continue;
         }
-        None => !line.trim().is_empty() && !is_mark(line) && line.trim() != HEADER,
-    };
-    let own = lines[..end].iter().enumerate().filter(own);
-    Ok(own.map(|(_, line)| line.trim().to_owned()).collect())
+        let known = match keyword(line) {
+            None => is_mark(line) || line.trim() == HEADER,
+            // Before the block it counts for every host.
+            Some(_) if index < host => false,
+            Some((key, rest)) if forward(&key, rest).is_some() => true,
+            Some((key, rest)) if key == "requesttty" => {
+                !session.ssh.command.is_empty() && rest.trim().eq_ignore_ascii_case("yes")
+            }
+            Some((key, rest)) => {
+                let value = wanted.iter().find(|(k, ..)| *k == key).map(|(.., v)| v);
+                let first = !seen.contains(&key);
+                // All of the line, not only its first word: what follows is
+                // a comment, or more keys of an option.
+                let whole = |value: &String| match key.as_str() {
+                    "remotecommand" => current(&key, rest) == *value,
+                    "forwardx11" | "forwardagent" | "compression" => {
+                        !value.is_empty() && unquote(rest.trim()).eq_ignore_ascii_case("yes")
+                    }
+                    _ => unquote(rest.trim()) == value,
+                };
+                let whole = first && value.is_some_and(whole);
+                seen.push(key);
+                whole
+            }
+        };
+        if !known {
+            own.push(line.trim().to_owned());
+        }
+    }
+    Ok(own)
 }
 
 /// In quotes where ssh would otherwise read more or less than the value.

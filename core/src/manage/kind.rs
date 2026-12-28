@@ -16,7 +16,7 @@ use crate::i18n::gettext;
 use crate::rdp::profile::{DEFAULT_PORT, SIGN_OUT};
 use crate::rdp::proto::{ClipMode, Decode};
 use crate::ssh_file;
-use crate::store::{self, Include, Kind, NewSession, Outcome};
+use crate::store::{self, Include, Kind, NewSession, Outcome, Saved};
 use crate::tunnels;
 
 /// Keys of a profile that the dialog shows; what else is in the file was
@@ -95,26 +95,35 @@ pub fn change_kind(
             ));
         }
     };
-    let Outcome::Saved(saved) = &outcome else {
-        return Ok(outcome);
+    let saved = match outcome {
+        Outcome::Saved(saved) => saved,
+        confirm => return Ok(confirm),
     };
     if let Err(err) = fs::remove_file(&old) {
         // One session, not two: the old one stays.
         let _ = fs::remove_file(&saved.file);
         return Err(err.to_string());
     }
+    // The session is changed. What fails from here on is said, but it is no
+    // failure of the change: each step is tried.
+    let mut steps = Vec::new();
     if let Target::Ssh(alias) = target {
-        tunnels::follow(config_dir, alias, None)?;
-        refer_jump_host(config_dir, alias, None)?;
+        steps.push(tunnels::follow(config_dir, alias, None));
+        steps.push(refer_jump_host(config_dir, alias, None));
     }
     if !wanted {
-        refer(config_dir, &names, None, true, false)?;
+        steps.push(refer(config_dir, &names, None, true, false));
     }
-    refer(config_dir, &names, Some(&new), true, true)?;
+    steps.push(refer(config_dir, &names, Some(&new), true, true));
     if session.kind == Kind::Ssh && session.jump_host {
-        super::mark_jump_host(config_dir, &session.name, true)?;
+        steps.push(super::mark_jump_host(config_dir, &session.name, true));
     }
-    Ok(outcome)
+    let failed = steps.into_iter().find_map(Result::err);
+    let warning = failed.map(|reason| {
+        gettext("The session was changed, but its tunnels or its places in the tree could not follow: {reason}")
+            .replace("{reason}", &reason)
+    });
+    Ok(Outcome::Saved(Saved { warning, ..saved }))
 }
 
 /// What the session has now and loses as one of the kind of `after`, one
@@ -132,6 +141,14 @@ pub fn lost_with_kind(
             lost.push(format!("{name}: {value}"));
         }
     };
+    // The port belongs to the service: it does not go along.
+    let usual = match before.kind {
+        Kind::Rdp => DEFAULT_PORT.to_string(),
+        _ => "22".to_owned(),
+    };
+    if before.port != usual && before.port != after.port {
+        value(gettext("Port"), &before.port);
+    }
     let by_hand = match target {
         Target::Ssh(alias) => {
             let count = |count: usize| match count {
@@ -213,24 +230,56 @@ pub fn lost_with_kind(
     Ok(lost)
 }
 
-/// The lines of a profile that the dialog does not know, comments among them.
+/// The lines of a profile that the dialog does not know: other keys and
+/// tables with all that is in them, and comments, also behind a value.
 fn profile_by_hand(text: &str) -> Vec<String> {
-    let table: toml::Table = text.parse().unwrap_or_default();
-    let known = |key: &str| {
-        PROFILE_KEYS.contains(&key)
-            || key == crate::extras::COMMENT
-            || crate::gateway::KEYS.contains(&key)
+    let mut lines = Vec::new();
+    let mut add = |text: &str| {
+        let own = text.lines().map(str::trim);
+        let own = own.filter(|line| !line.is_empty() && *line != ssh_file::HEADER);
+        lines.extend(own.map(str::to_owned));
     };
-    let own = |line: &&str| {
-        if line.starts_with('#') {
-            return *line != ssh_file::HEADER;
+    let Ok(mut document) = text.parse::<toml_edit::DocumentMut>() else {
+        add(text);
+        return lines;
+    };
+    let known: Vec<String> = document
+        .iter()
+        .map(|(key, _)| key.to_owned())
+        .filter(|key| {
+            let key = key.as_str();
+            PROFILE_KEYS.contains(&key)
+                || key == crate::extras::COMMENT
+                || crate::gateway::KEYS.contains(&key)
+        })
+        .collect();
+    // What is left once the known values are taken out, with the comments
+    // that stood around them.
+    for key in known {
+        let Some((key, item)) = document.as_table_mut().remove_entry(&key) else {
+            continue;
+        };
+        let text = |decor: Option<&toml_edit::RawString>| {
+            decor
+                .and_then(|raw| raw.as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        add(&text(key.leaf_decor().prefix()));
+        let Some(value) = item.as_value() else {
+            add(&item.to_string());
+            continue;
+        };
+        if let Some(list) = value.as_array() {
+            // A station holds no "#".
+            for line in list.to_string().lines().filter(|line| line.contains('#')) {
+                add(line);
+            }
         }
-        let key = line.split(['=', '.']).next().unwrap_or_default().trim();
-        let key = key.trim_matches(['[', ']', '"', '\'', ' ']);
-        table.contains_key(key) && !known(key)
-    };
-    let lines = text.lines().map(str::trim).filter(own);
-    lines.map(str::to_owned).collect()
+        add(&text(value.decor().suffix()));
+    }
+    add(&document.to_string());
+    lines
 }
 
 #[cfg(test)]
@@ -403,6 +452,88 @@ mod tests {
         assert!(!now.favorite);
         assert_eq!(home.favorites(), ["Büro PC"]);
         assert!(home.text("sessions.toml").contains("hosts = [\"web1\","));
+    }
+
+    /// Every line that the other kind does not take along is named.
+    #[test]
+    fn all_that_was_written_by_hand_is_named() {
+        let home = Home::new("by-hand");
+        let (h, c) = (&home.0, &home.config());
+        let web = Target::Ssh("web1".into());
+        let text = "# Managed by Lotse.\nServerAliveInterval 30\nHost web1\n    HostName web1.example.org\n    Port 2222\n    IdentityFile ~/.ssh/one\n    IdentityFile ~/.ssh/two\n    ForwardAgent /run/agent\n    Compression no\n    RequestTTY force\n    # last\n";
+        fs::write(home.ssh("web1"), text).expect("write");
+        let new = as_kind(&read(h, c, &web).expect("read"), Kind::Rdp);
+        let lost = lost_with_kind(h, c, &web, &new).expect("lost");
+        let by_hand = |lost: &[String]| -> Vec<String> {
+            let lines = lost
+                .iter()
+                .filter_map(|l| l.strip_prefix("Written by hand: "));
+            lines.map(str::to_owned).collect()
+        };
+        assert_eq!(
+            by_hand(&lost),
+            [
+                "ServerAliveInterval 30",
+                "IdentityFile ~/.ssh/two",
+                "ForwardAgent /run/agent",
+                "Compression no",
+                "RequestTTY force",
+                "# last",
+            ]
+        );
+        assert!(lost.contains(&"Port: 2222".to_owned()), "{lost:?}");
+        assert!(lost.contains(&"Key file: ~/.ssh/one".to_owned()));
+
+        let office = Target::Rdp("office".into());
+        let text = "# Managed by Lotse.\n# mine\nname = 'Office'  # shown\nhost = 'pc17.example.org' # old address\nport = 3390\ngateway = [\n  'bastion', # first\n]\nnotes = [\n  'one',\n]\n\n[extra]\nfoo = 1\n# end\n";
+        fs::write(home.rdp("office"), text).expect("write");
+        let new = as_kind(&read(h, c, &office).expect("read"), Kind::Ssh);
+        let lost = lost_with_kind(h, c, &office, &new).expect("lost");
+        assert_eq!(
+            by_hand(&lost),
+            [
+                "# mine",
+                "# shown",
+                "# old address",
+                "'bastion', # first",
+                "notes = [",
+                "'one',",
+                "]",
+                "[extra]",
+                "foo = 1",
+                "# end",
+            ]
+        );
+        assert!(lost.contains(&"Port: 3390".to_owned()), "{lost:?}");
+    }
+
+    /// Where sessions.toml cannot be written any more, the session is
+    /// changed all the same, and that is said.
+    #[test]
+    #[cfg(unix)]
+    fn what_cannot_follow_is_a_warning() {
+        let home = Home::new("warning");
+        let (h, c) = (&home.0, &home.config());
+        let web = Target::Ssh("web1".into());
+        let new = as_kind(&read(h, c, &web).expect("read"), Kind::Rdp);
+        // New files cannot be made beside it: the folder is read-only.
+        let folder = c.join("lotse");
+        let mode = |mode: u32| {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).expect("mode");
+        };
+        mode(0o500);
+        let probe = fs::write(folder.join("probe"), "").is_ok();
+        let outcome = change_kind(h, c, &web, &new, None);
+        mode(0o700);
+        if probe {
+            return; // root: nothing is read-only
+        }
+        let Ok(Outcome::Saved(saved)) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(saved.warning.is_some());
+        assert!(home.rdp("web1").exists() && !home.ssh("web1").exists());
     }
 
     /// Nothing is lost where the session cannot change.

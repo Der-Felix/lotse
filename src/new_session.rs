@@ -346,6 +346,9 @@ pub struct NewSessionDialog {
     editing: Option<Target>,
     /// That session as it was opened: its kind can change (GitHub issue 56).
     original: RefCell<Option<NewSession>>,
+    /// The kind that is shown, and the port typed for the other one.
+    shown_kind: Cell<Kind>,
+    other_port: RefCell<String>,
     /// A host of ~/.ssh/config, as it was read (decision 291).
     config_host: RefCell<Option<Found>>,
     /// Not shown, kept for an export to MobaXterm (decision 293).
@@ -685,6 +688,8 @@ impl NewSessionDialog {
             comment: entry(optional()),
             editing,
             original: RefCell::default(),
+            shown_kind: Cell::default(),
+            other_port: RefCell::default(),
             config_host: RefCell::default(),
             mobaxterm_icon: Cell::default(),
             config_note: gtk::Label::builder()
@@ -1301,8 +1306,8 @@ impl NewSessionDialog {
         }
     }
 
-    /// A session that exists gets the other kind: the port is the one of
-    /// that kind, the way to it goes along, and the name becomes one that
+    /// A session that exists gets the other kind: each kind keeps the port
+    /// that was typed for it, the way to it goes along, and the name becomes one that
     /// ssh takes. Back again, all is as it was.
     fn kind_changed(&self) {
         let original = self.original.borrow();
@@ -1310,12 +1315,11 @@ impl NewSessionDialog {
             return;
         };
         let kind = self.kind();
-        let port = self.port.text();
-        if kind != before.kind && port.trim() == before.port {
-            self.port.set_text("");
-        } else if kind == before.kind && port.trim().is_empty() {
-            self.port.set_text(&before.port);
+        if self.shown_kind.replace(kind) == kind {
+            return;
         }
+        let port = self.other_port.replace(self.port.text().into());
+        self.port.set_text(&port);
         let name = self.name.text().trim().to_owned();
         if kind == Kind::Ssh && !name.is_empty() {
             self.name.set_text(&manage::ssh_name(&name));
@@ -1616,6 +1620,8 @@ impl NewSessionDialog {
     fn show(self: &Rc<Self>, session: &NewSession) {
         self.filling.set(true);
         self.set_kind(session.kind);
+        self.shown_kind.set(session.kind);
+        self.other_port.take();
         self.show_serial(&session.serial);
         self.name.set_text(&session.name);
         self.host.set_text(&session.host);
@@ -2138,12 +2144,8 @@ impl NewSessionDialog {
                 Some(target) if other_kind => {
                     manage::change_kind(&home, &config_dir, &target, &session, confirmed.as_ref())
                 }
-                Some(target) => manage::update(&home, &config_dir, &target, &session).map(|()| {
-                    Outcome::Saved(Saved {
-                        file: std::path::PathBuf::new(),
-                        backup: None,
-                    })
-                }),
+                Some(target) => manage::update(&home, &config_dir, &target, &session)
+                    .map(|()| Outcome::Saved(Saved::new(std::path::PathBuf::new()))),
             });
             let saved = saved.await;
             match saved.unwrap_or_else(|_| Err(gettext("The session could not be saved."))) {
@@ -2325,7 +2327,10 @@ impl NewSessionDialog {
                     let done = this.on_saved.take();
                     this.dialog.close();
                     if let Some(done) = done {
-                        done(Saved { file, backup });
+                        done(Saved {
+                            backup,
+                            ..Saved::new(file)
+                        });
                     }
                 }
                 Err(reason) => this.fail(&reason),
@@ -2678,6 +2683,10 @@ impl NewSessionDialog {
     pub fn chosen_tile(&self) -> Option<String> {
         let index = self.tiles.iter().position(|tile| tile.is_active())?;
         Some(tile_texts()[index].0.clone())
+    }
+
+    pub fn type_port(&self, port: &str) {
+        self.port.set_text(port);
     }
 
     pub fn press_tile(&self, index: usize) {

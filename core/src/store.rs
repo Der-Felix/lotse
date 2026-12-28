@@ -360,6 +360,18 @@ pub struct Saved {
     pub file: PathBuf,
     /// Copy of ~/.ssh/config from before the Include line was added.
     pub backup: Option<PathBuf>,
+    /// Saved, but something beside it could not be done.
+    pub warning: Option<String>,
+}
+
+impl Saved {
+    pub fn new(file: PathBuf) -> Self {
+        Self {
+            file,
+            backup: None,
+            warning: None,
+        }
+    }
 }
 
 /// A change of ~/.ssh/config that the user has to confirm. It is only made if
@@ -490,7 +502,7 @@ fn save_plain(config_dir: &Path, session: &NewSession) -> Result<Saved, String> 
         let text = session.to_plain(&id).ok_or_else(taken)?.to_text();
         let file = dir.join(format!("{id}.toml"));
         match create(&file, &text) {
-            Ok(()) => return Ok(Saved { file, backup: None }),
+            Ok(()) => return Ok(Saved::new(file)),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
             Err(err) => return Err(err.to_string()),
         }
@@ -568,7 +580,7 @@ pub(crate) fn save_rdp(
         }
         let file = dir.join(format!("{id}.toml"));
         match create(&file, &text) {
-            Ok(()) => return Ok(Saved { file, backup: None }),
+            Ok(()) => return Ok(Saved::new(file)),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
             Err(err) => return Err(err.to_string()),
         }
@@ -648,7 +660,10 @@ pub(crate) fn save_ssh(
             }
         }
     })?;
-    Ok(Outcome::Saved(Saved { file, backup }))
+    Ok(Outcome::Saved(Saved {
+        backup,
+        ..Saved::new(file)
+    }))
 }
 
 /// Writes a new file that only the user can read. It appears complete or not at

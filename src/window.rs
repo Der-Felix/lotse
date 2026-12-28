@@ -4010,6 +4010,9 @@ impl MainWindow {
                     let text = gettext("~/.ssh/config was extended. Backup: {file}");
                     this.show_message(&text.replace("{file}", &backup.display().to_string()));
                 }
+                if let Some(warning) = saved.warning {
+                    this.show_message(&printable(&warning));
+                }
             });
             if on_name {
                 dialog.start_on_name();
@@ -6699,7 +6702,8 @@ mod tests {
                 "Collapse All Folders",
                 "Expand All Folders",
                 "Hide sidebar",
-                "New local terminal"
+                "New local terminal",
+                "Ways to split, also with the same session"
             ]
         );
         window.window.close();
@@ -7144,10 +7148,10 @@ mod tests {
         // Under Help, at any time: the newest.
         WidgetExt::activate_action(&window.window, "win.whats-new", None).expect("action");
         settle(300);
-        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.10.0"));
+        assert_eq!(title().as_deref(), Some("What's New in Lotse 1.11.0"));
         let dialog = window.window.visible_dialog().expect("dialog");
         let texts = format!("{:?}", texts_below(dialog.upcast_ref()));
-        assert!(texts.contains("pasted on an RDP server"), "{texts}");
+        assert!(texts.contains("change between SSH and RDP"), "{texts}");
         dialog.force_close();
         settle(200);
         window.window.close();
@@ -7302,7 +7306,12 @@ mod tests {
         }
         let button = widget.is::<gtk::Button>() || widget.is::<gtk::ToggleButton>();
         if button && widget.is_visible() && !has_text(widget) {
-            match widget.tooltip_text().filter(|text| !text.is_empty()) {
+            // The button inside a menu button shows the tooltip of that one.
+            let menu = widget.parent().and_downcast::<gtk::MenuButton>();
+            let tooltip = widget
+                .tooltip_text()
+                .or_else(|| menu.and_then(|menu| menu.tooltip_text()));
+            match tooltip.filter(|text| !text.is_empty()) {
                 Some(tooltip) => symbols.push(tooltip.into()),
                 None => silent.push(format!("{:?}", widget.css_classes())),
             }
@@ -13382,7 +13391,14 @@ mod tests {
             ("Till 7", "3389")
         );
         assert_eq!(shown.gateway, ["bastion"]);
+        // A port typed for one kind is not the one of the other.
         dialog.click_tile(ssh);
+        dialog.type_port("2222");
+        dialog.click_tile(rdp);
+        assert_eq!(dialog.shown().port, "3389");
+        dialog.click_tile(ssh);
+        assert_eq!(dialog.shown().port, "2222");
+        dialog.type_port("");
         dialog.press_save();
         wait_until("question", || dialog.question().is_some());
         let question = dialog.question().expect("question");
