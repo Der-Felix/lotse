@@ -1721,7 +1721,10 @@ mod tests {
             other
         };
         assert_eq!(other("Web, Server 1", None).name, "Web-Server-1-2");
-        assert_eq!(other("web & server 1", None).name, "web-server-1");
+        // Windows and macOS keep "web-server-1" and "Web-Server-1" in one file.
+        let one_file = home.ssh("WEB-SERVER-1").exists();
+        let lower = ["web-server-1", "web-server-1-2"][usize::from(one_file)];
+        assert_eq!(other("web & server 1", None).name, lower);
         assert_eq!(other("Web, Server 1", Some(&target)).name, "Web-Server-1");
         assert_eq!(other("Web & Server 1", None).name, "Web-Server-1");
         assert!(store::save(h, c, &other("Web & Server 1", None), None).is_err());
