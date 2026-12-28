@@ -60,9 +60,12 @@
         <ul>
           <li>The ports of a computer can be checked: the usual ones, or any</li>
           <li>A session can change between SSH and RDP in its dialog</li>
+          <li>The name of an SSH session can have spaces</li>
+          <li>The menu of the session tree deletes and opens all selected folders</li>
           <li>RDP: signing out when disconnecting can be set for all sessions at once</li>
           <li>An arrow beside Split with all ways to split, and Ctrl+Shift with an arrow key goes to the pane at that side</li>
           <li>Settings close with a click beside them, and Keyboard Shortcuts in Help leads there</li>
+          <li>The icon of Lotse is the compass alone</li>
         </ul>
       </description>
     </release>
