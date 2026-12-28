@@ -23,6 +23,9 @@ const MAX_PROBLEMS: usize = 50;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SshHost {
     pub alias: String,
+    /// The name as the user typed it, of a session of Lotse whose name is
+    /// not one word (GitHub issue 59); empty where the alias is the name.
+    pub title: String,
     /// Further names of the same `Host` line that first came up there, as
     /// in `Host db.example.org db`: one session, shown by its first name
     /// (GitHub issue 4).
@@ -33,6 +36,15 @@ pub struct SshHost {
 }
 
 impl SshHost {
+    /// The name that Lotse shows.
+    pub fn shown(&self) -> &str {
+        if self.title.is_empty() {
+            &self.alias
+        } else {
+            &self.title
+        }
+    }
+
     /// Every name of the session, the alias first.
     pub fn names(&self) -> impl Iterator<Item = &String> {
         std::iter::once(&self.alias).chain(&self.also)

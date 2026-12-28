@@ -156,6 +156,8 @@ fn ask(
             .activates_default(true)
             .build();
         dialog.set_extra_child(Some(&entry));
+        // What is typed goes into the field at once (GitHub issue 61).
+        dialog.set_focus(Some(&entry));
         // Not for a question without a field: that one wants an answer
         // (GitHub issue 54).
         crate::widgets::close_beside_unchanged(&dialog, String::new);

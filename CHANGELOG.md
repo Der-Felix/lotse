@@ -24,14 +24,27 @@ published; none of them was uploaded.
 - An arrow beside "Split" with all ways to split, also with the same
   session. Ctrl+Shift with an arrow key goes to the pane at that side
   (GitHub issue 42).
+- The name of an SSH session can have spaces and any other characters. ssh
+  knows such a session by one word made of the name, which the tree shows in
+  the tooltip: `ssh Web-Server-1` for "Web Server 1" (GitHub issue 59).
 
 ### Changed
+- The icon of Lotse is the compass alone (GitHub issue 60).
 - The settings, and "Move to Folder…" while nothing was typed, close with a
   click beside them (GitHub issue 54).
 - "Keyboard Shortcuts…" in "Help" opens the page of the settings where they
   are changed; the window that only listed them is gone (GitHub issue 55).
 - An RDP session that says nothing about signing out follows the settings,
   where it is off at first, as before.
+- Sessions from MobaXterm keep names of several words.
+
+### Fixed
+- The menu of the session tree acts on all that is selected when folders are
+  among it: "Delete…" deleted only the folder under the pointer (GitHub
+  issue 62). It also opens the sessions in them and changes their jump
+  hosts.
+- A question that asks for a text, such as "New Folder…", has the keyboard in
+  its field at once (GitHub issue 61).
 
 ## [1.10.1] - 2026-12-22
 

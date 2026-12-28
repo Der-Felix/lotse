@@ -229,11 +229,9 @@ fn session(name: &str, value: &str, folder: &[String]) -> Result<Candidate, Stri
             return Err(text.replace("{type}", &printable(other)));
         }
     }
-    session.name = name.to_owned();
-    if session.kind == Kind::Ssh && !NewSession::valid_alias(name) {
-        session.name = alias_of(name);
-        let text = gettext("Renamed from \"{name}\": SSH names are one word.");
-        candidate.notes.push(text.replace("{name}", name));
+    session.set_name(name);
+    if !session.title.is_empty() {
+        candidate.notes.push(alias_note(&session.name));
     }
     // A command that ssh would not take costs only the command.
     if session.problem() == Some(crate::store::Field::Command) {
@@ -780,6 +778,11 @@ fn unfit(value: &str) -> bool {
         || value.chars().any(char::is_control)
 }
 
+/// The note of an import on a name that is not one word.
+pub(crate) fn alias_note(alias: &str) -> String {
+    gettext("ssh knows it as {alias}: there a name is one word.").replace("{alias}", alias)
+}
+
 /// The line of a session for MobaXterm, `Name= #...`, from the template of
 /// its kind; with what it holds here that the line cannot.
 pub fn line_of(session: &NewSession) -> Result<(String, Vec<String>), String> {
@@ -792,16 +795,22 @@ pub fn line_of(session: &NewSession) -> Result<(String, Vec<String>), String> {
             ));
         }
     };
-    let name = session.name.trim();
     // Not a key of the section itself, nor a line that an INI reader
     // takes for a section or a comment.
-    let reserved = ["subrep", "imgnum"].contains(&name.to_ascii_lowercase().as_str());
-    if name.is_empty()
-        || reserved
-        || name.contains('=')
-        || name.starts_with(['[', ';'])
-        || name.chars().any(char::is_control)
-    {
+    let fits = |name: &str| {
+        let reserved = ["subrep", "imgnum"].contains(&name.to_ascii_lowercase().as_str());
+        !name.is_empty()
+            && !reserved
+            && !name.contains('=')
+            && !name.starts_with(['[', ';'])
+            && !name.chars().any(char::is_control)
+    };
+    // The name as it is shown; where MobaXterm cannot take it, the alias.
+    let mut name = session.shown_name().trim();
+    if !session.title.is_empty() && (!fits(name) || encode(name).is_err()) {
+        name = session.name.trim();
+    }
+    if !fits(name) {
         return Err(gettext("The name cannot be written for MobaXterm."));
     }
     let parts: Vec<&str> = template.split('#').collect();
@@ -955,7 +964,7 @@ pub fn export(sessions: &[NewSession], folders: &[Vec<String>]) -> Exported {
     let mut sections: Vec<(Vec<String>, Vec<String>)> = vec![(Vec::new(), Vec::new())];
     sections.extend(paths.into_iter().map(|p| (p, Vec::new())));
     for session in sessions {
-        let name = session.name.clone();
+        let name = session.shown_name().to_owned();
         match line_of(session) {
             Ok((line, notes)) => {
                 let path: Vec<String> = crate::sessions::split_path(&session.folder)
@@ -1336,9 +1345,9 @@ mod tests {
         assert!(parsed.skipped.is_empty(), "{:?}", parsed.skipped);
         let s = &parsed.sessions[0].session;
         assert_eq!(s.folder, "Büro/Küche");
-        assert_eq!(s.name, "Gruen");
+        assert_eq!((s.name.as_str(), s.title.as_str()), ("Gruen", "Grün"));
         assert_eq!(s.extras.comment, "Grüße €");
-        assert!(parsed.sessions[0].notes.iter().any(|n| n.contains("Grün")));
+        assert!(parsed.sessions[0].notes.iter().any(|n| n.contains("Gruen")));
         // A byte order mark means UTF-8.
         let utf8 = format!(
             "\u{feff}[Bookmarks]\r\nSubRep=Büro\r\n{}\r\n",
@@ -1558,6 +1567,27 @@ mod tests {
         assert!(jumps("a__PIPE__", "", "").is_err());
         assert!(jumps("$(id)", "", "").is_err());
         assert_eq!(jumps("::1", "22", "").as_deref(), Ok("[::1]:22"));
+    }
+
+    #[test]
+    fn names_of_several_words_are_exported() {
+        let mut session = NewSession {
+            kind: Kind::Ssh,
+            host: "h".into(),
+            ..NewSession::default()
+        };
+        for (typed, written) in [
+            ("Web Server 1", "Web Server 1= #"),
+            ("Büro 1", "Büro 1= #"),
+            // What MobaXterm cannot take: the alias.
+            ("a = b", "a-b= #"),
+            ("[x] 1", "x-1= #"),
+            ("\u{6771}\u{4eac} 1", "1= #"),
+        ] {
+            session.set_name(typed);
+            let (line, _) = line_of(&session).expect("line");
+            assert!(line.starts_with(written), "{line}");
+        }
     }
 
     #[test]

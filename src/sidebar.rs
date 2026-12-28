@@ -85,8 +85,8 @@ pub enum Request {
     /// for the top of the tree: moved there without a question.
     DropHosts(Vec<Host>, String),
     DeleteHosts(Vec<Host>),
-    /// The key Delete on several folders, or on folders and sessions
-    /// (GitHub issue 18): the folders without those inside another of them,
+    /// The key Delete or the menu on several folders, or on folders and
+    /// sessions (GitHub issues 18 and 62): the folders without those inside another of them,
     /// and the sessions, all of them Lotse's own.
     DeleteFolders {
         folders: Vec<Vec<String>>,
@@ -122,6 +122,10 @@ enum Clicked {
     Folder(Vec<String>),
     /// A row of a selection of more than one session: those sessions.
     Hosts(Vec<Host>),
+    /// A row of a selection of several folders, or of folders and sessions
+    /// (GitHub issue 62): the folders without those inside another of them,
+    /// and the sessions.
+    Several(Vec<Vec<String>>, Vec<Host>),
     Nothing,
 }
 
@@ -544,7 +548,9 @@ impl SessionList {
         match self.0.first_selected().map(|row| clicked_of(&row)) {
             Some(Clicked::Host(host, _)) => Selected::Host(*host),
             Some(Clicked::Folder(path)) => Selected::Folder(path),
-            Some(Clicked::Hosts(_) | Clicked::Nothing) | None => Selected::Nothing,
+            Some(Clicked::Hosts(_) | Clicked::Several(..) | Clicked::Nothing) | None => {
+                Selected::Nothing
+            }
         }
     }
 
@@ -591,6 +597,14 @@ impl SessionList {
             .iter()
             .find(|h| h.also.iter().any(|a| a == name));
         host.map_or_else(|| name.to_owned(), |h| h.alias.clone())
+    }
+
+    /// The name shown for the SSH session `alias`, where it is another one
+    /// (GitHub issue 59).
+    pub fn title_of(&self, alias: &str) -> Option<String> {
+        let tree = self.0.tree.borrow();
+        let host = tree.ssh_hosts.iter().find(|h| h.alias == alias)?;
+        Some(host.title.clone()).filter(|title| !title.is_empty())
     }
 
     /// Every name of the SSH session `alias`, it first; `alias` alone for
@@ -919,22 +933,24 @@ impl Inner {
         hosts
     }
 
-    /// What a menu on this row acts on: the sessions of the selection, where
-    /// the row is one of more than one selected (GitHub issue 7), else the row.
+    /// What a menu on this row acts on: all that is selected, where the row
+    /// is one of more than one selected (GitHub issues 7 and 62), else the
+    /// row.
     fn clicked_for(&self, row: &gtk::TreeListRow) -> Clicked {
         let selected = self
             .list
             .model()
             .is_some_and(|model| model.is_selected(row.position()));
-        let hosts = if selected {
-            self.selected_hosts()
-        } else {
-            Vec::new()
-        };
-        if hosts.len() > 1 {
-            Clicked::Hosts(hosts)
-        } else {
-            clicked_of(row)
+        if !selected {
+            return clicked_of(row);
+        }
+        let (folders, hosts) = (self.selected_folders(), self.selected_hosts());
+        match (folders.len(), hosts.len()) {
+            (0, 2..) => Clicked::Hosts(hosts),
+            (1.., 1..) | (2.., 0) => Clicked::Several(folders, hosts),
+            // Also on a row of a folder inside the selected one.
+            (1, 0) => Clicked::Folder(folders[0].clone()),
+            _ => clicked_of(row),
         }
     }
 
@@ -1055,6 +1071,18 @@ impl Inner {
         inside
     }
 
+    /// The sessions in these folders and the folders in them, and `hosts`,
+    /// each once.
+    fn all_in(&self, folders: &[Vec<String>], hosts: &[Host]) -> Vec<Host> {
+        let tree = self.tree.borrow();
+        let mut seen = HashSet::new();
+        let inside = folders.iter().flat_map(|path| tree.hosts_in(path));
+        inside
+            .chain(hosts.iter().cloned())
+            .filter(|host| seen.insert(host.key()))
+            .collect()
+    }
+
     /// The one session that the filter shows, if it shows exactly one,
     /// maybe in several places (Favorites and a folder).
     fn only_host(&self) -> Option<Host> {
@@ -1147,22 +1175,7 @@ impl Inner {
             ([], [host]) => (Clicked::Host(Box::new(host.clone()), Vec::new()), "delete"),
             ([], _) => (Clicked::Hosts(hosts), "delete-selected"),
             ([folder], []) => (Clicked::Folder(folder.clone()), "delete-folder"),
-            _ => {
-                // One question for all of them. Hosts of ~/.ssh/config are
-                // deleted one by one, with their lines (decision 291).
-                if !hosts.iter().all(|host| self.is_own(host)) {
-                    return false;
-                }
-                let inside = self.inside(&folders, &hosts);
-                if let Some(handler) = &*self.on_request.borrow() {
-                    handler(Request::DeleteFolders {
-                        folders,
-                        hosts,
-                        inside,
-                    });
-                }
-                return true;
-            }
+            _ => (Clicked::Several(folders, hosts), "delete-selected"),
         };
         self.prepare(clicked);
         if !self.actions.is_action_enabled(action) {
@@ -1215,6 +1228,27 @@ impl Inner {
                 entries
                     .map(|e| {
                         let enabled = e.0 != "delete-selected" || deletable;
+                        entry(e, enabled)
+                    })
+                    .collect()
+            }
+            Clicked::Several(folders, hosts) => {
+                let inside = self.all_in(folders, hosts);
+                // Hosts of ~/.ssh/config are deleted one by one, with their
+                // lines (decision 291).
+                let deletable = hosts.iter().all(|host| self.is_own(host));
+                let entries = hosts_menu(inside.len()).into_iter();
+                entries
+                    // Only sessions are moved into another folder.
+                    .filter(|e| e.0 != "move-selected" || !hosts.is_empty())
+                    .map(|mut e| {
+                        if e.0 == "open-selected" && inside.len() < 2 {
+                            e.1 = gettext("Open All Sessions");
+                        }
+                        let enabled = match e.0 {
+                            "delete-selected" => deletable,
+                            _ => !inside.is_empty(),
+                        };
                         entry(e, enabled)
                     })
                     .collect()
@@ -1315,7 +1349,7 @@ impl Inner {
             }
             ("open-all", Clicked::Folder(path)) => Request::OpenAll(path),
             ("open-selected", Clicked::Hosts(hosts)) => Request::OpenHosts(hosts),
-            ("move-selected", Clicked::Hosts(hosts)) => {
+            ("move-selected", Clicked::Hosts(hosts) | Clicked::Several(_, hosts)) => {
                 // The folder all of them are in is the one to start from.
                 let folders: Vec<Vec<String>> = {
                     let tree = self.tree.borrow();
@@ -1333,6 +1367,21 @@ impl Inner {
                 Request::MoveHosts(hosts, shared)
             }
             ("delete-selected", Clicked::Hosts(hosts)) => Request::DeleteHosts(hosts),
+            // One question for all of them.
+            ("delete-selected", Clicked::Several(folders, hosts)) => {
+                let inside = self.inside(&folders, &hosts);
+                Request::DeleteFolders {
+                    folders,
+                    hosts,
+                    inside,
+                }
+            }
+            ("open-selected", Clicked::Several(folders, hosts)) => {
+                Request::OpenHosts(self.all_in(&folders, &hosts))
+            }
+            ("change-ways", Clicked::Several(folders, hosts)) => {
+                self.change_ways_of(self.all_in(&folders, &hosts))
+            }
             ("change-ways", Clicked::Hosts(hosts)) => self.change_ways_of(hosts),
             ("change-ways", Clicked::Folder(path)) => {
                 let hosts = self.tree.borrow().hosts_in(&path);
@@ -2180,6 +2229,13 @@ fn bind_row(item: &gtk::ListItem, running: &HashSet<String>, tree: &Tree) {
             parts.dot.set_visible(running.contains(&host.key()));
             // Configured values only: ssh may override them, e.g. by Match.
             let mut tip = gettext("Configured: {target}").replace("{target}", &host.describe());
+            // The word by which ssh knows it.
+            if let Host::Ssh(ssh) = &host {
+                if !ssh.title.is_empty() {
+                    let known = gettext("Its name for ssh: {alias}").replace("{alias}", &ssh.alias);
+                    tip = format!("{tip}\n{known}");
+                }
+            }
             // The further names of its Host line, dim behind the first.
             if let Some(names) = also_named(&host) {
                 parts.count.set_label(&names);
@@ -2503,10 +2559,9 @@ mod tests {
         assert_eq!(*opened.borrow(), ["db1", "rdp:desk"]);
 
         // Several sessions at once (GitHub issue 7): the menu of a row among
-        // them acts on all; a folder among them does not count.
+        // them acts on all.
         list.select("db1");
         list.select_also("loose");
-        list.select_also("Office 1");
         let menu = list.menu_of(Some("loose"));
         let labels: Vec<&str> = menu.iter().map(|e| e.0.as_str()).collect();
         assert_eq!(
@@ -2595,6 +2650,56 @@ mod tests {
                 // What the question offers to delete with it (issue 17).
                 assert_eq!(keys(&inside.own), ["rdp:desk"]);
                 assert_eq!(inside.others, 0);
+            }
+            other => panic!("{other:?}"),
+        }
+        // The menu on one of several folders acts on all of them (GitHub
+        // issue 62), on a folder that is not selected only on that one.
+        requests.borrow_mut().clear();
+        list.select("Databases 1");
+        list.select_also("Office 1");
+        let menu = list.menu_of(Some("Databases 1"));
+        let texts: Vec<&str> = menu.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(texts, ["Open 2 Sessions", "Delete…", "Change Jump Hosts…"]);
+        assert!(menu.iter().all(|(_, on)| *on));
+        list.pick("delete-selected");
+        list.pick("open-selected");
+        list.select_also("loose");
+        // With a session among them, that one can be moved.
+        let texts: Vec<String> = list
+            .menu_of(Some("loose"))
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(texts[..2], ["Open 3 Sessions", "Move to Folder\u{2026}"]);
+        list.pick("delete-selected");
+        list.select("Databases 1");
+        list.menu_of(Some("Office 1"));
+        list.pick("delete-folder");
+        // On a folder inside another selected one: as the key, the outer.
+        list.select("Office 1");
+        list.select_also("Floor 1 1");
+        list.menu_of(Some("Floor 1 1"));
+        list.pick("delete-folder");
+        match &requests.borrow()[..] {
+            [
+                Request::DeleteFolders { folders, hosts, .. },
+                Request::OpenHosts(open),
+                Request::DeleteFolders {
+                    folders: both,
+                    hosts: too,
+                    ..
+                },
+                Request::DeleteFolder { path, .. },
+                Request::DeleteFolder { path: outer, .. },
+            ] => {
+                assert_eq!(outer, path);
+                let two = [vec!["Databases".to_owned()], vec!["Office".to_owned()]];
+                assert_eq!((folders, both), (&two.to_vec(), &two.to_vec()));
+                assert!(hosts.is_empty());
+                assert_eq!(keys(open), ["db1", "rdp:desk"]);
+                assert_eq!(keys(too), ["rdp:loose"]);
+                assert_eq!(path, &["Office".to_owned()]);
             }
             other => panic!("{other:?}"),
         }

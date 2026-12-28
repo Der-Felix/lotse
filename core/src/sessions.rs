@@ -28,7 +28,7 @@ pub enum Host {
 impl Host {
     pub fn name(&self) -> &str {
         match self {
-            Self::Ssh(host) => &host.alias,
+            Self::Ssh(host) => host.shown(),
             Self::Rdp(profile) => &profile.name,
             Self::Plain(session) => &session.name,
         }
@@ -81,7 +81,13 @@ impl Host {
             Self::Ssh(host) => host.also.as_slice(),
             Self::Rdp(_) | Self::Plain(_) => &[],
         };
+        // The alias as well, where the name shown is another one.
+        let alias = match self {
+            Self::Ssh(host) => host.alias.as_str(),
+            Self::Rdp(_) | Self::Plain(_) => "",
+        };
         self.name().to_lowercase().contains(filter)
+            || alias.to_lowercase().contains(filter)
             || also.iter().any(|a| a.to_lowercase().contains(filter))
             || address.is_some_and(|a| a.to_lowercase().contains(filter))
             || self.describe().to_lowercase().contains(filter)
@@ -194,6 +200,8 @@ impl Tree {
     /// The host that `name` means, by the rules of sessions.toml: an SSH
     /// alias, the name of an RDP profile or `rdp:` and its file name, the name
     /// of another session or its kind and file name, such as `telnet:sw`.
+    /// Last, the name of an SSH session that is not one word, which
+    /// sessions.toml never uses.
     pub fn host_named(&self, name: &str) -> Option<Host> {
         let hosts: Vec<Host> = self
             .ssh_hosts
@@ -203,7 +211,12 @@ impl Tree {
             .chain(self.rdp_profiles.iter().cloned().map(Host::Rdp))
             .chain(self.plain.iter().cloned().map(Host::Plain))
             .collect();
-        find(&hosts, name).cloned()
+        let titled = || {
+            let mut ssh = self.ssh_hosts.iter();
+            let host = ssh.find(|h| !h.title.is_empty() && h.title == name)?;
+            Some(Host::Ssh(host.clone()))
+        };
+        find(&hosts, name).cloned().or_else(titled)
     }
 
     /// The hosts in the folder at `path` and in its folders, each once, in
@@ -342,7 +355,13 @@ fn count(nodes: &[Node]) -> usize {
 
 /// Loads both files and builds the tree. Performs blocking file I/O.
 pub fn load(home: &Path, config_dir: &Path) -> Tree {
-    let config = ssh_config::load(&home.join(".ssh"), home);
+    let mut config = ssh_config::load(&home.join(".ssh"), home);
+    let own = store::ssh_placements(home);
+    for host in &mut config.hosts {
+        if let Some(placement) = own.get(&host.alias) {
+            host.title.clone_from(&placement.title);
+        }
+    }
     let mut problems = config.problems;
     let (rdp_profiles, errors) = profile::load_all(config_dir);
     problems.extend(errors.iter().map(|e| printable(e)));
@@ -443,13 +462,13 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
         &mut problems,
     );
     // Hosts created here and RDP profiles name their own place.
-    let own = store::ssh_placements(home);
     let ssh = config.hosts.iter().filter_map(|h| {
         let placement = own.get(&h.alias)?.clone();
         Some((Host::Ssh(h.clone()), placement))
     });
     let rdp = rdp_profiles.iter().map(|p| {
         let placement = Placement {
+            title: String::new(),
             folder: p.folder.clone(),
             favorite: p.favorite,
             // Its comment too, for the filter and the tooltip (GitHub
@@ -464,6 +483,7 @@ pub fn load(home: &Path, config_dir: &Path) -> Tree {
     });
     let plain = plain_sessions.iter().map(|p| {
         let placement = Placement {
+            title: String::new(),
             folder: p.folder.clone(),
             favorite: p.favorite,
             extras: p.extras.clone(),

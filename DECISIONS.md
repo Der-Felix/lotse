@@ -6335,3 +6335,35 @@ of one number.
       is deleted.
     - Test: `manage::kind::tests` and
       `a_session_changes_between_rdp_and_ssh`.
+
+423. **SSH sessions have names of several words.** GitHub issue 59.
+    - `NewSession::set_name` makes the alias (`mobaxterm::alias_of`) of a
+      name that is not one word. The name is a comment in the file of the
+      session, `# lotse-name:`; an older Lotse ignores it and shows the
+      alias. A name that is one word is the alias, as before, and has no
+      comment.
+    - The alias stays the key everywhere: file name, sessions.toml,
+      tunnels.toml, jump hosts, the shared connection. Lists in which ssh
+      needs a name (quick connect, jump hosts, tunnels) show the alias.
+    - Two names can give the same alias ("A & B" and "A B", names in other
+      scripts): the dialog numbers the second one (`manage::find_alias`).
+      The same name twice is refused.
+    - A new name gives a new alias. An unchanged one keeps its alias, also
+      where that was made in another way.
+    - Hosts of ~/.ssh/config keep their names: they are the user's.
+    - The export writes the name as `title` beside the alias in `name`, so
+      that an older Lotse can read the file. MobaXterm gets the name, or the
+      alias where its file cannot hold it.
+    - Test: `an_ssh_session_has_a_name_of_several_words`,
+      `a_name_of_several_words_comes_along`,
+      `a_session_changes_between_rdp_and_ssh`.
+
+424. **The menu acts on selected folders as the key Delete does.** GitHub
+    issue 62. `Clicked::Several` holds folders and sessions; the key and the
+    menu make the same request. Folders are not moved: "Move to Folder…" is
+    there for the selected sessions only, as before.
+
+425. **The app icon is the compass alone.** GitHub issue 60: it is
+    recognized in small sizes, where the terminal around it was not. The
+    symbolic icon follows. The pictures of the documentation are not made
+    anew: none of them is about the icon.

@@ -180,6 +180,7 @@ pub fn gather(home: &Path, config_dir: &Path, targets: &[Target]) -> (Vec<Chosen
                     }
                     let mut session = found.session.clone();
                     session.name = alias.clone();
+                    session.title.clear();
                     // Only the block goes along; ssh takes more for the host.
                     for (option, place, overrides) in found.elsewhere() {
                         let text = if overrides {
@@ -339,7 +340,7 @@ fn file_of(
     }
     let mut session_tables = ArrayOfTables::new();
     for Chosen { session, tunnels } in chosen {
-        let name = session.name.clone();
+        let name = session.shown_name().to_owned();
         if !session.ssh.key_file.is_empty() {
             changed.push((name.clone(), gettext("without its key file")));
         }
@@ -368,6 +369,8 @@ fn table_of(session: &NewSession, kept: &[Saved]) -> Table {
     };
     text("type", kind_name(session.kind));
     text("name", &session.name);
+    // Beside the alias, so that an older Lotse reads the file too.
+    text("title", &session.title);
     text("folder", &session.folder);
     let mut table = table;
     if session.favorite {
@@ -724,6 +727,11 @@ fn candidate(table: &toml::Table) -> Result<Candidate, String> {
     let mut session = NewSession {
         kind,
         name: r.text("name"),
+        title: if kind == Kind::Ssh {
+            r.text("title").trim().to_owned()
+        } else {
+            String::new()
+        },
         host: r.text("host"),
         port: r.number("port").map(|p| p.to_string()).unwrap_or_default(),
         user: r.text("user"),

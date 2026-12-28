@@ -28,8 +28,11 @@ described below.
 - **`~/.ssh/lotse_config.d/NAME.conf`**: sessions created with "New session".
   Each is an ordinary ssh configuration file with one `Host` block. Folder and
   favorite are comments in it (`# lotse-folder: Office/Floor 1`,
-  `# lotse-favorite: yes`). The name is the ssh alias, so it is one word of
-  letters, digits, dots, dashes and underscores. A new session never
+  `# lotse-favorite: yes`). The name is the ssh alias. Where it is not one
+  word of letters, digits, dots, dashes and underscores, the alias is made of
+  it and the name is a comment too: "Web Server 1" is `ssh Web-Server-1` in a
+  terminal (`# lotse-name: Web Server 1`). The tooltip in the tree says the
+  alias; quick connect, jump hosts and tunnels list it. A new session never
   overwrites an existing file. The dialog also sets key file, jump host, X11
   and agent forwarding, a command at login, keepalive and port forwardings;
   they are stored as the ssh options of the same meaning ([the configuration files](configuration.md)).
@@ -69,8 +72,7 @@ The tiles **SSH** and **RDP** of the dialog change a session of Lotse into
 the other kind. Name, host, user, folder, favorite, symbol and comment stay,
 and so do its places in `sessions.toml`. The jump hosts become the SSH
 gateway and the other way round. The port becomes the usual one of the new
-kind, unless you type another. ssh takes only one word as a name: "Office PC"
-becomes "Office-PC", which can be changed before saving.
+kind, unless you type another. ssh knows "Office PC" as `Office-PC` then.
 
 What the other kind does not have is removed: saved tunnels, port
 forwardings, the key file and the command of an SSH session, the domain and

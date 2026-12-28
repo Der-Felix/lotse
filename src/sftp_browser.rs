@@ -1461,6 +1461,7 @@ impl SftpBrowser {
             let dialog =
                 adw::AlertDialog::new(Some(&heading), Some(&gettext("New name on the server:")));
             dialog.set_extra_child(Some(&field));
+            dialog.set_focus(Some(&field));
             dialog.add_responses(&[
                 ("cancel", &gettext("Cancel")),
                 ("rename", &gettext("Rename")),

@@ -1307,25 +1307,19 @@ impl NewSessionDialog {
     }
 
     /// A session that exists gets the other kind: each kind keeps the port
-    /// that was typed for it, the way to it goes along, and the name becomes one that
-    /// ssh takes. Back again, all is as it was.
+    /// that was typed for it, and the way to it goes along. Back again, all is
+    /// as it was.
     fn kind_changed(&self) {
         let original = self.original.borrow();
-        let Some(before) = original.as_ref().filter(|_| !self.filling.get()) else {
+        if original.is_none() || self.filling.get() {
             return;
-        };
+        }
         let kind = self.kind();
         if self.shown_kind.replace(kind) == kind {
             return;
         }
         let port = self.other_port.replace(self.port.text().into());
         self.port.set_text(&port);
-        let name = self.name.text().trim().to_owned();
-        if kind == Kind::Ssh && !name.is_empty() {
-            self.name.set_text(&manage::ssh_name(&name));
-        } else if kind == before.kind && name == manage::ssh_name(&before.name) {
-            self.name.set_text(&before.name);
-        }
         let (from, to) = match kind {
             Kind::Ssh => (&self.gateway, &self.jumps),
             _ => (&self.jumps, &self.gateway),
@@ -1623,7 +1617,7 @@ impl NewSessionDialog {
         self.shown_kind.set(session.kind);
         self.other_port.take();
         self.show_serial(&session.serial);
-        self.name.set_text(&session.name);
+        self.name.set_text(session.shown_name());
         self.host.set_text(&session.host);
         self.port.set_text(&session.port);
         self.user.set_text(&session.user);
@@ -1727,6 +1721,24 @@ impl NewSessionDialog {
         self.filling.set(false);
     }
 
+    /// The name as the session gets it: an unchanged one stays as it is,
+    /// also that of a host of ~/.ssh/config; ssh gets one word of any other
+    /// (GitHub issue 59).
+    fn typed_name(&self, kind: Kind) -> (String, String) {
+        let typed = self.name.text().trim().to_owned();
+        let original = self.original.borrow();
+        let same = |o: &&NewSession| o.kind == kind && o.shown_name() == typed;
+        if let Some(before) = original.as_ref().filter(same) {
+            return (before.name.clone(), before.title.clone());
+        }
+        let mut named = NewSession {
+            kind,
+            ..NewSession::default()
+        };
+        named.set_name(&typed);
+        (named.name, named.title)
+    }
+
     fn input(&self) -> NewSession {
         let text = |row: &gtk::Entry| row.text().trim().to_owned();
         let kind = self.kind();
@@ -1737,9 +1749,11 @@ impl NewSessionDialog {
         let terminal = matches!(kind, Kind::Ssh | Kind::Telnet | Kind::Serial);
         let colors = (self.colors.selected() as usize).checked_sub(1);
         let symbol = (self.icon.selected() as usize).checked_sub(1);
+        let (name, title) = self.typed_name(kind);
         NewSession {
             kind,
-            name: text(&self.name),
+            name,
+            title,
             host: shown(&self.host, !serial),
             port: shown(&self.port, !serial),
             user: shown(
@@ -1909,6 +1923,10 @@ impl NewSessionDialog {
             Kind::Serial => "",
         };
         self.port.set_placeholder_text(Some(port));
+        // Where the name is not one word: what to type in a terminal.
+        let known = (!input.title.is_empty())
+            .then(|| gettext("Its name for ssh: {alias}").replace("{alias}", &input.name));
+        self.name.set_tooltip_text(known.as_deref());
 
         // A host of ~/.ssh/config is checked for what is changed in it.
         let (problem, blocked) = match self.config_host.borrow().as_ref() {
@@ -1926,9 +1944,6 @@ impl NewSessionDialog {
             list.root.remove_css_class("error");
         }
         let hint = match problem {
-            Some(Field::Name) if ssh => {
-                gettext("The name may only contain letters, digits, dots, dashes and underscores.")
-            }
             Some(Field::Name) => gettext("The name cannot be used."),
             Some(Field::Host) => gettext("The host is not valid."),
             Some(Field::Port) => gettext("The port must be a number from 1 to 65535."),
@@ -2136,24 +2151,37 @@ impl NewSessionDialog {
         glib::spawn_future_local(async move {
             let home = paths().home();
             let config_dir = paths().config();
-            let session = input.clone();
+            let mut session = input.clone();
             let editing = this.editing.clone();
             let other_kind = this.changes_kind(&input).is_some();
-            let saved = gio::spawn_blocking(move || match editing {
-                None => store::save(&home, &config_dir, &session, confirmed.as_ref()),
-                Some(target) if other_kind => {
-                    manage::change_kind(&home, &config_dir, &target, &session, confirmed.as_ref())
-                }
-                Some(target) => manage::update(&home, &config_dir, &target, &session)
-                    .map(|()| Outcome::Saved(Saved::new(std::path::PathBuf::new()))),
+            let saved = gio::spawn_blocking(move || {
+                manage::find_alias(&home, &config_dir, editing.as_ref(), &mut session);
+                let saved = match &editing {
+                    None => store::save(&home, &config_dir, &session, confirmed.as_ref()),
+                    Some(target) if other_kind => manage::change_kind(
+                        &home,
+                        &config_dir,
+                        target,
+                        &session,
+                        confirmed.as_ref(),
+                    ),
+                    Some(target) => manage::update(&home, &config_dir, target, &session)
+                        .map(|()| Outcome::Saved(Saved::new(std::path::PathBuf::new()))),
+                };
+                (saved, session.name)
             });
-            let saved = saved.await;
-            match saved.unwrap_or_else(|_| Err(gettext("The session could not be saved."))) {
+            let (saved, name) = saved.await.unwrap_or_else(|_| {
+                (
+                    Err(gettext("The session could not be saved.")),
+                    String::new(),
+                )
+            });
+            match saved {
                 Ok(Outcome::Saved(saved)) => {
                     this.set_busy(false);
                     // Only an SSH session has tunnels.
                     if input.kind == Kind::Ssh {
-                        this.keep_converted(&input.name);
+                        this.keep_converted(&name);
                     }
                     let done = this.on_saved.take();
                     this.dialog.close();

@@ -9,6 +9,7 @@ use crate::settings::TerminalColors;
 use crate::store::{NewSession, SshOptions};
 use crate::tunnels::{Kind, Tunnel};
 
+const TITLE: &str = "# lotse-name:";
 const FOLDER: &str = "# lotse-folder:";
 const FAVORITE: &str = "# lotse-favorite: yes";
 const ICON: &str = "# lotse-icon:";
@@ -22,7 +23,8 @@ const MOBAXTERM_ICON: &str = "# lotse-mobaxterm-icon:";
 
 /// Whether a line is one of Lotse's comments above the block.
 fn is_mark(line: &str) -> bool {
-    line.starts_with(FOLDER)
+    line.starts_with(TITLE)
+        || line.starts_with(FOLDER)
         || line.trim_end() == FAVORITE
         || line.trim_end() == FOLLOW
         || [ICON, LOAD, FONT, COLORS, RECORD, COMMENT, MOBAXTERM_ICON]
@@ -89,6 +91,19 @@ fn forward_line(tunnel: &Tunnel) -> String {
     format!("{key} localhost:{} {target}", tunnel.listen)
         .trim_end()
         .to_owned()
+}
+
+/// The name of the session where it is not one word (GitHub issue 59), else
+/// empty: a comment above the first block. One that cannot be shown counts
+/// as none.
+pub fn title(text: &str) -> String {
+    let starts =
+        |line: &&str| matches!(keyword(line), Some((key, _)) if key == "host" || key == "match");
+    let mut lines = text.lines().take_while(|line| !starts(line));
+    let title = lines.find_map(|line| line.strip_prefix(TITLE));
+    let title = title.unwrap_or_default().trim();
+    let ok = title.len() <= crate::store::MAX_FIELD && !title.contains(char::is_control);
+    if ok { title.to_owned() } else { String::new() }
 }
 
 /// Folder and favorite mark of a file: the comments above its first block.
@@ -248,6 +263,10 @@ pub fn read(text: &str, alias: &str) -> Result<NewSession, String> {
         name: alias.to_owned(),
         ..NewSession::default()
     };
+    session.title = title(text);
+    if session.title == alias {
+        session.title.clear();
+    }
     (session.folder, session.favorite) = placement(text);
     session.extras = extras(text);
     let mut seen = Vec::new();
@@ -413,6 +432,10 @@ pub fn rewrite(text: &str, alias: &str, session: &NewSession) -> Result<String, 
     }
     let after_header = usize::from(head.first().is_some_and(|line| line.trim_end() == HEADER));
     let mut at = placed.unwrap_or(after_header).min(head.len());
+    if !session.title.is_empty() {
+        head.insert(at, format!("{TITLE} {}", session.title));
+        at += 1;
+    }
     if !folder.is_empty() {
         head.insert(at, format!("{FOLDER} {folder}"));
         at += 1;

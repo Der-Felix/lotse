@@ -548,6 +548,10 @@ Since 1.1 further comment lines above the `Host` line hold what ssh does not
 know; each is optional, and the values are those of the keys of sessions.d
 above:
 
+    # lotse-name: Web Server 1          since 1.11: the name that Lotse shows,
+                                        where it is not one word; the alias
+                                        of the `Host` line and the name of
+                                        the file are made of it
     # lotse-icon: linux
     # lotse-follow-folder: yes          the file browser follows the terminal
                                         (also set by its check box)
@@ -671,8 +675,9 @@ Passwords, keys and host keys are never read, whatever else the file holds:
 other sections of `MobaXterm.ini` are skipped unread. A line that cannot be
 read, a cut-off line and a session of another type are left out and named
 with their number in the preview and the report; the rest is imported. An
-SSH name that is not one word (spaces, umlauts) is changed into one
-(`RDS Host` becomes `RDS-Host`, `ü` becomes `ue`), which the preview says.
+SSH name that is not one word (spaces, umlauts) is kept as the name shown;
+its alias is made of it (`RDS Host` gives `RDS-Host`, `ü` gives `ue`), which
+the preview says.
 
 ## Export to MobaXterm
 
@@ -728,7 +733,9 @@ a host into ~/.ssh/config.
     [[session]]
     type = "ssh"                      # ssh, rdp, vnc, telnet, serial, sftp,
                                       # ftp or ftps
-    name = "db1"
+    name = "Main-DB"                  # of an SSH session its alias
+    title = "Main DB"                 # SSH only, since 1.11: the name shown,
+                                      # where it is not one word
     folder = "Prod/Data"
     favorite = true
     host = "db1.example.org"

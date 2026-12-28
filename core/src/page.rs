@@ -77,12 +77,14 @@ pub fn write(data: &str, sessions: &[NewSession], folders: &[Vec<String>], links
             match made {
                 Ok((found, notes)) => {
                     link = Some(found);
-                    let name = &session.name;
+                    let name = session.shown_name();
                     written
                         .link_notes
-                        .extend(notes.into_iter().map(|what| (name.clone(), what)));
+                        .extend(notes.into_iter().map(|what| (name.to_owned(), what)));
                 }
-                Err(reason) => written.without_link.push((session.name.clone(), reason)),
+                Err(reason) => written
+                    .without_link
+                    .push((session.shown_name().to_owned(), reason)),
             }
         }
         written.links += usize::from(link.is_some());
@@ -127,7 +129,7 @@ a { color: #4fb3d9; }
 /// comment.
 fn item(session: &NewSession, link: Option<&str>) -> String {
     let kind = crate::exchange::kind_name(session.kind);
-    let name = escape(&session.name);
+    let name = escape(session.shown_name());
     let name = match link {
         Some(link) => format!("<a href=\"{}\">{name}</a>", escape(link)),
         None => format!("<span class=\"name\">{name}</span>"),

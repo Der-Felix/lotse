@@ -12,8 +12,8 @@ the reference pages say more about each part.
 2. Type the **Host**, for example `web1.example.com`. Tick **Specify user**
    and type the user if it is not the one of this computer. Leave **Port**
    empty for 22.
-3. In the tab **Bookmark**, give the session a **Name** (one word, it is
-   the alias of ssh) and, if you like, a **Folder** of the tree.
+3. In the tab **Bookmark**, give the session a **Name** and, if you
+   like, a **Folder** of the tree.
 4. Click **OK**.
 
 ![The dialog for a new SSH session, filled in](pictures/guide-session.png)

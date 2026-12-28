@@ -604,7 +604,7 @@ fn row_of(
         .valign(gtk::Align::Center)
         .build();
     let name = gtk::Label::builder()
-        .label(&session.name)
+        .label(session.shown_name())
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .css_classes(["entry-name"])

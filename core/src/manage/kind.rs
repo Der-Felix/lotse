@@ -41,15 +41,6 @@ pub fn can_become(target: &Target, kind: Kind) -> bool {
     matches!(target, Target::Ssh(_) | Target::Rdp(_)) && matches!(kind, Kind::Ssh | Kind::Rdp)
 }
 
-/// The name as an SSH session can have it: ssh takes only one word.
-pub fn ssh_name(name: &str) -> String {
-    if NewSession::valid_alias(name) {
-        name.to_owned()
-    } else {
-        crate::mobaxterm::alias_of(name)
-    }
-}
-
 /// Stores the session as one of the other kind and removes the old file. Its
 /// places in sessions.toml follow; its tunnels go, an RDP session has none.
 /// Like `store::save` it may ask for the Include line first; then nothing
@@ -417,14 +408,20 @@ mod tests {
         // The name has a space: refused, nothing written.
         assert!(change_kind(h, c, &office, &new, None).is_err());
         assert_eq!(fs::read_to_string(home.rdp("office")).expect("rdp"), OFFICE);
-        new.name = ssh_name(&new.name);
+        // ssh gets one word, Lotse shows the name (GitHub issue 59).
+        new.set_name(&read(h, c, &office).expect("read").name);
         assert_eq!(new.name, "Buero-PC");
+        assert_ne!(new.title, new.name);
+        let title = new.title.clone();
         change_kind(h, c, &office, &new, None).expect("change");
         assert!(!home.rdp("office").exists());
         let now = read(h, c, &Target::Ssh("Buero-PC".into())).expect("ssh");
-        assert_eq!(now.host, "pc17.example.org");
+        assert_eq!(
+            (now.host.as_str(), &now.title),
+            ("pc17.example.org", &title)
+        );
         assert_eq!((now.port.as_str(), now.ssh.jump.as_str()), ("", "bastion"));
-        assert_eq!(home.favorites(), ["web1", "Buero-PC"]);
+        assert_eq!(home.favorites(), ["web1", title.as_str()]);
         let tree = home.text("sessions.toml");
         assert!(tree.contains("hosts = ['web1', \"Buero-PC\"]"), "{tree}");
     }

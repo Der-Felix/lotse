@@ -26,7 +26,7 @@ use crate::tunnels::Tunnel;
 pub(crate) const SSH_DIR: &str = "lotse_config.d";
 pub const INCLUDE: &str = "Include lotse_config.d/*.conf";
 /// Longest value of a field.
-const MAX_FIELD: usize = 255;
+pub(crate) const MAX_FIELD: usize = 255;
 /// Longest alias: it becomes a file name with additions.
 const MAX_ALIAS: usize = 200;
 /// More files than this are not read.
@@ -63,7 +63,11 @@ impl Kind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewSession {
     pub kind: Kind,
+    /// Of an SSH session its alias, which is one word (`set_name`).
     pub name: String,
+    /// SSH only: the name as it was typed, where it is not one word (GitHub
+    /// issue 59); empty where the alias is the name.
+    pub title: String,
     pub host: String,
     /// Empty for the default.
     pub port: String,
@@ -150,6 +154,27 @@ impl NewSession {
                 .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     }
 
+    /// Takes the name that was typed. ssh knows a session by one word: of
+    /// any other name, that word is made, and Lotse shows the name.
+    pub fn set_name(&mut self, typed: &str) {
+        let typed = typed.trim();
+        let plain = self.kind != Kind::Ssh || typed.is_empty() || Self::valid_alias(typed);
+        (self.name, self.title) = if plain {
+            (typed.to_owned(), String::new())
+        } else {
+            (crate::mobaxterm::alias_of(typed), typed.to_owned())
+        };
+    }
+
+    /// The name that Lotse shows.
+    pub fn shown_name(&self) -> &str {
+        if self.title.is_empty() {
+            &self.name
+        } else {
+            &self.title
+        }
+    }
+
     /// The session as a file of sessions.d, for the kinds that are one.
     pub fn to_plain(&self, id: &str) -> Option<Plain> {
         let port = self.port()?;
@@ -228,7 +253,10 @@ impl NewSession {
         let ssh = self.kind == Kind::Ssh;
         let name_ok = plain(&self.name)
             && if ssh {
+                // One line of the file, without spaces around it.
                 Self::valid_alias(&self.name)
+                    && plain(&self.title)
+                    && self.title.trim() == self.title
             } else {
                 !self.name.trim().is_empty() && !names_a_kind(&self.name)
             };
@@ -350,6 +378,8 @@ fn quotes_balance(text: &str) -> bool {
 /// Where a session belongs in the tree.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Placement {
+    /// The name of an SSH session that is not one word, else empty.
+    pub title: String,
     pub folder: String,
     pub favorite: bool,
     pub extras: Extras,
@@ -965,6 +995,7 @@ pub fn ssh_placements(home: &Path) -> BTreeMap<String, Placement> {
         let (folder, favorite) = ssh_file::placement(&text);
         let extras = ssh_file::extras(&text);
         let placement = Placement {
+            title: ssh_file::title(&text),
             folder,
             favorite,
             extras,
@@ -1053,6 +1084,7 @@ mod tests {
         assert_eq!(host.hostname.as_deref(), Some("192.0.2.50"));
         assert_eq!(host.port.as_deref(), Some("2222"));
         let expected = Placement {
+            title: String::new(),
             folder: "Prod/Web".into(),
             favorite: true,
             extras: Extras::default(),

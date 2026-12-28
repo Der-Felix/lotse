@@ -4286,7 +4286,13 @@ impl MainWindow {
                 // The connection only: no shell, which would wait for commands.
                 command.argv.insert(1, "-N".to_owned());
             }
-            if let Some(title) = title {
+            // The name of a session that is not one word, unless another
+            // user was typed.
+            let named = alias
+                .as_deref()
+                .filter(|alias| kind == Kind::Ssh && command.title == **alias)
+                .and_then(|alias| this.sessions.title_of(alias));
+            if let Some(title) = title.or(named) {
                 command.title = title;
             }
             // The tab is there at once; ssh starts once its configuration
@@ -5018,10 +5024,10 @@ impl MainWindow {
 
     /// `user@alias` if the title does not name a user but the configuration does.
     fn configured_user(&self, alias: &str, title: &str) -> Option<String> {
-        if title != alias {
+        if title != alias && self.sessions.title_of(alias).as_deref() != Some(title) {
             return None;
         }
-        Some(format!("{}@{alias}", self.sessions.user_of(alias)?))
+        Some(format!("{}@{title}", self.sessions.user_of(alias)?))
     }
 
     fn selected_session(&self) -> Option<Rc<Session>> {
@@ -13381,7 +13387,12 @@ mod tests {
         assert_eq!(dialog.kinds_offered(), ["SSH", "RDP"]);
         dialog.click_tile(ssh);
         let shown = dialog.shown();
-        assert_eq!((shown.name.as_str(), shown.port.as_str()), ("Till-7", ""));
+        // ssh gets one word, the name stays (GitHub issue 59).
+        assert_eq!(
+            (shown.name.as_str(), shown.title.as_str()),
+            ("Till-7", "Till 7")
+        );
+        assert_eq!(shown.port, "");
         assert_eq!(shown.ssh.jump, "bastion");
         // Back again: as it was.
         dialog.click_tile(rdp);
@@ -13427,10 +13438,10 @@ mod tests {
         let question = dialog.question().expect("question");
         question.emit_by_name::<()>("response", &[&"add"]);
         question.force_close();
-        wait_until("changed", || has("Till-7") && !has("Till 7"));
-        assert!(!profile.exists());
+        wait_until("changed", || ssh_file.exists() && !profile.exists());
         let text = std::fs::read_to_string(&ssh_file).expect("ssh file");
         for line in [
+            "# lotse-name: Till 7\n",
             "# lotse-comment: mine\n",
             "    HostName 192.0.2.77\n",
             "    User me\n",
@@ -13439,6 +13450,21 @@ mod tests {
             assert!(text.contains(line), "{line} not in {text}");
         }
         assert!(!text.contains("3389"));
+        // Its tab has the name, also when it is opened by the alias.
+        for name in ["Till 7", "Till-7"] {
+            wait_until("read", || window.sessions.title_of("Till-7").is_some());
+            window.connect_by_name(name.to_owned());
+            let named = || {
+                let page = window.tabs.selected_page();
+                page.filter(|page| page.title().starts_with("Till 7"))
+            };
+            wait_until("tab", || named().is_some());
+            let open = window.open.borrow();
+            let session = open.iter().find(|s| Some(&s.page) == named().as_ref());
+            let session = session.expect("session");
+            assert_eq!(session.alias.as_deref(), Some("Till-7"));
+            assert_eq!(session.label, "me@Till 7");
+        }
 
         // To RDP again: nothing falls away, so there is no question.
         // The question keeps its dialog.
@@ -13446,7 +13472,10 @@ mod tests {
         wait_until("closed", || {
             window.session_dialog.borrow().upgrade().is_none()
         });
-        let dialog = edit("Till-7");
+        wait_until("read", || {
+            window.sessions.title_of("Till-7").as_deref() == Some("Till 7")
+        });
+        let dialog = edit("Till 7");
         dialog.click_tile(rdp);
         assert_eq!(dialog.shown().gateway, ["bastion"]);
         dialog.press_save();
@@ -13455,7 +13484,7 @@ mod tests {
         assert_eq!(dialog.error_text(), None);
         wait_until("back", || !ssh_file.exists() && profile.exists());
         let text = std::fs::read_to_string(&profile).expect("profile");
-        assert!(text.contains("name = \"Till-7\"\n"), "{text}");
+        assert!(text.contains("name = \"Till 7\"\n"), "{text}");
         assert!(text.contains("port = 3389\n"), "{text}");
         assert!(text.contains("gateway = [\"bastion\"]\n"), "{text}");
         settle(200);
@@ -13692,6 +13721,15 @@ mod tests {
         // Folders: made, renamed, and deleted without deleting a session.
         menu(Some("Lab 2"));
         window.sessions.pick("new-folder");
+        // The keyboard is in the field at once (GitHub issue 61).
+        wait_until("focus", || {
+            let question = window.tree_question.upgrade();
+            question.is_some_and(|q| {
+                let field = q.extra_child().expect("field");
+                gtk::prelude::RootExt::focus(&window.window)
+                    .is_some_and(|at| at == field || at.is_ancestor(&field))
+            })
+        });
         answer(Some("Two"), "yes");
         wait_until("folder", || has("Two 0"));
         menu(None);
@@ -14238,6 +14276,12 @@ mod tests {
         assert_eq!(dialog.error_text(), None);
         dialog.fill(&NewSession {
             name: "a b".into(),
+            ..ssh.clone()
+        });
+        // Spaces in the name are fine (GitHub issue 59), not in the host.
+        assert!(dialog.can_save());
+        dialog.fill(&NewSession {
+            host: "a b".into(),
             ..ssh.clone()
         });
         assert!(!dialog.can_save());

@@ -313,13 +313,15 @@ pub fn apply(
         let mut notes = candidate.notes.clone();
         follow_gateway(&mut session, &mut notes, &written_as);
         let name = session.name.clone();
+        // The report names it as Lotse shows it.
+        let shown = session.shown_name().to_owned();
         let holders = taken.holders(session.kind, &name);
         let mut replacing = None;
         match (holders.as_slice(), choice) {
             ([], _) => {}
             (_, Choice::Skip) => {
                 let text = gettext("A session of this name exists already.");
-                skipped.push((index, (name.clone(), text)));
+                skipped.push((index, (shown, text)));
                 if session.kind == Kind::Ssh {
                     written_as.push((name, None));
                 }
@@ -327,26 +329,38 @@ pub fn apply(
             }
             (_, Choice::Rename) => match free_name(&taken, session.kind, &name) {
                 Some(new) => {
-                    renamed.push((index, (name.clone(), new.clone())));
-                    session.name = new;
+                    // The name shown gets the same number.
+                    if let Some(number) =
+                        new.rsplit('-').next().filter(|_| !session.title.is_empty())
+                    {
+                        session.title = format!("{} ({number})", session.title);
+                    }
+                    let old = std::mem::replace(&mut session.name, new);
+                    for note in &mut notes {
+                        if *note == crate::mobaxterm::alias_note(&old) {
+                            *note = crate::mobaxterm::alias_note(&session.name);
+                        }
+                    }
+                    let new = session.shown_name().to_owned();
+                    renamed.push((index, (shown.clone(), new)));
                 }
                 None => {
                     let text = gettext("No free name was found.");
-                    skipped.push((index, (name, text)));
+                    skipped.push((index, (shown, text)));
                     continue;
                 }
             },
             ([Err(())], Choice::Replace) => {
                 let text =
                     gettext("This session is in ~/.ssh/config, which Lotse does not change.");
-                skipped.push((index, (name, text)));
+                skipped.push((index, (shown, text)));
                 continue;
             }
             ([Ok(target)], Choice::Replace) => replacing = Some(target.clone()),
             (_, Choice::Replace) => {
                 // Deleting one would not free the name.
                 let text = gettext("More than one session has this name.");
-                skipped.push((index, (name, text)));
+                skipped.push((index, (shown, text)));
                 continue;
             }
         }
@@ -359,20 +373,20 @@ pub fn apply(
                 let text = gettext("The value of \"{field}\" cannot be used.");
                 skipped.push((
                     index,
-                    (name, text.replace("{field}", &field_name(Some(field)))),
+                    (shown, text.replace("{field}", &field_name(Some(field)))),
                 ));
                 continue;
             }
             let snapshot = match Snapshot::take(&manage::files_of(home, config_dir, target)) {
                 Ok(snapshot) => snapshot,
                 Err(reason) => {
-                    skipped.push((index, (name, reason)));
+                    skipped.push((index, (shown, reason)));
                     continue;
                 }
             };
             if let Err(reason) = manage::delete(home, config_dir, target) {
                 snapshot.put_back();
-                skipped.push((index, (name, reason)));
+                skipped.push((index, (shown, reason)));
                 continue;
             }
             old = Some(snapshot);
@@ -382,19 +396,19 @@ pub fn apply(
                 report.backup = report.backup.take().or(backup);
                 taken.take(session.kind, &session.name);
                 if old.is_some() {
-                    replaced.push((index, session.name.clone()));
+                    replaced.push((index, shown));
                 }
                 if session.kind == Kind::Ssh {
                     written_as.push((name, Some(session.name.clone())));
                 }
-                let name = &session.name;
+                let name = session.shown_name();
                 notes_of.extend(
                     notes
                         .into_iter()
                         .chain(note)
-                        .map(|n| (index, (name.clone(), n))),
+                        .map(|n| (index, (name.to_owned(), n))),
                 );
-                written.push((index, session.name));
+                written.push((index, name.to_owned()));
             }
             Err(reason) => {
                 let mut reason = reason;
@@ -404,7 +418,7 @@ pub fn apply(
                         reason = text.replace("{reason}", &reason);
                     }
                 }
-                skipped.push((index, (session.name, reason)));
+                skipped.push((index, (shown, reason)));
             }
         }
     }
@@ -1235,6 +1249,49 @@ mod tests {
         assert_eq!(
             profile.read(&Target::Ssh("GiteaPublic".into())).host,
             "git.example.org"
+        );
+    }
+
+    /// A name of several words (GitHub issue 59) comes along, also into a
+    /// file of Lotse, and gets the number of its alias.
+    #[test]
+    fn a_name_of_several_words_comes_along() {
+        let profile = Profile::new("title");
+        let mut session = NewSession {
+            kind: Kind::Ssh,
+            host: "w.example.org".into(),
+            ..NewSession::default()
+        };
+        session.set_name("Web Server");
+        let parsed = Parsed {
+            sessions: vec![Candidate {
+                session,
+                notes: vec![crate::mobaxterm::alias_note("Web-Server")],
+                ..Candidate::default()
+            }],
+            ..Parsed::default()
+        };
+        let report = profile.import(&parsed, Choice::Skip);
+        assert_eq!(report.written, ["Web Server"], "{report:?}");
+        assert!(report.notes[0].1.contains(" Web-Server:"), "{report:?}");
+        let report = profile.import(&parsed, Choice::Rename);
+        let renamed = ("Web Server".to_owned(), "Web Server (2)".to_owned());
+        assert_eq!(report.renamed, [renamed], "{report:?}");
+        assert!(report.notes[0].1.contains(" Web-Server-2:"), "{report:?}");
+        let target = Target::Ssh("Web-Server-2".into());
+        assert_eq!(profile.read(&target).title, "Web Server (2)");
+        let (h, c) = (&profile.0, profile.config());
+        let file = exchange::export(h, &c, &[target], &[]);
+        assert!(
+            file.text.contains("title = \"Web Server (2)\""),
+            "{}",
+            file.text
+        );
+        let back = exchange::parse(&file.text).expect("file");
+        let session = &back.sessions[0].session;
+        assert_eq!(
+            (session.name.as_str(), session.title.as_str()),
+            ("Web-Server-2", "Web Server (2)")
         );
     }
 

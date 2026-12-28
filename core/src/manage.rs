@@ -25,7 +25,7 @@ use crate::tunnels;
 
 mod kind;
 
-pub use kind::{can_become, change_kind, lost_with_kind, ssh_name};
+pub use kind::{can_become, change_kind, lost_with_kind};
 
 const HEADER: &str = "# Folders and favorites of Lotse. Change them here or in the program; comments\n# stay. The format is described in docs/FORMATS.md.\n";
 /// Longest name of a folder.
@@ -563,11 +563,56 @@ fn further_names(home: &Path, alias: &str) -> Vec<String> {
     host.map(|h| h.also).unwrap_or_default()
 }
 
+/// Gives a session whose name is not one word a free alias: that of its
+/// name, or with a number where another session has it already, as names
+/// such as "A & B" and "A B", or two in another script, give the same. A
+/// name that is one word is the alias and stays, and so does the alias of a
+/// name that another session shows too: saving then says that it is taken.
+/// `target` is the session as it is now, if there is one. Blocking.
+pub fn find_alias(
+    home: &Path,
+    config_dir: &Path,
+    target: Option<&Target>,
+    session: &mut NewSession,
+) {
+    let current = match target {
+        Some(Target::Ssh(alias)) => Some(alias.as_str()),
+        _ => None,
+    };
+    if session.kind != Kind::Ssh || session.title.is_empty() || current == Some(&session.name) {
+        return;
+    }
+    let except = match target {
+        Some(Target::Rdp(id)) => Some(id.as_str()),
+        _ => None,
+    };
+    let shown = |(alias, placement): (String, store::Placement)| {
+        current != Some(&alias) && placement.title == session.title
+    };
+    if store::ssh_placements(home).into_iter().any(shown) {
+        return;
+    }
+    let alias = session.name.clone();
+    let numbered = (2..1000).map(|number| format!("{alias}-{number}"));
+    let mut names = std::iter::once(alias.clone()).chain(numbered);
+    // Its own alias with a number stays, too.
+    let free = |name: &String| current == Some(name) || is_free_but(home, config_dir, name, except);
+    if let Some(found) = names.find(free) {
+        session.name = found;
+    }
+}
+
 fn ssh_name_is_free(home: &Path, config_dir: &Path, alias: &str) -> bool {
+    is_free_but(home, config_dir, alias, None)
+}
+
+/// `except`: the RDP profile that is about to go.
+fn is_free_but(home: &Path, config_dir: &Path, alias: &str, except: Option<&str>) -> bool {
     let known = ssh_config::load(&home.join(".ssh"), home);
     let (profiles, _) = profile::load_all(config_dir);
     let profile = profiles
         .iter()
+        .filter(|p| Some(p.id.as_str()) != except)
         .any(|p| same_name(&p.name, alias) || same_name(&p.id, alias));
     !profile
         && !store::plain_has(config_dir, alias)
@@ -887,11 +932,21 @@ pub fn duplicate(home: &Path, config_dir: &Path, target: &Target) -> Result<Stri
         Target::Ssh(alias) => {
             let (_, text) = own_text(home, alias)?;
             let mut session = ssh_file::read(&text, alias)?;
+            let title = session.title.clone();
             for number in 1..1000 {
                 session.name = match number {
                     1 => format!("{alias}-copy"),
                     n => format!("{alias}-copy-{n}"),
                 };
+                if !title.is_empty() {
+                    let name = match number {
+                        1 => gettext("{name} (copy)"),
+                        _ => gettext("{name} (copy {number})"),
+                    };
+                    session.title = name
+                        .replace("{name}", &title)
+                        .replace("{number}", &number.to_string());
+                }
                 if !ssh_name_is_free(home, config_dir, &session.name) {
                     continue;
                 }
@@ -1601,6 +1656,94 @@ mod tests {
     }
 
     const START: &str = "Lab() Prod(Desk(Office PC) Old(legacy Office PC) Web(web1) legacy web1)";
+
+    /// A name that is not one word (GitHub issue 59): ssh gets a word, Lotse
+    /// shows the name; edited, copied and filtered.
+    #[test]
+    fn an_ssh_session_has_a_name_of_several_words() {
+        let home = Home::new("title");
+        let (h, c) = (&home.0, &home.config());
+        let mut session = read(h, c, &Target::Ssh("web1".into())).expect("read");
+        assert_eq!((session.title.as_str(), session.shown_name()), ("", "web1"));
+        session.set_name(" Web Server 1 ");
+        assert_eq!(
+            (session.name.as_str(), session.title.as_str()),
+            ("Web-Server-1", "Web Server 1")
+        );
+        update(h, c, &Target::Ssh("web1".into()), &session).expect("rename");
+        let file = || fs::read_to_string(home.ssh("Web-Server-1")).expect("file");
+        assert!(
+            file().contains("# lotse-name: Web Server 1\n"),
+            "{}",
+            file()
+        );
+        assert!(file().contains("\nHost Web-Server-1\n"), "{}", file());
+        assert!(home.tunnels().contains("\"Web-Server-1\""));
+        assert!(home.favorites().contains(&"Web Server 1".to_owned()));
+        let target = Target::Ssh("Web-Server-1".into());
+        assert_eq!(read(h, c, &target).expect("read").title, "Web Server 1");
+        // Lotse's own comment, not one written by hand.
+        let text = file();
+        assert!(
+            !ssh_file::by_hand(&text, "Web-Server-1")
+                .expect("by hand")
+                .iter()
+                .any(|line| line.contains("lotse-name"))
+        );
+        // Found by both names.
+        let tree = sessions::load(h, c);
+        for name in ["Web Server 1", "Web-Server-1"] {
+            let host = tree.host_named(name).expect("host");
+            assert_eq!(host.key(), "Web-Server-1");
+            let found = tree.filtered(&name.to_lowercase()).ssh_hosts;
+            assert_eq!(found.len(), 1, "{name}");
+        }
+        // Copies are named after the name.
+        for (alias, title) in [
+            ("Web-Server-1-copy", "Web Server 1 (copy)"),
+            ("Web-Server-1-copy-2", "Web Server 1 (copy 2)"),
+        ] {
+            assert_eq!(duplicate(h, c, &target).as_deref(), Ok(alias));
+            let copy = read(h, c, &Target::Ssh(alias.into())).expect("copy");
+            assert_eq!(copy.title, title);
+        }
+        // The same word: only the name shown changes, and no file moves.
+        let mut session = read(h, c, &target).expect("read");
+        session.set_name("Web & Server 1");
+        update(h, c, &target, &session).expect("update");
+        assert!(file().contains("# lotse-name: Web & Server 1\n"));
+        // Another name with the same word gets a number; the same name is
+        // refused; the alias of the session itself is no other one.
+        let other = |typed: &str, target: Option<&Target>| {
+            let mut other = session.clone();
+            other.set_name(typed);
+            find_alias(h, c, target, &mut other);
+            other
+        };
+        assert_eq!(other("Web, Server 1", None).name, "Web-Server-1-2");
+        assert_eq!(other("web & server 1", None).name, "web-server-1");
+        assert_eq!(other("Web, Server 1", Some(&target)).name, "Web-Server-1");
+        assert_eq!(other("Web & Server 1", None).name, "Web-Server-1");
+        assert!(store::save(h, c, &other("Web & Server 1", None), None).is_err());
+        assert_eq!(other("\u{6771}\u{4eac}", None).name, "session");
+        store::save(h, c, &other("\u{6771}\u{4eac}", None), None).expect("first");
+        let second = other("\u{5927}\u{962a}", None);
+        assert_eq!(second.name, "session-2");
+        store::save(h, c, &second, None).expect("second");
+        // One word again: the comment goes.
+        session.set_name("Web-Server-1");
+        update(h, c, &target, &session).expect("update");
+        assert!(!file().contains("lotse-name"), "{}", file());
+        // Nothing that would end the line; nothing without a name.
+        for typed in ["a\nProxyCommand x", ""] {
+            session.set_name(typed);
+            assert_eq!(
+                session.problem(),
+                Some(crate::store::Field::Name),
+                "{typed}"
+            );
+        }
+    }
 
     /// Sessions offered first as jump hosts (GitHub issue 30): marked in the
     /// dialog, renamed and deleted with the session, for both kinds of
