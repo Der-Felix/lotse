@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.10.1</span>
+  <span class="version">1.11.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -58,8 +58,11 @@ described below.</p>
 <li><strong><code>~/.ssh/lotse_config.d/NAME.conf</code></strong>: sessions created with "New session".
   Each is an ordinary ssh configuration file with one <code>Host</code> block. Folder and
   favorite are comments in it (<code># lotse-folder: Office/Floor 1</code>,
-  <code># lotse-favorite: yes</code>). The name is the ssh alias, so it is one word of
-  letters, digits, dots, dashes and underscores. A new session never
+  <code># lotse-favorite: yes</code>). The name is the ssh alias. Where it is not one
+  word of letters, digits, dots, dashes and underscores, the alias is made of
+  it and the name is a comment too: "Web Server 1" is <code>ssh Web-Server-1</code> in a
+  terminal (<code># lotse-name: Web Server 1</code>). The tooltip in the tree says the
+  alias; quick connect, jump hosts and tunnels list it. A new session never
   overwrites an existing file. The dialog also sets key file, jump host, X11
   and agent forwarding, a command at login, keepalive and port forwardings;
   they are stored as the ssh options of the same meaning (<a href="configuration.html">the configuration files</a>).</li>
@@ -88,9 +91,24 @@ kinds that need them:</p>
   server are not offered.</li>
 <li><strong>Bookmark</strong>: name, folder in the tree, a symbol and favorite.</li>
 </ul>
-<p>"OK" saves, "Cancel" closes. Editing a session opens the same dialog; the kind
-cannot be changed there. Where these values are stored is described in
+<p>"OK" saves, "Cancel" closes. Editing a session opens the same dialog. Where
+these values are stored is described in
 <a href="configuration.html">the configuration files</a>.</p>
+<h3 id="changing-between-ssh-and-rdp">Changing between SSH and RDP</h3>
+<p>The tiles <strong>SSH</strong> and <strong>RDP</strong> of the dialog change a session of Lotse into
+the other kind. Name, host, user, folder, favorite, symbol and comment stay,
+and so do its places in <code>sessions.toml</code>. The jump hosts become the SSH
+gateway and the other way round. The port becomes the usual one of the new
+kind, unless you type another. ssh knows "Office PC" as <code>Office-PC</code> then.</p>
+<p>What the other kind does not have is removed: saved tunnels, port
+forwardings, the key file and the command of an SSH session, the domain and
+the clipboard setting of an RDP session, and lines that you wrote into the
+file by hand. A question lists what the session has of these, and which
+sessions go through it as a jump host, before anything is written; without
+any there is no question. The new file is written before the old one is
+removed.</p>
+<p>Hosts of <code>~/.ssh/config</code> stay SSH, and the other kinds cannot be changed: a
+new session is as quick there.</p>
 <h3 id="the-one-change-to-sshconfig">The one change to ~/.ssh/config</h3>
 <p>For ssh to read the files in <code>~/.ssh/lotse_config.d/</code>, <code>~/.ssh/config</code> needs
 one line at its top:</p>
@@ -399,7 +417,7 @@ passwords. These keys are read:</p>
 <tr>
 <td><code>sign-out</code></td>
 <td>boolean</td>
-<td>"Disconnect" signs out on the server first; default <code>false</code>. See below.</td>
+<td>Whether "Disconnect" signs out on the server first; without it as the settings say. See below.</td>
 </tr>
 </tbody>
 </table>
@@ -476,8 +494,11 @@ path. Shortcut inhibition was not tested under Wayland.</p>
 <h3 id="signing-out-when-disconnecting">Signing out when disconnecting</h3>
 <p>RDP has no way for the client to sign out of a session: a disconnected
 session goes on running on the server. "Sign out when disconnecting" in the
-"Advanced" tab of an RDP session (<code>sign-out = true</code> in its file) changes what
-"Disconnect" does. Lotse then</p>
+settings (Ctrl+Comma), page "General", changes what "Disconnect" does in
+every RDP tab (<code>rdp-sign-out = true</code> in <code>settings.toml</code>; off at first). A
+session can say otherwise: the same list in the "Advanced" tab of its dialog
+has "As in the settings", "On" and "Off" (<code>sign-out</code> in its file). Lotse
+then</p>
 <ol>
 <li>presses Windows+R in the session, which opens "Run",</li>
 <li>types <code>logoff</code> there, as Unicode characters, so that the keyboard layout

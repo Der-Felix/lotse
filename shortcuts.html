@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.10.1</span>
+  <span class="version">1.11.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -109,6 +109,10 @@ are only here.</p>
 <td>Split the view one above the other</td>
 </tr>
 <tr>
+<td>Ctrl+Shift+Left, Right, Up, Down</td>
+<td>In a split tab: the pane at that side</td>
+</tr>
+<tr>
 <td>Ctrl+Alt+Shift+E</td>
 <td>Open the session of the tab once more, side by side</td>
 </tr>
@@ -125,8 +129,8 @@ settings (Ctrl+Comma), page "Keyboard Shortcuts": click its row and press
 the new keys; "No Keys" leaves it without, Escape keeps the keys it has.
 The keys need Ctrl, Alt or Super, so that typing still reaches the tab, and
 keys that another shortcut has are refused with its name. The button at the
-end of a changed row gives it its default keys again. "Keyboard Shortcuts"
-in "Help" leads there as well ("Change in the Settings…").</p>
+end of a changed row gives it its default keys again. "Keyboard Shortcuts…"
+in "Help" leads there as well.</p>
 <p>Keys without Shift are taken before the program in a tab sees them: with
 Ctrl+T for a new tab, Ctrl+T no longer reaches bash or a Windows server.</p>
 <p>The keys are kept in <code>~/.config/lotse/settings.toml</code>, in a table
@@ -140,14 +144,14 @@ split-horizontal = "&lt;Ctrl&gt;parenleft"
 split-vertical = "&lt;Ctrl&gt;parenright"
 </code></pre>
 <p>The names are <code>new-tab</code>, <code>close-tab</code>, <code>copy</code>, <code>paste</code>, <code>find</code>, <code>next-tab</code>,
-<code>previous-tab</code>, <code>quick-connect</code>, <code>other-pane</code>, <code>focus-tabs</code>,
+<code>previous-tab</code>, <code>quick-connect</code>, <code>other-pane</code>, <code>pane-left</code>, <code>pane-right</code>,
+<code>pane-up</code>, <code>pane-down</code>, <code>focus-tabs</code>,
 <code>toggle-sidebar</code>, <code>reload-sessions</code>, <code>split-horizontal</code>, <code>split-vertical</code>,
 <code>split-same-horizontal</code>, <code>split-same-vertical</code> and <code>preferences</code>. A name
 or keys that cannot be used are reported below the session tree, and that
 shortcut keeps its keys; keys that two shortcuts have by hand are marked in
-the settings. "Keyboard Shortcuts" in "Help" shows the keys in use and the
-name of each shortcut. Its button "Change in settings.toml…" (and "Open
-settings.toml…" in the settings) opens the file; where it has no table
+the settings, which show the name of each shortcut below what it does.
+"Open settings.toml…" there opens the file; where it has no table
 <code>[shortcuts]</code> yet, one is added at its end with every shortcut as a
 comment, by its name and with its keys:</p>
 <pre><code>[shortcuts]

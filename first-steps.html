@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.10.1</span>
+  <span class="version">1.11.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -77,7 +77,7 @@ with the package (<code>/usr/share/doc/lotse/html</code>), else from the website
 sidebar (also Ctrl+Shift+B); a tab chosen while it is collapsed opens it.
 "Sftp" is there only while the selected tab is a connected SSH session (see
 "The SFTP browser"). "Tools" lists the tools of Lotse, each a row with its
-symbol: ping and port check of the selected session, opening all sessions of
+symbol: ping of the selected session, the check of ports, opening all sessions of
 the selected folder, the symbol of a folder, tunnels, a new SSH key, find
 and record in the terminal, MultiExec, import and export.</p>
 <p>The session view has the quick-connect field on top (see <a href="#quick-connect">Quick connect</a>),
@@ -114,7 +114,8 @@ line below the tree, with a tooltip.</p>
 rows up to it. The menu of a row in a selection of several sessions acts on
 all of them: "Open N Sessions", "Move to Folder…", "Delete…" (not for
 hosts of <code>~/.ssh/config</code>, which are deleted one by one) and "Change Jump
-Hosts…". Enter opens every
+Hosts…". With folders in the selection it acts on them and on the sessions in
+them; "Move to Folder…" moves the selected sessions only. Enter opens every
 selected session, and the key Delete asks to delete what is selected,
 several folders as well, or folders and sessions together, with one
 question. Ctrl+A selects every session and folder, and the arrow keys pass
@@ -189,16 +190,15 @@ such as <code>rdp:office</code> or <code>telnet:switch</code> (the same names as
 unknown name is reported on standard error, and the exit status is 1.</p>
 <h3 id="tools">Tools</h3>
 <p>The "Tools" menu of the toolbar works on what is selected in the session tree.
-The same helpers are at the end of the menu of a row: "Ping" and "Check Port"
+The same helpers are at the end of the menu of a row: "Ping" and "Check Ports…"
 for a session (greyed out for a serial line), "Open All Sessions" for a folder.</p>
 <ul>
 <li><strong>Ping the Selected Session</strong>: four pings to the host of the session, with
   the number of answers and the average time. For SSH sessions the host is
   what <code>ssh -G</code> says, so aliases and <code>HostName</code> apply; <code>ProxyJump</code> does not
   (the ping goes straight to the host).</li>
-<li><strong>Check the Port of the Selected Session</strong>: opens a TCP connection to the
-  port of the session and closes it again at once; nothing is sent. Open,
-  closed (refused) or no answer within 5 seconds.</li>
+<li><strong>Check Ports…</strong>: whether ports of a computer answer; see
+  <a href="#checking-ports">checking ports</a>.</li>
 <li><strong>Open All Sessions of the Selected Folder</strong>: every session of the folder
   and of its folders, each once, in the order of the tree. From 11 sessions
   on, Lotse asks first.</li>
@@ -210,6 +210,29 @@ for a session (greyed out for a serial line), "Open All Sessions" for a folder.<
   but opens without one is deleted again. The dialog then shows the public
   key to copy.</li>
 </ul>
+<h3 id="checking-ports">Checking ports</h3>
+<p>"Check Ports…", in "Tools" and in the menu of a session, shows which ports
+of a computer answer. For a session it checks the port of the session at
+once; without one, the fields are empty, for a computer that has no session
+yet.</p>
+<ul>
+<li><strong>Host</strong>: a name or an address. For an SSH session it is what <code>ssh -G</code>
+  says, so aliases and <code>HostName</code> apply.</li>
+<li><strong>Ports</strong>: single ports and ranges, such as <code>22, 80, 8000-8100</code>. "Usual
+  Ports" fills in about fifty ports of common services: SSH, telnet, HTTP
+  and HTTPS, RDP, VNC, SMB, mail, databases and others.</li>
+</ul>
+<p>Each port gets a TCP connection that is closed again at once; nothing is
+sent. A port is open, closed (the host refused) or gives no answer, which
+often means a firewall. Up to 16 ports are all listed, of more only the open
+ones, each with the service that usually runs there: the number alone
+proves nothing. A port has 5 seconds to answer, or 3 when there are more
+than 16; 64 are tried at a time. "Stop" ends the check, and so does closing
+the window.</p>
+<p>The connections go straight from this computer, not through jump hosts or
+an SSH gateway. UDP is not checked. A check of many ports can set off an
+alarm of a firewall or a monitoring system: check only computers that you
+may.</p>
 <h3 id="tabs">Tabs</h3>
 <p>Each tab has the symbol of its kind, a title and a close button. The "+" after
 the last tab opens a local terminal (the program in <code>$SHELL</code>).</p>
@@ -287,7 +310,8 @@ many terminals the text goes.</p>
 <p><img alt="An SSH tab split into three panes: the terminal, an SFTP tab and a local terminal" src="images/6-split.png"></p>
 <p>"Split" splits the selected tab: a second tab goes into a pane beside it.
 Pressed again, it adds one more pane, up to four; with four, it goes back to
-a single view. "View" chooses how: "Side by side", "One above the other", or
+a single view. The arrow beside "Split", and "View", choose how: "Side by
+side", "One above the other", or
 "Single view", which ends the split of the selected tab; the button then
 turns on the way chosen last. Two panes stand side by side or one above the
 other; three are one large pane with two beside it the other way; four are
@@ -304,8 +328,8 @@ two rows of two. The dividers can be dragged.</p>
   close button of the tab in the strip closes all its panes.</li>
 <li>The tab after the selected one goes into the new pane, if it is not split
   itself or an RDP tab; else a new local terminal.</li>
-<li>"Same session side by side" and "Same session one above the other" in
-  "View" (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
+<li>"Same session side by side" and "Same session one above the other" in the
+  same menus (Ctrl+Alt+Shift+E and Ctrl+Alt+Shift+D) open the session of the tab
   that has the keyboard once more, in a new pane of the same tab. This works
   for SSH, telnet and local terminals. An SSH session goes over the shared
   connection where there is one, so without a new login; on Windows it logs
@@ -314,7 +338,9 @@ two rows of two. The dividers can be dragged.</p>
   the split.</li>
 <li>The status bar, copy, paste, SFTP, Tunnel and "close tab" (Ctrl+Shift+W) follow
   the pane that the keyboard was in last. Ctrl+Shift+O moves the keyboard to
-  the next pane, round.</li>
+  the next pane, round; Ctrl+Shift with an arrow key moves it to the pane at
+  that side. Where there is none, the key goes to the program in the
+  terminal.</li>
 <li>The split is not stored; a new window starts with a single view.</li>
 </ul>
 <h3 id="settings">Settings</h3>
@@ -328,9 +354,10 @@ and never overwritten.</p>
 <ul>
 <li><strong>General</strong>: the window buttons ("As the system", or "Always minimize,
   maximize, close" for desktops such as GNOME that show "close" alone),
-  "Close tabs when their session ends", and "What's new after an update"
+  "Close tabs when their session ends", "What's new after an update"
   (<code>whats-new = false</code> switches off the note; Help, "What's New" still has
-  it).</li>
+  it), and "Sign out when disconnecting" for RDP tabs (see <a href="session-types.html#signing-out-when-disconnecting">signing
+  out</a>).</li>
 <li><strong>Appearance</strong>: the looks at the top set the color scheme of the window,
   the accent color and the colors of the terminals in one click: Lotse
   dark (the default), Lotse light, As the system, Solarized dark and light,

@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="24" height="24"> Lotse</a>
-  <span class="version">1.10.1</span>
+  <span class="version">1.11.0</span>
   <a class="source" href="https://github.com/Der-Felix/lotse">Source on GitHub</a>
 </header>
 <div class="frame">
@@ -257,6 +257,11 @@ close-ended-tabs = false   # false (default): SSH, telnet, serial and
                            # (ssh: any exit but 255; telnet, serial:
                            # 0; RDP: ended without an error). Written
                            # once it was turned on
+rdp-sign-out = false       # false (default): "Disconnect" of an RDP
+                           # tab only disconnects; true: it signs out
+                           # on the server first. A session can say yes
+                           # or no for itself. Written once it was
+                           # turned on
 accent-color = "lotse"     # "lotse" (default): Lotse's own accent;
                            # "system": that of the desktop; or "blue",
                            # "teal", "green", "yellow", "orange", "red",
@@ -362,7 +367,9 @@ favorite = true               # default false
 keyboard-layout = 0x0407      # Windows layout; default: the local one
 clipboard = "both"            # "both" (default), "from-server" or "off"
 decode = "auto"               # "auto" (default), "gpu" or "cpu"
-sign-out = true               # "Disconnect" signs out first; default false (since 1.8)
+sign-out = true               # "Disconnect" signs out first; false: never; without
+                              # it as rdp-sign-out of settings.toml (since 1.11,
+                              # before false)
 icon = "windows"              # symbol in the tree, see "Symbols" below
 gateway = ["bastion"]         # optional SSH gateway, see below
 comment = "Room 4"            # optional note, one line (since 1.1)
@@ -622,7 +629,11 @@ Host web1
 <p>Since 1.1 further comment lines above the <code>Host</code> line hold what ssh does not
 know; each is optional, and the values are those of the keys of sessions.d
 above:</p>
-<pre><code># lotse-icon: linux
+<pre><code># lotse-name: Web Server 1          since 1.11: the name that Lotse shows,
+                                    where it is not one word; the alias
+                                    of the `Host` line and the name of
+                                    the file are made of it
+# lotse-icon: linux
 # lotse-follow-folder: yes          the file browser follows the terminal
                                     (also set by its check box)
 # lotse-server-load: yes            "yes" or "no": the load of the server
@@ -741,8 +752,9 @@ Only what is known for sure is read:</p>
 other sections of <code>MobaXterm.ini</code> are skipped unread. A line that cannot be
 read, a cut-off line and a session of another type are left out and named
 with their number in the preview and the report; the rest is imported. An
-SSH name that is not one word (spaces, umlauts) is changed into one
-(<code>RDS Host</code> becomes <code>RDS-Host</code>, <code>ü</code> becomes <code>ue</code>), which the preview says.</p>
+SSH name that is not one word (spaces, umlauts) is kept as the name shown;
+its alias is made of it (<code>RDS Host</code> gives <code>RDS-Host</code>, <code>ü</code> gives <code>ue</code>), which
+the preview says.</p>
 <h2 id="export-to-mobaxterm">Export to MobaXterm</h2>
 <p>The export dialog offers the format "MobaXterm (.mxtsessions)". SSH and RDP
 sessions are written; each line is made from a fixed line of MobaXterm, in
@@ -790,7 +802,9 @@ icon = "star"                     # optional, see "Symbols"
 [[session]]
 type = "ssh"                      # ssh, rdp, vnc, telnet, serial, sftp,
                                   # ftp or ftps
-name = "db1"
+name = "Main-DB"                  # of an SSH session its alias
+title = "Main DB"                 # SSH only, since 1.11: the name shown,
+                                  # where it is not one word
 folder = "Prod/Data"
 favorite = true
 host = "db1.example.org"
