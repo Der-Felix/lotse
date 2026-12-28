@@ -6,6 +6,7 @@ core/src/exchange.rs
 core/src/gateway.rs
 core/src/import.rs
 core/src/manage.rs
+core/src/manage/kind.rs
 core/src/mobaxterm.rs
 core/src/page.rs
 core/src/plain.rs
@@ -46,6 +47,7 @@ src/platform/windows/line.rs
 src/platform/windows/output.rs
 src/platform/windows/ssh.rs
 src/platform/windows/terminal.rs
+src/ports.rs
 src/preferences.rs
 src/rail.rs
 src/rdp/dialogs.rs

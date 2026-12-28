@@ -288,6 +288,27 @@ pub fn read(text: &str, alias: &str) -> Result<NewSession, String> {
     Ok(session)
 }
 
+/// The lines of the block and the comments above it that `read` does not
+/// know: what the user wrote into the file.
+pub fn by_hand(text: &str, alias: &str) -> Result<Vec<String>, String> {
+    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let (host, end) = block(&lines, alias)?;
+    let known: Vec<&str> = wanted(&NewSession::default())
+        .iter()
+        .map(|(key, ..)| *key)
+        // Goes with a command.
+        .chain(["requesttty"])
+        .collect();
+    let own = |(index, line): &(usize, &String)| match keyword(line) {
+        Some((key, rest)) => {
+            *index > host && !known.contains(&key.as_str()) && forward(&key, rest).is_none()
+        }
+        None => !line.trim().is_empty() && !is_mark(line) && line.trim() != HEADER,
+    };
+    let own = lines[..end].iter().enumerate().filter(own);
+    Ok(own.map(|(_, line)| line.trim().to_owned()).collect())
+}
+
 /// In quotes where ssh would otherwise read more or less than the value.
 fn quoted(value: &str) -> String {
     if value.contains(char::is_whitespace) || value.contains('#') || value.starts_with('=') {

@@ -4002,9 +4002,13 @@ impl MainWindow {
         let edit = move |target, session: NewSession, on_name: bool| {
             let Some(this) = weak.upgrade() else { return };
             let weak = Rc::downgrade(&this);
-            let dialog = NewSessionDialog::edit(target, &session, move |_| {
-                if let Some(this) = weak.upgrade() {
-                    this.tree_changed();
+            let dialog = NewSessionDialog::edit(target, &session, move |saved| {
+                let Some(this) = weak.upgrade() else { return };
+                this.tree_changed();
+                // An RDP session that became the first SSH session of Lotse.
+                if let Some(backup) = saved.backup {
+                    let text = gettext("~/.ssh/config was extended. Backup: {file}");
+                    this.show_message(&text.replace("{file}", &backup.display().to_string()));
                 }
             });
             if on_name {
@@ -13330,6 +13334,122 @@ mod tests {
         settle(200);
     }
 
+    /// An RDP session becomes an SSH session and the other way round (GitHub
+    /// issue 56): what falls away is said before, the way to it goes along.
+    #[test]
+    #[ignore = "needs a display"]
+    fn a_session_changes_between_rdp_and_ssh() {
+        let home = glib::home_dir();
+        assert!(
+            home.to_string_lossy().contains("lotse-ui"),
+            "not a test home"
+        );
+        let ssh_config = std::fs::read(home.join(".ssh/config")).expect("config");
+        let config = glib::user_config_dir().join("lotse");
+        let profile = config.join("rdp.d/till-7.toml");
+        let ssh_file = home.join(".ssh/lotse_config.d/Till-7.conf");
+        std::fs::create_dir_all(config.join("rdp.d")).expect("dir");
+        std::fs::write(
+            &profile,
+            "name = 'Till 7'\nhost = '192.0.2.77'\nuser = 'me'\ndomain = 'CORP'\ncomment = 'mine'\ngateway = ['bastion']\n",
+        )
+        .expect("profile");
+        let window = rdp_window();
+        let has = |name: &str| window.sessions.texts().iter().any(|row| row == name);
+        let edit = |row: &str| {
+            wait_until("row", || has(row));
+            window.sessions.menu_of(Some(row));
+            window.sessions.pick("edit");
+            wait_until("dialog", || {
+                let dialog = window.session_dialog.borrow().upgrade();
+                dialog.is_some_and(|dialog| dialog.title() == "Edit Session")
+            });
+            window.session_dialog.borrow().upgrade().expect("dialog")
+        };
+        let (ssh, rdp) = (0, 3);
+
+        let dialog = edit("Till 7");
+        assert_eq!(dialog.kinds_offered(), ["SSH", "RDP"]);
+        dialog.click_tile(ssh);
+        let shown = dialog.shown();
+        assert_eq!((shown.name.as_str(), shown.port.as_str()), ("Till-7", ""));
+        assert_eq!(shown.ssh.jump, "bastion");
+        // Back again: as it was.
+        dialog.click_tile(rdp);
+        let shown = dialog.shown();
+        assert_eq!(
+            (shown.name.as_str(), shown.port.as_str()),
+            ("Till 7", "3389")
+        );
+        assert_eq!(shown.gateway, ["bastion"]);
+        dialog.click_tile(ssh);
+        dialog.press_save();
+        wait_until("question", || dialog.question().is_some());
+        let question = dialog.question().expect("question");
+        assert_eq!(question.heading().as_deref(), Some("Change to SSH?"));
+        assert_eq!(question.default_response().as_deref(), Some("cancel"));
+        assert!(question.body().contains("\u{2022} Domain: CORP\n"));
+        assert!(!question.body().contains("gateway"));
+        // Declined: nothing happens, and the input stays.
+        question.emit_by_name::<()>("response", &[&"cancel"]);
+        question.force_close();
+        settle(200);
+        assert!(profile.exists() && !ssh_file.exists());
+        assert_eq!(dialog.kinds_offered(), ["SSH", "RDP"]);
+        dialog.press_save();
+        wait_until("question", || dialog.question().is_some());
+        let question = dialog.question().expect("question");
+        question.emit_by_name::<()>("response", &[&"change"]);
+        question.force_close();
+        // The first SSH session of Lotse: the Include line is asked for, and
+        // until then nothing is written.
+        wait_until("include", || {
+            let question = dialog.question();
+            question.is_some_and(|q| q.heading().is_some_and(|h| h.contains("SSH Conf")))
+        });
+        assert!(profile.exists() && !ssh_file.exists());
+        let question = dialog.question().expect("question");
+        question.emit_by_name::<()>("response", &[&"add"]);
+        question.force_close();
+        wait_until("changed", || has("Till-7") && !has("Till 7"));
+        assert!(!profile.exists());
+        let text = std::fs::read_to_string(&ssh_file).expect("ssh file");
+        for line in [
+            "# lotse-comment: mine\n",
+            "    HostName 192.0.2.77\n",
+            "    User me\n",
+            "    ProxyJump bastion\n",
+        ] {
+            assert!(text.contains(line), "{line} not in {text}");
+        }
+        assert!(!text.contains("3389"));
+
+        // To RDP again: nothing falls away, so there is no question.
+        // The question keeps its dialog.
+        drop((question, dialog));
+        wait_until("closed", || {
+            window.session_dialog.borrow().upgrade().is_none()
+        });
+        let dialog = edit("Till-7");
+        dialog.click_tile(rdp);
+        assert_eq!(dialog.shown().gateway, ["bastion"]);
+        dialog.press_save();
+        settle(500);
+        assert_eq!(dialog.question().map(|q| q.body()), None);
+        assert_eq!(dialog.error_text(), None);
+        wait_until("back", || !ssh_file.exists() && profile.exists());
+        let text = std::fs::read_to_string(&profile).expect("profile");
+        assert!(text.contains("name = \"Till-7\"\n"), "{text}");
+        assert!(text.contains("port = 3389\n"), "{text}");
+        assert!(text.contains("gateway = [\"bastion\"]\n"), "{text}");
+        settle(200);
+
+        std::fs::remove_file(&profile).expect("clean");
+        std::fs::write(home.join(".ssh/config"), ssh_config).expect("config");
+        window.window.close();
+        settle(200);
+    }
+
     /// The menu of the session tree: sessions are edited, copied, moved and
     /// deleted, folders are made, renamed and deleted. HOME is a throwaway copy.
     #[test]
@@ -13464,7 +13584,8 @@ mod tests {
             dialog.is_some_and(|dialog| dialog.title() == "Edit Session")
         });
         let dialog = window.session_dialog.borrow().upgrade().expect("dialog");
-        assert!(!dialog.kind_can_change());
+        // To RDP and back, no other.
+        assert_eq!(dialog.kinds_offered(), ["SSH", "RDP"]);
         // From the menu it starts on its first tab with something set, not
         // the name's; the keyboard is in no field of a tab that is not
         // shown, where it would keep Escape (GitHub issue 39).

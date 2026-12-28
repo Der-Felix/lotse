@@ -344,6 +344,8 @@ pub struct NewSessionDialog {
     comment: gtk::Entry,
     /// The session that is changed, if it is not a new one.
     editing: Option<Target>,
+    /// That session as it was opened: its kind can change (GitHub issue 56).
+    original: RefCell<Option<NewSession>>,
     /// A host of ~/.ssh/config, as it was read (decision 291).
     config_host: RefCell<Option<Found>>,
     /// Not shown, kept for an export to MobaXterm (decision 293).
@@ -393,9 +395,8 @@ impl NewSessionDialog {
     ) -> Rc<Self> {
         let this = Self::build(Some(target), on_saved);
         this.show(session);
-        for tile in &this.tiles {
-            tile.set_sensitive(false);
-        }
+        this.original.replace(Some(session.clone()));
+        this.allow_kinds(true);
         this.secure.set_sensitive(false);
         // On the name where its tab is in front: a field of a tab that is
         // not shown would keep the keys, Escape among them (GitHub issue 39).
@@ -428,6 +429,7 @@ impl NewSessionDialog {
         this.dialog
             .set_title(&gettext("Edit Host of the SSH Configuration"));
         this.config_host.replace(Some(found));
+        this.allow_kinds(true);
         this.show_config_note(None);
         this.apply_read_only();
         // The name of such a host stays; the dialog starts as it would.
@@ -682,6 +684,7 @@ impl NewSessionDialog {
             record_choose: chooser(crate::icons::FOLDER_OPEN, &gettext("Choose a folder")),
             comment: entry(optional()),
             editing,
+            original: RefCell::default(),
             config_host: RefCell::default(),
             mobaxterm_icon: Cell::default(),
             config_note: gtk::Label::builder()
@@ -1190,8 +1193,12 @@ impl NewSessionDialog {
         }
         for tile in &this.tiles {
             let check = check.clone();
+            let weak = Rc::downgrade(this);
             tile.connect_toggled(move |tile| {
                 if tile.is_active() {
+                    if let Some(this) = weak.upgrade() {
+                        this.kind_changed();
+                    }
                     check();
                 }
             });
@@ -1278,6 +1285,57 @@ impl NewSessionDialog {
             Kind::Ftps if !self.secure.is_active() => Kind::Ftp,
             kind => kind,
         }
+    }
+
+    /// The tiles that can be chosen: all for a new session, SSH and RDP for
+    /// one of Lotse of these kinds, else none.
+    fn allow_kinds(&self, on: bool) {
+        for (tile, kind) in self.tiles.iter().zip(TILES) {
+            let possible = match &self.editing {
+                None => true,
+                Some(target) => {
+                    self.config_host.borrow().is_none() && manage::can_become(target, kind)
+                }
+            };
+            tile.set_sensitive(on && possible);
+        }
+    }
+
+    /// A session that exists gets the other kind: the port is the one of
+    /// that kind, the way to it goes along, and the name becomes one that
+    /// ssh takes. Back again, all is as it was.
+    fn kind_changed(&self) {
+        let original = self.original.borrow();
+        let Some(before) = original.as_ref().filter(|_| !self.filling.get()) else {
+            return;
+        };
+        let kind = self.kind();
+        let port = self.port.text();
+        if kind != before.kind && port.trim() == before.port {
+            self.port.set_text("");
+        } else if kind == before.kind && port.trim().is_empty() {
+            self.port.set_text(&before.port);
+        }
+        let name = self.name.text().trim().to_owned();
+        if kind == Kind::Ssh && !name.is_empty() {
+            self.name.set_text(&manage::ssh_name(&name));
+        } else if kind == before.kind && name == manage::ssh_name(&before.name) {
+            self.name.set_text(&before.name);
+        }
+        let (from, to) = match kind {
+            Kind::Ssh => (&self.gateway, &self.jumps),
+            _ => (&self.jumps, &self.gateway),
+        };
+        if let Ok(stations) = from.stations() {
+            to.set(&stations);
+        }
+    }
+
+    /// The session that gets another kind with this input, if it does.
+    fn changes_kind(&self, input: &NewSession) -> Option<Target> {
+        let original = self.original.borrow();
+        let changed = original.as_ref().is_some_and(|o| o.kind != input.kind);
+        self.editing.clone().filter(|_| changed)
     }
 
     fn set_kind(&self, kind: Kind) {
@@ -1956,9 +2014,7 @@ impl NewSessionDialog {
         self.key_choose.set_sensitive(!busy);
         self.specify_user.set_sensitive(!busy);
         let new = self.editing.is_none();
-        for tile in &self.tiles {
-            tile.set_sensitive(!busy && new);
-        }
+        self.allow_kinds(!busy);
         self.secure.set_sensitive(!busy && new);
         for row in [&self.clipboard, &self.decode, &self.colors, &self.icon] {
             row.set_sensitive(!busy);
@@ -2002,7 +2058,71 @@ impl NewSessionDialog {
             return;
         }
         self.set_busy(true);
-        self.save(input, None);
+        match self.changes_kind(&input) {
+            Some(target) => self.ask_kind(target, input),
+            None => self.save(input, None),
+        }
+    }
+
+    /// Says what the session loses with its kind. Nothing to lose: no
+    /// question.
+    fn ask_kind(self: &Rc<Self>, target: Target, input: NewSession) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let (home, config) = (paths().home(), paths().config());
+            let after = input.clone();
+            let lost = gio::spawn_blocking(move || {
+                manage::lost_with_kind(&home, &config, &target, &after)
+            });
+            let lost = match lost.await {
+                Ok(Ok(lost)) => lost,
+                Ok(Err(reason)) => return this.fail(&reason),
+                Err(_) => return this.fail(&gettext("The session could not be read.")),
+            };
+            if lost.is_empty() {
+                return this.save(input, None);
+            }
+            let kind = if input.kind == Kind::Rdp {
+                "RDP"
+            } else {
+                "SSH"
+            };
+            let list: Vec<String> = lost
+                .iter()
+                .map(|line| format!("\u{2022} {}", printable(line)))
+                .collect();
+            let body = [
+                gettext(
+                    "Name, host, user, folder, symbol and comment stay. A session of the other kind does not have the following; it is removed for good:",
+                ),
+                list.join("\n"),
+                gettext("Open tabs stay open, and a stored password stays in the password store."),
+            ];
+            let dialog = adw::AlertDialog::builder()
+                .heading(gettext("Change to {kind}?").replace("{kind}", kind))
+                .body(body.join("\n\n"))
+                .body_use_markup(false)
+                .build();
+            dialog.add_response("cancel", &gettext("_Cancel"));
+            dialog.add_response("change", &gettext("C_hange"));
+            dialog.set_response_appearance("change", adw::ResponseAppearance::Destructive);
+            dialog.set_default_response(Some("cancel"));
+            dialog.set_close_response("cancel");
+            let question = Cell::new(Some(input));
+            let weak = Rc::downgrade(&this);
+            dialog.connect_response(None, move |_, response| {
+                let (Some(this), Some(input)) = (weak.upgrade(), question.take()) else {
+                    return;
+                };
+                this.confirm.set(None);
+                match response {
+                    "change" => this.save(input, None),
+                    _ => this.set_busy(false),
+                }
+            });
+            this.confirm.set(Some(&dialog));
+            dialog.present(Some(&this.dialog));
+        });
     }
 
     fn save(self: &Rc<Self>, input: NewSession, confirmed: Option<Include>) {
@@ -2012,8 +2132,12 @@ impl NewSessionDialog {
             let config_dir = paths().config();
             let session = input.clone();
             let editing = this.editing.clone();
+            let other_kind = this.changes_kind(&input).is_some();
             let saved = gio::spawn_blocking(move || match editing {
                 None => store::save(&home, &config_dir, &session, confirmed.as_ref()),
+                Some(target) if other_kind => {
+                    manage::change_kind(&home, &config_dir, &target, &session, confirmed.as_ref())
+                }
                 Some(target) => manage::update(&home, &config_dir, &target, &session).map(|()| {
                     Outcome::Saved(Saved {
                         file: std::path::PathBuf::new(),
@@ -2025,7 +2149,10 @@ impl NewSessionDialog {
             match saved.unwrap_or_else(|_| Err(gettext("The session could not be saved."))) {
                 Ok(Outcome::Saved(saved)) => {
                     this.set_busy(false);
-                    this.keep_converted(&input.name);
+                    // Only an SSH session has tunnels.
+                    if input.kind == Kind::Ssh {
+                        this.keep_converted(&input.name);
+                    }
                     let done = this.on_saved.take();
                     this.dialog.close();
                     if let Some(done) = done {
@@ -2501,6 +2628,13 @@ impl NewSessionDialog {
         let root = self.dialog.root().and_then(|root| root.focus());
         root.or_else(|| self.dialog.focus())
             .is_some_and(|focus| !focus.is_mapped())
+    }
+
+    /// The texts of the tiles that can be chosen.
+    pub fn kinds_offered(&self) -> Vec<String> {
+        let tiles = self.tiles.iter().zip(tile_texts());
+        let offered = tiles.filter(|(tile, _)| tile.is_sensitive());
+        offered.map(|(_, (text, _))| text).collect()
     }
 
     pub fn kind_can_change(&self) -> bool {

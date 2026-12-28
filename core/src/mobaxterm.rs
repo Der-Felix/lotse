@@ -312,7 +312,7 @@ fn jumps(hosts: &str, ports: &str, users: &str) -> Result<String, String> {
 
 /// A name that ssh takes as one alias: umlauts written out, everything else
 /// that it does not take as a dash.
-fn alias_of(name: &str) -> String {
+pub(crate) fn alias_of(name: &str) -> String {
     let mut alias = String::new();
     for c in name.chars() {
         match c {

@@ -23,6 +23,10 @@ use crate::ssh_file;
 use crate::store::{self, Kind, NewSession};
 use crate::tunnels;
 
+mod kind;
+
+pub use kind::{can_become, change_kind, lost_with_kind, ssh_name};
+
 const HEADER: &str = "# Folders and favorites of Lotse. Change them here or in the program; comments\n# stay. The format is described in docs/FORMATS.md.\n";
 /// Longest name of a folder.
 const MAX_NAME: usize = 255;

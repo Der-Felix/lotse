@@ -406,7 +406,7 @@ pub fn save(
             save_rdp(config_dir, session, port.unwrap_or(DEFAULT_PORT)).map(Outcome::Saved)
         }
         Kind::Ssh => {
-            let outcome = save_ssh(home, config_dir, session, port, confirmed)?;
+            let outcome = save_ssh(home, config_dir, session, port, confirmed, None)?;
             if session.jump_host && matches!(outcome, Outcome::Saved(_)) {
                 crate::manage::mark_jump_host(config_dir, session.name.trim(), true)?;
             }
@@ -498,7 +498,11 @@ fn save_plain(config_dir: &Path, session: &NewSession) -> Result<Saved, String> 
     Err(taken())
 }
 
-fn save_rdp(config_dir: &Path, session: &NewSession, port: u16) -> Result<Saved, String> {
+pub(crate) fn save_rdp(
+    config_dir: &Path,
+    session: &NewSession,
+    port: u16,
+) -> Result<Saved, String> {
     let (existing, _) = profile::load_all(config_dir);
     let name = session.name.trim();
     if existing
@@ -572,12 +576,15 @@ fn save_rdp(config_dir: &Path, session: &NewSession, port: u16) -> Result<Saved,
     Err(gettext("A session of this name exists already."))
 }
 
-fn save_ssh(
+/// Never overwrites a session; `except` is the file name of a profile that
+/// becomes this one, whose name is free therefore.
+pub(crate) fn save_ssh(
     home: &Path,
     config_dir: &Path,
     session: &NewSession,
     port: Option<u16>,
     confirmed: Option<&Include>,
+    except: Option<&str>,
 ) -> Result<Outcome, String> {
     let alias = &session.name;
     let ssh_dir = home.join(".ssh");
@@ -586,6 +593,7 @@ fn save_ssh(
     let (profiles, _) = profile::load_all(config_dir);
     let is_profile = profiles
         .iter()
+        .filter(|p| Some(p.id.as_str()) != except)
         .any(|p| same_name(&p.name, alias) || same_name(&p.id, alias));
     // So may it mean a telnet, serial or SFTP session.
     let is_plain = plain_has(config_dir, alias);
