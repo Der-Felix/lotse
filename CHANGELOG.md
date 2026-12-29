@@ -8,6 +8,18 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The versions up to 1.2.1 were built as packages before the source was
 published; none of them was uploaded.
 
+## [1.11.1] - 2026-12-29
+
+### Fixed
+- A menu of the toolbar gives the keyboard back to the terminal. It stayed
+  on the button: after a choice in the menu at "Split" or in "View", neither
+  typing nor Ctrl+Shift with an arrow key reached the panes until a click
+  into one. Those keys now also work while the toolbar has the keyboard
+  (GitHub issue 42).
+- The title bar shows the icon of Lotse instead of a general one, and the
+  window tells X11 its icon, which desktops such as KDE show in the task
+  bar (GitHub issue 60).
+
 ## [1.11.0] - 2026-12-28
 
 ### Added

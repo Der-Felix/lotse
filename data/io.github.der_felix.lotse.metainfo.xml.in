@@ -55,6 +55,14 @@
   </provides>
   <translation type="gettext">lotse</translation>
   <releases>
+    <release version="1.11.1" date="2026-12-29">
+      <description>
+        <ul>
+          <li>The menus of the toolbar give the keyboard back to the terminal</li>
+          <li>The title bar shows the icon of Lotse</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.11.0" date="2026-12-28">
       <description>
         <ul>
