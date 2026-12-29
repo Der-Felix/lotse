@@ -41,7 +41,7 @@ jobs:
             build-essential dpkg-dev fakeroot lintian python3 python3-markdown git ca-certificates \
             xvfb xauth dbus dbus-daemon gnome-keyring openssh-client openssh-server \
             openssh-sftp-server openssl iproute2 procps winpr3-utils \
-            freerdp3-shadow-x11 x11-xserver-utils adwaita-icon-theme breeze-icon-theme \
+            freerdp3-shadow-x11 x11-xserver-utils xdotool adwaita-icon-theme breeze-icon-theme \
             librsvg2-common fonts-dejavu-core libgl1-mesa-dri \
             python3-pyftpdlib socat tigervnc-standalone-server tigervnc-tools \
             fonts-noto-core locales iputils-ping

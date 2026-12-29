@@ -6377,4 +6377,23 @@ of one number.
       right to write issues and no other, uses no foreign action, checks out
       nothing, and gives no text of the comment to a shell.
     - GitHub runs it only from `main`, so it works from the push of 1.11.0
-      on and could not be tried before.
+      on and could not be tried before. First used on 2026-12-29, for issue
+      60; it worked.
+
+427. **The keyboard goes back to the pane after a menu of the toolbar.**
+    GitHub issue 42, reported again after 1.11.0.
+    - GTK leaves the keyboard on the button of a menu that closed. The
+      buttons of the toolbar no longer take it with a click, and the pane
+      that had it before the menu gets it back, unless a dialog opened.
+      A button reached with the Tab key keeps it.
+    - The keys for the pane at a side also work while the toolbar has the
+      keyboard; they start from the pane worked in last.
+    - The tests called the action, which worked. The new one presses real
+      keys and buttons with `xdotool`, a package for the tests only:
+      `pane_keys_work_after_the_menus_of_the_toolbar`.
+
+428. **The icon of Lotse in its title bar and on the window.** GitHub issue
+    60, opened again. The title bar had the symbol of the sessions. On
+    Wayland a desktop finds the icon by the application ID; on X11 it asks
+    the window, which had none (`gtk::Window::set_default_icon_name`).
+    Not tried under KDE.

@@ -79,7 +79,6 @@ window.lotse.light {
 /* Title bar and toolbar */
 .title-row { background: var(--ground); min-height: 32px; padding: 0 6px; }
 .app-name { font-weight: bold; }
-.app-icon { color: var(--accent); }
 .main-toolbar { background: var(--panel); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 3px 6px; }
 .main-toolbar > button.flat, .main-toolbar > menubutton > button { background: none; color: var(--text); font-weight: normal; box-shadow: none; border-radius: 5px; }
 .main-toolbar.large > button.flat, .main-toolbar.large > menubutton > button { min-width: 64px; min-height: 54px; padding: 2px 6px; }

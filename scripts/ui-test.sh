@@ -53,6 +53,8 @@ command -v winpr-hash3 >/dev/null || { echo "FAIL: winpr3-utils is missing"; exi
 command -v freerdp-shadow-cli3 >/dev/null ||
     { echo "FAIL: freerdp3-shadow-x11 is missing"; exit 1; }
 command -v xsetroot >/dev/null || { echo "FAIL: x11-xserver-utils is missing"; exit 1; }
+# Real keys and clicks for the tests of the keyboard.
+command -v xdotool >/dev/null || { echo "FAIL: xdotool is missing"; exit 1; }
 cargo build
 cargo test -p lotse --no-run
 bin=$(cargo test -p lotse --no-run --message-format=json 2>/dev/null |

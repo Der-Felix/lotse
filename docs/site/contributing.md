@@ -49,7 +49,7 @@ They need `xvfb`, `dbus`, `openssh-server`, `openssh-sftp-server`,
 Breeze and without any icon theme). Some also need `python3-pyftpdlib`,
 `socat`, `tigervnc-standalone-server`, `tigervnc-tools`, `iputils-ping`,
 `gnome-keyring`, for the RDP test servers `winpr3-utils`,
-`freerdp3-shadow-x11` and `x11-xserver-utils`, and the locale
+`freerdp3-shadow-x11`, `x11-xserver-utils` and `xdotool`, and the locale
 `de_DE.UTF-8`. Two measure the layout in pixels and need a font as on a
 desktop (`fonts-noto-core`): with DejaVu alone the session dialog is wider.
 Without a graphics card, set `GSK_RENDERER=cairo`, or the test with 50 000

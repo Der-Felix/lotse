@@ -121,6 +121,8 @@ pub fn startup(app: &adw::Application) {
     crate::sftp_browser::clear_drag_cache();
     crate::opened::clear_left();
     theme::install();
+    // X11 has the icon of a window from the window itself (GitHub issue 60).
+    gtk::Window::set_default_icon_name(crate::APP_ID);
     theme::apply_scheme(Scheme::default());
     platform::watch_end_signals(move || {
         ENDING.set(true);
@@ -1134,7 +1136,7 @@ impl MainWindow {
         for direction in split::Direction::ALL {
             self.add_action(direction.name(), move |this| {
                 let next = this
-                    .focused_pane()
+                    .pane_of_keys()
                     .and_then(|pane| this.split.beside(pane, direction));
                 if let Some(content) = next.and_then(|page| this.split.content(&page)) {
                     this.focus_content(&content);
@@ -1148,6 +1150,7 @@ impl MainWindow {
             }
         });
         self.update_pane_keys();
+        self.watch_toolbar_menus();
         // The toggle buttons of the toolbar show what is, not what was
         // clicked: their state is set where the split view and MultiExec
         // change.
@@ -2015,6 +2018,11 @@ impl MainWindow {
         if focus.is_some_and(|widget| !widget.is_ancestor(self.split.area())) {
             return;
         }
+        self.focus_worked_content();
+    }
+
+    /// The keyboard to the pane that is worked in, or to the only one.
+    fn focus_worked_content(&self) {
         let page = self
             .split
             .active_member()
@@ -2062,11 +2070,65 @@ impl MainWindow {
         (index < count).then_some(index)
     }
 
+    /// The pane that the keys to the pane beside start from: the one with the
+    /// keyboard, or the one worked in while the toolbar has it.
+    fn pane_of_keys(&self) -> Option<usize> {
+        self.focused_pane().or_else(|| {
+            let split = self.split.members().len() > 1 && !self.strip.home_shown();
+            (split && self.toolbar_has_keyboard()).then(|| self.split.active())
+        })
+    }
+
+    /// Whether the keyboard is on the toolbar, in one of its menus, or
+    /// nowhere.
+    fn toolbar_has_keyboard(&self) -> bool {
+        let focus = gtk::prelude::RootExt::focus(&self.window);
+        focus.is_none_or(|widget| widget.is_ancestor(self.toolbar.widget()))
+    }
+
+    /// A menu of the toolbar gives the keyboard back to the pane that it
+    /// took it from. GTK leaves it on the button of the menu, where typing
+    /// goes nowhere (GitHub issue 42). A button that was reached with the
+    /// keyboard keeps it.
+    fn watch_toolbar_menus(self: &Rc<Self>) {
+        // Whether the keyboard was in a pane before a menu had it.
+        let in_pane = Rc::new(Cell::new(false));
+        let (weak, seen) = (Rc::downgrade(self), in_pane.clone());
+        self.window.connect_focus_widget_notify(move |window| {
+            let focus = gtk::prelude::RootExt::focus(window);
+            if let (Some(this), Some(focus)) = (weak.upgrade(), focus) {
+                if focus.ancestor(gtk::Popover::static_type()).is_none() {
+                    seen.set(focus.is_ancestor(this.split.area()));
+                }
+            }
+        });
+        for menu in &self.toolbar.menus {
+            let (weak, in_pane) = (Rc::downgrade(self), in_pane.clone());
+            let taken = Cell::new(false);
+            menu.connect_active_notify(move |menu| {
+                if menu.is_active() {
+                    taken.set(in_pane.get());
+                } else if taken.take() {
+                    // After GTK moved the keyboard, and after the choice: it
+                    // may have opened a dialog, which keeps the keyboard.
+                    let weak = weak.clone();
+                    glib::idle_add_local_once(move || {
+                        if let Some(this) = weak.upgrade() {
+                            if this.toolbar_has_keyboard() {
+                                this.focus_worked_content();
+                            }
+                        }
+                    });
+                }
+            });
+        }
+    }
+
     /// The keys to the pane beside (GitHub issue 42) work in a split tab
     /// where there is a pane that way. Not in an RDP or VNC pane, nor in a
     /// field: there they mark words, and Ctrl+Shift+O leaves the pane.
     fn update_pane_keys(&self) {
-        let pane = self.focused_pane().filter(|index| {
+        let pane = self.pane_of_keys().filter(|index| {
             let page = self.split.members().get(*index).cloned();
             let open = self.open.borrow();
             let desktop = open
@@ -6011,6 +6073,113 @@ mod tests {
         );
     }
 
+    /// Real keys and clicks, through the X server: an action that works says
+    /// nothing about where the keyboard is (GitHub issue 42).
+    fn xdotool(arguments: &[&str]) {
+        let done = std::process::Command::new("xdotool")
+            .args(arguments)
+            .status()
+            .expect("xdotool");
+        assert!(done.success(), "xdotool {arguments:?}");
+        settle(400);
+    }
+
+    /// Run with: scripts/ui-test.sh
+    #[test]
+    #[ignore = "needs a display and the worker binary"]
+    fn pane_keys_work_after_the_menus_of_the_toolbar() {
+        let window = rdp_window();
+        settle(500);
+        // No window manager gives the window the keyboard here.
+        xdotool(&[
+            "search",
+            "--onlyvisible",
+            "--name",
+            "^Lotse$",
+            "windowfocus",
+        ]);
+        let click = |widget: &gtk::Widget| {
+            let middle = gtk::graphene::Point::new(
+                widget.width() as f32 / 2.0,
+                widget.height() as f32 / 2.0,
+            );
+            let point = widget
+                .compute_point(&window.window, &middle)
+                .expect("point");
+            let (left, top) = window.window.surface_transform();
+            let at = |from: f32, more: f64| (f64::from(from) + more).round().to_string();
+            xdotool(&["mousemove", &at(point.x(), left), &at(point.y(), top)]);
+            xdotool(&["click", "1"]);
+        };
+        let worked = || {
+            let focus = gtk::prelude::RootExt::focus(&window.window)?;
+            let holders = window.split.holders();
+            holders.iter().position(|h| focus.is_ancestor(h))
+        };
+        let state = || {
+            let action = window.window.lookup_action("split").expect("action");
+            action.state().and_then(|s| s.get::<String>())
+        };
+        let one = window.tabs.selected_page().expect("page");
+        window.focus_content(&window.split.content(&one).unwrap_or(one.child()));
+        settle(200);
+        assert_eq!(worked(), Some(0));
+        xdotool(&["key", "ctrl+shift+e"]);
+        assert_eq!(state().as_deref(), Some("horizontal"));
+        assert_eq!(worked(), Some(0));
+        xdotool(&["key", "ctrl+shift+Right"]);
+        assert_eq!(worked(), Some(1));
+        xdotool(&["key", "ctrl+shift+Left"]);
+        assert_eq!(worked(), Some(0));
+
+        // The arrow at "Split", and "One above the other" in its menu.
+        let ways = window.toolbar.menus[2].clone();
+        click(ways.upcast_ref());
+        assert!(ways.is_active());
+        xdotool(&["key", "Down", "Return"]);
+        assert_eq!(state().as_deref(), Some("vertical"));
+        assert_eq!(worked(), Some(0), "the menu kept the keyboard");
+        xdotool(&["key", "ctrl+shift+Down"]);
+        assert_eq!(worked(), Some(1));
+
+        // A menu that is closed without a choice, by a click and by Escape.
+        for menu in &window.toolbar.menus {
+            click(menu.upcast_ref());
+            assert!(menu.is_active());
+            xdotool(&["key", "Escape"]);
+            assert!(!menu.is_active());
+            assert_eq!(worked(), Some(1), "the menu kept the keyboard");
+        }
+
+        // The same session once more, into a third pane.
+        click(ways.upcast_ref());
+        xdotool(&["key", "Up", "Return"]);
+        settle(500);
+        assert_eq!(window.split.members().len(), 3);
+        assert_eq!(worked(), Some(2));
+
+        // With the keyboard on the toolbar the keys start from the pane that
+        // is worked in; a button there that was reached with keys keeps it.
+        window.toolbar.split.grab_focus();
+        settle(100);
+        assert_eq!(worked(), None);
+        xdotool(&["key", "ctrl+shift+Up"]);
+        assert_eq!(worked(), Some(0));
+        ways.grab_focus();
+        settle(100);
+        xdotool(&["key", "space"]);
+        assert!(ways.is_active());
+        xdotool(&["key", "Escape"]);
+        assert_eq!(worked(), None);
+        let focus = gtk::prelude::RootExt::focus(&window.window).expect("focus");
+        assert!(focus.is_ancestor(&ways) || focus == *ways.upcast_ref::<gtk::Widget>());
+
+        // Not from a field: there the keys select text.
+        window.quick_entry.grab_focus();
+        xdotool(&["key", "ctrl+shift+Right"]);
+        assert_eq!(worked(), None);
+    }
+
     /// Run with: scripts/ui-test.sh
     #[test]
     #[ignore = "needs a display and the worker binary"]
@@ -6671,6 +6840,15 @@ mod tests {
             .map(|layout| toolbar::without_window_icon(&layout));
         assert_eq!(layouts(), [system.clone(), system.clone()]);
         assert_eq!(stored.window_buttons, WindowButtons::System);
+        // The icon of Lotse beside its name, and on the window itself for X11
+        // (GitHub issue 60).
+        let icon = window.controls[0].next_sibling();
+        let icon = icon.and_downcast::<gtk::Image>().expect("icon");
+        assert_eq!(icon.icon_name().as_deref(), Some(crate::APP_ID));
+        let default = gtk::Window::default_icon_name();
+        assert_eq!(default.as_deref(), Some(crate::APP_ID));
+        let display = gtk::prelude::WidgetExt::display(&icon);
+        assert!(gtk::IconTheme::for_display(&display).has_icon(crate::APP_ID));
         activate("window-buttons", Some("all".to_variant()));
         settle(400);
         let all = Some(":minimize,maximize,close".to_owned());

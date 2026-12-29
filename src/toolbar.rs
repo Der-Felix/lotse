@@ -256,6 +256,8 @@ pub struct Toolbar {
     pub split: gtk::ToggleButton,
     #[cfg_attr(not(test), allow(dead_code))]
     pub multi: gtk::ToggleButton,
+    /// The buttons that open a menu: Tools, View, the arrow at Split, Help.
+    pub menus: Vec<gtk::MenuButton>,
 }
 
 impl Toolbar {
@@ -311,14 +313,16 @@ impl Toolbar {
         );
         session.set_tooltip_text(Some(&gettext("New session")));
         root.append(&session);
-        root.append(&menu(
+        let tools = menu(
             &content(crate::icons::TOOL_TOOLS, "tool-tools", &gettext("Tools")),
             &tools_menu(),
-        ));
-        root.append(&menu(
+        );
+        root.append(&tools);
+        let view = menu(
             &content(crate::icons::TOOL_VIEW, "tool-view", &gettext("View")),
             &view_menu(),
-        ));
+        );
+        root.append(&view);
         let split = toggle(
             &content(crate::icons::TOOL_SPLIT, "tool-split", &gettext("Split")),
             "win.split-shown",
@@ -365,10 +369,11 @@ impl Toolbar {
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         root.append(&spacer);
-        root.append(&menu(
+        let help = menu(
             &content(crate::icons::TOOL_HELP, "tool-help", &gettext("Help")),
             &help_menu(),
-        ));
+        );
+        root.append(&help);
         let widths = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         let mut child = root.first_child();
         while let Some(widget) = child {
@@ -384,7 +389,16 @@ impl Toolbar {
             tunnel,
             split,
             multi,
+            menus: vec![tools, view, ways, help],
         };
+        // A click leaves the keyboard where it is: in the terminal. The key
+        // Tab still reaches the buttons.
+        let mut child = this.root.first_child();
+        while let Some(widget) = child {
+            child = widget.next_sibling();
+            let inner = widget.is::<gtk::MenuButton>().then(|| widget.first_child());
+            inner.flatten().unwrap_or(widget).set_focus_on_click(false);
+        }
         this.set_size(Size::default());
         this
     }
@@ -577,6 +591,9 @@ fn help_menu() -> gio::Menu {
     menu
 }
 
+/// The icon of Lotse beside its name, in pixels.
+const TITLE_ICON: i32 = 20;
+
 /// The title bar: window buttons at both ends, which follow the button
 /// layout of the desktop unless the user wants all three, and the name.
 pub fn title_bar() -> (gtk::WindowHandle, [gtk::WindowControls; 2]) {
@@ -586,8 +603,8 @@ pub fn title_bar() -> (gtk::WindowHandle, [gtk::WindowControls; 2]) {
     row.append(&controls[0]);
     row.append(
         &gtk::Image::builder()
-            .icon_name(crate::icons::SERVER)
-            .css_classes(["app-icon"])
+            .icon_name(crate::APP_ID)
+            .pixel_size(TITLE_ICON)
             .margin_start(4)
             .build(),
     );
